@@ -87,7 +87,10 @@ checksum:
   name_template: "checksums.txt"
 
 homebrew_casks:
-  - repository:
+  # A pre-release tag (v1.2.3-rc1) is GitHub-only: the tap, and so
+  # `brew upgrade`, only moves for a full release.
+  - skip_upload: auto
+    repository:
       owner: nokey-ai
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
