@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- macOS release binaries are signed with a Developer ID certificate and
+  notarized by Apple, so Gatekeeper accepts them without the Homebrew
+  cask removing the quarantine flag. The keychain trusts the new
+  signature as a different program, so the first `nokey` run after this
+  upgrade asks for the login password once more; later upgrades don't.
+
 ## [0.11.3] - 2026-11-20
 
 ### Changed
