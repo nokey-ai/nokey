@@ -118,6 +118,12 @@ homebrew_casks:
         end
       end
 
+# A tag with a pre-release suffix (v1.2.3-rc1) publishes a GitHub pre-release,
+# which "latest" and the self-updater ignore. Without this the release is a
+# full one and a test tag becomes what users are offered.
+release:
+  prerelease: auto
+
 changelog:
   sort: asc
   filters:
