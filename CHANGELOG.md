@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A failed read of the audit log's encryption key, for example a denied
+  keychain prompt, no longer makes nokey write a new key over the stored
+  one, which left the existing audit log unreadable. The command now
+  warns that it could not record the audit entry.
+
 ## [0.11.3] - 2026-11-20
 
 ### Changed

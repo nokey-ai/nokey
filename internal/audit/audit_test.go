@@ -1157,6 +1157,38 @@ func TestGetOrCreateEncryptionKey_InvalidLength(t *testing.T) {
 	}
 }
 
+// unreadableRing fails every read the way a denied keychain prompt does,
+// while writes still succeed.
+type unreadableRing struct {
+	*mockRing
+}
+
+func (r *unreadableRing) Get(string) (keyring.Item, error) {
+	return keyring.Item{}, fmt.Errorf("the user denied access")
+}
+
+// A read that fails for a reason other than a missing key must not be
+// answered by writing a new key: the stored one still protects the log.
+func TestGetOrCreateEncryptionKey_ReadFailureKeepsStoredKey(t *testing.T) {
+	resetEncKeyCache(t)
+	ring := newMockRing()
+	if _, err := getOrCreateEncryptionKey(nokeyKeyring.NewWithRing(ring, "test")); err != nil {
+		t.Fatalf("create key: %v", err)
+	}
+	stored := string(ring.items[AuditEncryptionKeyKey].Data)
+	ResetEncKeyCache()
+
+	store := nokeyKeyring.NewWithRing(&unreadableRing{ring}, "test")
+	for _, create := range []bool{false, true} {
+		if _, err := encryptionKey(store, create); err == nil {
+			t.Errorf("encryptionKey(create=%v) succeeded although the key could not be read", create)
+		}
+	}
+	if got := string(ring.items[AuditEncryptionKeyKey].Data); got != stored {
+		t.Error("a failed read replaced the stored encryption key")
+	}
+}
+
 func TestCsvEscape_Quotes(t *testing.T) {
 	got := csvEscape(`say "hello"`)
 	if !strings.Contains(got, `""hello""`) {
