@@ -900,6 +900,14 @@ func loadOrCreateEncryptionKey(store *nokeyKeyring.Store, create bool) (*[32]byt
 		return nil, fmt.Errorf("invalid encryption key length")
 	}
 
+	// Only a key that isn't there may be created. A read that failed for
+	// another reason, such as a denied keychain prompt, leaves the stored key
+	// in place, and writing a new one over it would make the existing log
+	// unreadable.
+	if !nokeyKeyring.IsNotFound(err) {
+		return nil, fmt.Errorf("failed to read encryption key: %w", err)
+	}
+
 	if !create {
 		return nil, nil
 	}
