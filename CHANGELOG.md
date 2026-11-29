@@ -10,12 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - macOS release binaries are signed with a Developer ID certificate and
   notarized by Apple, so Gatekeeper accepts them without the Homebrew
-  cask removing the quarantine flag. The keychain trusts each stored
-  secret for the signature that saved it, and this signature is new, so
-  the first time nokey reads each existing secret macOS asks for your
-  login password once. Choose Always Allow: the trust now rests on the
+  cask removing the quarantine flag. The keychain trusts a secret for
+  the signature that saved it, and this signature is new, so the first
+  time this version reads each secret you already have, macOS asks for
+  the keychain's password. Choose Always Allow. This happens once per
+  existing secret and only on this upgrade: the trust now rests on the
   identifier and Team ID, so later upgrades and certificate renewals
-  don't ask again.
+  don't ask, and secrets saved from now on never do.
 
 ## [0.11.3] - 2026-11-20
 
