@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-11-30
+
 ### Changed
 - macOS with the dedicated keychain: this release prepares the keychain
   for the releases after it, which will be signed with an Apple Developer
