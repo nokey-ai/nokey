@@ -87,7 +87,10 @@ checksum:
   name_template: "checksums.txt"
 
 homebrew_casks:
-  - repository:
+  # A pre-release tag (v1.2.3-rc1) is GitHub-only: the tap, and so
+  # `brew upgrade`, only moves for a full release.
+  - skip_upload: auto
+    repository:
       owner: nokey-ai
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
@@ -114,6 +117,12 @@ homebrew_casks:
           run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{staged_path}}" }}/nokey"]
         end
       end
+
+# A tag with a pre-release suffix (v1.2.3-rc1) publishes a GitHub pre-release,
+# which "latest" and the self-updater ignore. Without this the release is a
+# full one and a test tag becomes what users are offered.
+release:
+  prerelease: auto
 
 changelog:
   sort: asc
