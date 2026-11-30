@@ -248,7 +248,11 @@ func runAuditClear(cmd *cobra.Command, args []string) error {
 	}
 
 	// Require authentication to clear audit log
-	if cfg.RequireAuth || store.HasPIN() {
+	hasPIN, err := store.HasPIN()
+	if err != nil {
+		return err
+	}
+	if cfg.RequireAuth || hasPIN {
 		storedHash, err := store.GetPINHash()
 		if err != nil {
 			return err

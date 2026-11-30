@@ -36,8 +36,8 @@ func TestRunAuthSetup_Success(t *testing.T) {
 	}
 
 	// Verify hash was stored
-	if !store.HasPIN() {
-		t.Error("store should have PIN after setup")
+	if has, err := store.HasPIN(); err != nil || !has {
+		t.Errorf("HasPIN after setup = %v, %v; want true, nil", has, err)
 	}
 }
 
@@ -70,8 +70,8 @@ func TestRunAuthSetup_PresenceGate(t *testing.T) {
 			if len(*reasons) != 1 || (*reasons)[0] != "set a PIN for nokey" {
 				t.Errorf("presence reasons = %q, want one \"set a PIN for nokey\"", *reasons)
 			}
-			if store.HasPIN() == tc.wantErr {
-				t.Errorf("HasPIN = %v after %s", store.HasPIN(), tc.name)
+			if has, err := store.HasPIN(); err != nil || has == tc.wantErr {
+				t.Errorf("HasPIN after %s = %v, %v; want %v, nil", tc.name, has, err, !tc.wantErr)
 			}
 		})
 	}
@@ -147,8 +147,8 @@ func TestRunAuthDisable_Success(t *testing.T) {
 		t.Errorf("output = %q, want success message", output)
 	}
 
-	if store.HasPIN() {
-		t.Error("store should not have PIN after disable")
+	if has, err := store.HasPIN(); err != nil || has {
+		t.Errorf("HasPIN after disable = %v, %v; want false, nil", has, err)
 	}
 }
 

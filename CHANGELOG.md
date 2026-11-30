@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `nokey exec --only` and `--except` read only the secrets they select.
+  exec used to read every stored secret and drop the rest afterwards, so
+  each unselected secret was still accessed, and on macOS any of them the
+  keychain didn't allow showed a dialog. `nokey export` already worked
+  this way. A name `--only` doesn't know now fails before the PIN prompt.
+
 ### Security
+- A stored PIN is no longer skipped when nokey can't read its hash. Any
+  read error, such as a locked keychain or a declined keychain prompt, used
+  to count as "no PIN", so `nokey exec`, `nokey export`, `nokey keychain
+  backup` and `nokey audit clear` ran without asking for it. They now stop
+  with the error. `nokey status` reports the PIN as unknown, with the
+  error, and marks it FAIL.
 - `nokey auth setup` asks for Touch ID or the login password before it
   sets the first PIN. Whoever sets the PIN can answer every PIN prompt
   after it, so a program that set one could go on to approve itself.

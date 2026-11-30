@@ -65,6 +65,7 @@ type statusReport struct {
 	policyUnapproved bool
 	listErr          error
 	pinSet           bool
+	pinErr           error
 	// migratePending counts secrets the legacy keychain migrate would help.
 	migratePending int
 }
@@ -82,10 +83,14 @@ func collectStatus() *statusReport {
 	} else {
 		out.Keyring = "accessible"
 		r.migratePending = keychainMigrationPending(store)
-		if store.HasPIN() {
+		switch hasPIN, pinErr := store.HasPIN(); {
+		case pinErr != nil:
+			r.pinErr = pinErr
+			out.PIN = fmt.Sprintf("unknown: %s", pinErr)
+		case hasPIN:
 			r.pinSet = true
 			out.PIN = "configured"
-		} else {
+		default:
 			out.PIN = "not configured"
 		}
 	}
@@ -297,7 +302,9 @@ func statusChecks(r *statusReport) []statusCheck {
 	}
 
 	if r.keyringErr == nil {
-		if r.pinSet {
+		if r.pinErr != nil {
+			add(checkFail, "PIN", r.pinErr.Error(), "Commands that ask for a stored PIN fail until nokey can read it")
+		} else if r.pinSet {
 			add(checkOK, "PIN", "configured", "")
 		} else {
 			add(checkWarn, "PIN", "not configured; anything that can run nokey can read secrets", "Run 'nokey auth setup' to require a PIN")

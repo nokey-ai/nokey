@@ -437,10 +437,19 @@ func filePasswordPrompt(prompt string) (string, error) {
 	return string(password), nil
 }
 
-// HasPIN checks if a PIN is configured
-func (s *Store) HasPIN() bool {
+// HasPIN reports whether a PIN is configured. It returns an error when the
+// PIN hash can't be read for any reason other than its absence (a locked
+// keychain, a denied prompt), so that callers deciding whether to ask for
+// the PIN fail closed instead of treating the error as "no PIN".
+func (s *Store) HasPIN() (bool, error) {
 	_, err := s.GetInternal(auth.PINHashKey)
-	return err == nil
+	if err == nil {
+		return true, nil
+	}
+	if IsNotFound(err) {
+		return false, nil
+	}
+	return false, fmt.Errorf("check whether a PIN is configured: %w", err)
 }
 
 // GetPINHash retrieves the stored PIN hash
