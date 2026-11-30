@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   backup` and `nokey audit clear` ran without asking for it. They now stop
   with the error. `nokey status` reports the PIN as unknown, with the
   error, and marks it FAIL.
+- `nokey auth setup` asks for Touch ID or the login password before it
+  sets the first PIN. Whoever sets the PIN can answer every PIN prompt
+  after it, so a program that set one could go on to approve itself.
+  Where there is no such dialog (Linux, Windows), setup works as before,
+  since there is no stronger check to ask for.
 
 ## [0.11.4] - 2026-11-30
 
