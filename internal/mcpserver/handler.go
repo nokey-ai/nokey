@@ -1058,7 +1058,7 @@ func execOptionsParam(request mcp.CallToolRequest, command string) (execOptions,
 				return opts, fmt.Errorf("parameter 'env' has an invalid variable name %q", name)
 			}
 			if env.Reserved(name) {
-				return opts, fmt.Errorf("parameter 'env' must not set %q: it changes which code the command loads or runs", name)
+				return opts, fmt.Errorf("parameter 'env' must not set %q: it changes which code, configuration or hosts the command uses", name)
 			}
 			value, ok := v.(string)
 			if !ok {
