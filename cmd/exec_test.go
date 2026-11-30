@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -904,6 +905,57 @@ func TestRunExec_FilterOnly(t *testing.T) {
 	err := runExec(cmd, []string{"echo"})
 	if err != nil {
 		t.Fatalf("runExec: %v", err)
+	}
+}
+
+// exec reads only the secrets --only and --except leave, as export does.
+// Each read is an access to a secret the command never asked for, and on
+// macOS a read the keychain doesn't allow is a dialog.
+func TestRunExec_OnlyReadsTheNamedSecrets(t *testing.T) {
+	withPresence(t, nil) // no policy: exec asks the person at the machine
+	ring := &readCountingRing{mockRing: newMockRing()}
+	for k, v := range map[string]string{"A": "1", "B": "2", "C": "3"} {
+		ring.items[k] = kring.Item{Key: k, Data: []byte(v)}
+	}
+	withTestKeyring(t, nkeyring.NewWithRing(ring, "nokey-test"))
+	c := config.DefaultConfig()
+	c.Audit.Enabled = false
+	c.Auth.DefaultMethod = "none"
+	withTestConfig(t, c)
+
+	oldExec, oldExit, oldSkip, oldMethod, oldOnly, oldExcept := execRunFn, osExitFn, skipConfirm, authMethod, onlySecrets, exceptSecrets
+	t.Cleanup(func() {
+		execRunFn, osExitFn, skipConfirm, authMethod, onlySecrets, exceptSecrets = oldExec, oldExit, oldSkip, oldMethod, oldOnly, oldExcept
+	})
+	osExitFn = func(int) {}
+	execRunFn = func(string, []string, map[string]string, ...string) (int, error) { return 0, nil }
+	skipConfirm = true
+	authMethod = "none"
+
+	for _, tc := range []struct {
+		only, except string
+		want         []string
+	}{
+		{only: "A", want: []string{"A"}},
+		{except: "A,C", want: []string{"B"}},
+	} {
+		ring.reads = nil
+		onlySecrets, exceptSecrets = tc.only, tc.except
+		cmd := &cobra.Command{}
+		cmd.Flags().BoolVar(&enableRedact, "redact", false, "")
+		if err := runExec(cmd, []string{"echo"}); err != nil {
+			t.Fatalf("runExec --only %q --except %q: %v", tc.only, tc.except, err)
+		}
+		var secretsRead []string
+		for _, k := range ring.reads {
+			if !strings.HasPrefix(k, "__nokey_") {
+				secretsRead = append(secretsRead, k)
+			}
+		}
+		slices.Sort(secretsRead)
+		if !slices.Equal(secretsRead, tc.want) {
+			t.Errorf("--only %q --except %q read %v, want %v", tc.only, tc.except, secretsRead, tc.want)
+		}
 	}
 }
 
