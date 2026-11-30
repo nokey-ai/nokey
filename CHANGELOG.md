@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-11-30
+
 ### Fixed
 - `nokey exec --only` and `--except` read only the secrets they select.
   exec used to read every stored secret and drop the rest afterwards, so
