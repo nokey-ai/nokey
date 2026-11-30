@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- macOS with the dedicated keychain: this release prepares the keychain
+  for the releases after it, which will be signed with an Apple Developer
+  ID certificate (team `9RGYS99MSY`) instead of a self-issued one. Each
+  stored item lists the signatures it trusts, and none of them trusts the
+  new one, so macOS would ask for the keychain password once per item
+  after that upgrade. The first time this release reads a secret (`nokey
+  exec`, for example), it re-creates each item so that the item trusts
+  the Developer ID signature as well, and prints how many items it
+  changed. The values don't change, and each one is kept in a second item
+  until its new item exists. This needs Touch ID unlock, whose stored
+  passphrase it uses. Items that macOS would prompt for are left as they
+  are. Run this release once before you upgrade past it.
+
 ## [0.11.3] - 2026-11-20
 
 ### Changed

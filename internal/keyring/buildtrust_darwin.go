@@ -140,9 +140,54 @@ static OSStatus nk_partition_status(const char *kcPath, const char *svc, const c
 	return errSecSuccess;
 }
 
-// nk_add_partition appends pid to the item's partition list. Changing an
-// item's access needs the keychain password.
-static OSStatus nk_add_partition(const char *kcPath, const char *svc, const char *acct, const char *pid, const void *pw, UInt32 pwLen) {
+// nk_partition_list writes the item's partition IDs into out, separated by
+// commas. An item without a partition list gives an empty string.
+static OSStatus nk_partition_list(const char *kcPath, const char *svc, const char *acct, char *out, size_t outLen) {
+	SecKeychainRef kc;
+	SecKeychainItemRef item;
+	out[0] = '\0';
+	OSStatus s = nk_find_item(kcPath, svc, acct, &kc, &item);
+	if (s != errSecSuccess) return s;
+	SecAccessRef access = NULL;
+	s = SecKeychainItemCopyAccess(item, &access);
+	CFRelease(item);
+	CFRelease(kc);
+	if (s != errSecSuccess) return s;
+
+	CFMutableStringRef joined = CFStringCreateMutable(NULL, 0);
+	CFArrayRef acls = SecAccessCopyMatchingACLList(access, kSecACLAuthorizationPartitionID);
+	if (acls != NULL) {
+		for (CFIndex i = 0; i < CFArrayGetCount(acls); i++) {
+			CFArrayRef apps = NULL;
+			CFStringRef desc = NULL;
+			SecKeychainPromptSelector sel;
+			if (SecACLCopyContents((SecACLRef)CFArrayGetValueAtIndex(acls, i), &apps, &desc, &sel) != errSecSuccess) continue;
+			CFArrayRef parts = desc ? nk_partitions(desc) : NULL;
+			for (CFIndex j = 0; parts != NULL && j < CFArrayGetCount(parts); j++) {
+				CFTypeRef part = CFArrayGetValueAtIndex(parts, j);
+				if (CFGetTypeID(part) != CFStringGetTypeID()) continue;
+				if (CFStringGetLength(joined) > 0) CFStringAppend(joined, CFSTR(","));
+				CFStringAppend(joined, part);
+			}
+			if (parts) CFRelease(parts);
+			if (apps) CFRelease(apps);
+			if (desc) CFRelease(desc);
+		}
+		CFRelease(acls);
+	}
+	if (!CFStringGetCString(joined, out, (CFIndex)outLen, kCFStringEncodingUTF8)) {
+		out[0] = '\0';
+		s = errSecBufferTooSmall;
+	}
+	CFRelease(joined);
+	CFRelease(access);
+	return s;
+}
+
+// nk_add_partition appends to the item's partition list each of the
+// comma-separated IDs in pids that it lacks. Changing an item's access
+// needs the keychain password.
+static OSStatus nk_add_partition(const char *kcPath, const char *svc, const char *acct, const char *pids, const void *pw, UInt32 pwLen) {
 	SecKeychainRef kc;
 	SecKeychainItemRef item;
 	OSStatus s = nk_find_item(kcPath, svc, acct, &kc, &item);
@@ -151,7 +196,9 @@ static OSStatus nk_add_partition(const char *kcPath, const char *svc, const char
 	s = SecKeychainItemCopyAccess(item, &access);
 	if (s != errSecSuccess) { CFRelease(item); CFRelease(kc); return s; }
 
-	CFStringRef want = CFStringCreateWithCString(NULL, pid, kCFStringEncodingUTF8);
+	CFStringRef all = CFStringCreateWithCString(NULL, pids, kCFStringEncodingUTF8);
+	CFArrayRef want = CFStringCreateArrayBySeparatingStrings(NULL, all, CFSTR(","));
+	CFRelease(all);
 	int changed = 0;
 	CFArrayRef acls = SecAccessCopyMatchingACLList(access, kSecACLAuthorizationPartitionID);
 	if (acls != NULL) {
@@ -162,14 +209,20 @@ static OSStatus nk_add_partition(const char *kcPath, const char *svc, const char
 			SecKeychainPromptSelector sel;
 			if (SecACLCopyContents(acl, &apps, &desc, &sel) != errSecSuccess) continue;
 			CFArrayRef parts = desc ? nk_partitions(desc) : NULL;
-			if (parts != NULL && !CFArrayContainsValue(parts, CFRangeMake(0, CFArrayGetCount(parts)), want)) {
+			if (parts != NULL) {
 				CFMutableArrayRef next = CFArrayCreateMutableCopy(NULL, 0, parts);
-				CFArrayAppendValue(next, want);
-				CFStringRef encoded = nk_encode_partitions(next);
+				int added = 0;
+				for (CFIndex j = 0; j < CFArrayGetCount(want); j++) {
+					CFStringRef pid = CFArrayGetValueAtIndex(want, j);
+					if (CFStringGetLength(pid) == 0 || CFArrayContainsValue(next, CFRangeMake(0, CFArrayGetCount(next)), pid)) continue;
+					CFArrayAppendValue(next, pid);
+					added = 1;
+				}
+				CFStringRef encoded = added ? nk_encode_partitions(next) : NULL;
 				CFRelease(next);
-				if (encoded == NULL) {
+				if (added && encoded == NULL) {
 					s = errSecAllocate;
-				} else {
+				} else if (added) {
 					s = SecACLSetContents(acl, apps, encoded, sel);
 					CFRelease(encoded);
 					if (s == errSecSuccess) changed = 1;
@@ -223,6 +276,7 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"strings"
 	"unsafe"
 
 	"github.com/nokey-ai/nokey/internal/sensitive"
@@ -264,8 +318,26 @@ func partitionMissing(keychainPath, service, account, partition string) (bool, e
 	return missing != 0, nil
 }
 
-func addPartition(keychainPath, service, account, partition string, password []byte) error {
-	cPath, cSvc, cAcct, cPid := C.CString(keychainPath), C.CString(service), C.CString(account), C.CString(partition)
+// partitionsOf returns the item's partition list.
+func partitionsOf(keychainPath, service, account string) ([]string, error) {
+	cPath, cSvc, cAcct := C.CString(keychainPath), C.CString(service), C.CString(account)
+	defer C.free(unsafe.Pointer(cPath))
+	defer C.free(unsafe.Pointer(cSvc))
+	defer C.free(unsafe.Pointer(cAcct))
+	var out [8192]C.char
+	if s := C.nk_partition_list(cPath, cSvc, cAcct, &out[0], C.size_t(len(out))); s != C.errSecSuccess {
+		return nil, osStatusError("read access for "+account, s)
+	}
+	if out[0] == 0 {
+		return nil, nil
+	}
+	return strings.Split(C.GoString(&out[0]), ","), nil
+}
+
+// addPartition adds the partitions (one ID, or several separated by commas)
+// that the item's partition list lacks.
+func addPartition(keychainPath, service, account, partitions string, password []byte) error {
+	cPath, cSvc, cAcct, cPid := C.CString(keychainPath), C.CString(service), C.CString(account), C.CString(partitions)
 	defer C.free(unsafe.Pointer(cPath))
 	defer C.free(unsafe.Pointer(cSvc))
 	defer C.free(unsafe.Pointer(cAcct))

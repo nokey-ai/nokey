@@ -59,7 +59,8 @@ type Store struct {
 	cache       map[string]keyring.Item
 
 	// trustBuild, when set, runs once before the first secret is read so
-	// the running build can read the dedicated keychain without prompts.
+	// the running build, and the releases signed with Developer ID after
+	// it, can read the dedicated keychain without prompts.
 	trustBuild     func()
 	trustBuildOnce sync.Once
 }
@@ -138,12 +139,16 @@ func New(backend, serviceName string, useBiometrics bool, dedicated bool, keycha
 	}
 	if path := DedicatedKeychainPath(keychainName); dedicated && path != "" {
 		s.trustBuild = func() {
+			awaitHandover(path)
 			keys, err := ring.Keys()
 			if err == nil {
 				_, err = trustRunningBuild(path, serviceName, keys)
 			}
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "nokey: warning: could not let this build read the keychain without prompts: %v\n", err)
+			}
+			if _, err := handOverToDeveloperID(path, serviceName, ring.Keys); err != nil {
+				fmt.Fprintf(os.Stderr, "nokey: warning: could not let releases signed with Developer ID read the keychain without prompts: %v\n", err)
 			}
 		}
 	}
