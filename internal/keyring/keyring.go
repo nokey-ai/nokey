@@ -60,7 +60,8 @@ type Store struct {
 
 	// trustBuild, when set, runs once before the first secret is read so
 	// the running build, and the releases signed with Developer ID after
-	// it, can read the dedicated keychain without prompts.
+	// it, can read the dedicated keychain without prompts. A Developer ID
+	// release warns first about items that will prompt anyway.
 	trustBuild     func()
 	trustBuildOnce sync.Once
 }
@@ -142,6 +143,10 @@ func New(backend, serviceName string, useBiometrics bool, dedicated bool, keycha
 			awaitHandover(path)
 			keys, err := ring.Keys()
 			if err == nil {
+				// Before anything that could make macOS ask.
+				if _, werr := warnBeforePrompts(path, serviceName, keys); werr != nil {
+					fmt.Fprintf(os.Stderr, "nokey: warning: could not check which keychain items will prompt: %v\n", werr)
+				}
 				_, err = trustRunningBuild(path, serviceName, keys)
 			}
 			if err != nil {

@@ -103,11 +103,12 @@ static OSStatus nkh_find(const char *kcPath, const char *svc, const char *acct, 
 // nkh_trust_status compares the applications an item trusts with two
 // requirements in canonical text: self, the running binary's, and want,
 // the one to add. It sets *state to
-//   0  nothing to do: any application may read the item, none may without
-//      the user's consent, or the running binary isn't trusted and so
-//      can't read the item to re-create it
+//   0  nothing to do: no application may read the item without the user's
+//      consent, or the running binary isn't trusted and so can't read the
+//      item to re-create it
 //   1  the running binary is trusted and no entry has want
 //   2  an entry has want
+//   3  no entry has want, and any application may read the item
 static OSStatus nkh_trust_status(const char *kcPath, const char *svc, const char *acct, const char *self, const char *want, int *state) {
 	*state = 0;
 	nkh_app_requirement_fn requirementOf = nkh_app_requirement();
@@ -144,7 +145,8 @@ static OSStatus nkh_trust_status(const char *kcPath, const char *svc, const char
 	if (acls) CFRelease(acls);
 	CFRelease(access);
 	if (has) *state = 2;
-	else if (selfTrusted && !anyApp) *state = 1;
+	else if (anyApp) *state = 3;
+	else if (selfTrusted) *state = 1;
 	return errSecSuccess;
 }
 
@@ -232,16 +234,35 @@ static OSStatus nkh_unlock(const char *kcPath, const void *pw, UInt32 pwLen) {
 	CFRelease(kc);
 	return s;
 }
+
+// nkh_has_item sets *found when the user's keychains hold a generic
+// password for svc and acct. Only the item's attributes are looked up,
+// which macOS allows without asking the user.
+static OSStatus nkh_has_item(const char *svc, const char *acct, int *found) {
+	*found = 0;
+	SecKeychainItemRef item = NULL;
+	OSStatus s = SecKeychainFindGenericPassword(NULL, (UInt32)strlen(svc), svc, (UInt32)strlen(acct), acct, NULL, NULL, &item);
+	if (s == errSecItemNotFound) return errSecSuccess;
+	if (s != errSecSuccess) return s;
+	*found = 1;
+	CFRelease(item);
+	return errSecSuccess;
+}
 */
 import "C"
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"unsafe"
+
+	"golang.org/x/term"
 
 	"github.com/nokey-ai/nokey/internal/filelock"
 	"github.com/nokey-ai/nokey/internal/sensitive"
@@ -270,9 +291,10 @@ const (
 // How an item's list of trusted applications relates to the requirement
 // being added. The values are those nkh_trust_status sets.
 const (
-	trustLeave = iota // nothing to do, see nkh_trust_status
-	trustLacks        // this build is trusted and the requirement is missing
-	trustHas          // the requirement is on the list
+	trustLeave  = iota // nothing to do, see nkh_trust_status
+	trustLacks         // this build is trusted and the requirement is missing
+	trustHas           // the requirement is on the list
+	trustAnyApp        // any application may read the item
 )
 
 // What handover has to do to an item.
@@ -480,6 +502,102 @@ func handOverToDeveloperID(keychainPath, service string, list func() ([]string, 
 		fmt.Fprintf(os.Stderr, "nokey: allowed nokey releases signed with Developer ID to read %d keychain item(s) without prompting\n", n)
 	}
 	return n, err
+}
+
+// bridgeRelease is the last release signed with the earlier certificate,
+// the one that runs handOverToDeveloperID.
+const bridgeRelease = "0.11.4"
+
+// Overridable in tests.
+var (
+	warnOut         io.Writer = os.Stderr
+	warnInteractive           = func() bool {
+		return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
+	}
+	warnWait = func() { _, _ = bufio.NewReader(os.Stdin).ReadString('\n') }
+)
+
+// warnBeforePrompts tells the user, in a Developer ID release, how many
+// items macOS is about to ask about because they don't trust Developer ID
+// releases yet. That happens when the user upgraded past bridgeRelease
+// without running it. When Touch ID unlock is set up, bridgeRelease can
+// still fix the items, and the message says how; in a terminal it waits
+// for Enter so the user can stop first. It returns the number of items.
+func warnBeforePrompts(keychainPath, service string, accounts []string) (int, error) {
+	if C.nkh_available() == 0 {
+		return 0, nil
+	}
+	devID, err := selfMeets(developerIDRequirement)
+	if err != nil || !devID {
+		return 0, err
+	}
+	n, err := untrustedItems(keychainPath, service, accounts, developerIDRequirement)
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	bridge, err := hasLoginItem(service, TouchIDAccount)
+	if err != nil {
+		return n, err
+	}
+	writeBeforePromptsWarning(warnOut, n, bridge, runtime.GOARCH, warnInteractive())
+	if warnInteractive() {
+		warnWait()
+	}
+	return n, nil
+}
+
+// writeBeforePromptsWarning writes the message warnBeforePrompts shows.
+func writeBeforePromptsWarning(w io.Writer, n int, bridge bool, arch string, interactive bool) {
+	fmt.Fprintf(w, "nokey: %d keychain item(s) don't trust this release yet, so macOS will ask for the keychain password once for each. Choose Always Allow and it won't ask again.\n", n)
+	if bridge {
+		fmt.Fprintf(w, "nokey: To skip those prompts, stop here and run nokey %s once, then run this command again:\n", bridgeRelease)
+		fmt.Fprintf(w, "  curl -fsSL https://github.com/nokey-ai/nokey/releases/download/v%[1]s/nokey_%[1]s_darwin_%[2]s.tar.gz | tar -xzf - -C \"${TMPDIR:-/tmp}\" nokey\n", bridgeRelease, arch)
+		fmt.Fprintf(w, "  \"${TMPDIR:-/tmp}/nokey\" export > /dev/null\n")
+	}
+	if interactive {
+		fmt.Fprintf(w, "Press Enter to continue, or Ctrl-C to stop.\n")
+	}
+}
+
+// untrustedItems counts the items macOS would ask about before a program
+// that meets requirement could read them: those whose trusted applications
+// leave it out. The migration marker is left out of the count, since it
+// trusts only a build from before the dedicated keychain and nokey reads it
+// only in `nokey keychain` migrations.
+func untrustedItems(keychainPath, service string, accounts []string, requirement string) (int, error) {
+	want, err := canonicalRequirement(requirement)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, account := range accounts {
+		if account == migratedToDedicatedKey || strings.HasPrefix(account, stagedPrefix) {
+			continue
+		}
+		state, err := trustStatus(keychainPath, service, account, want, want)
+		if errors.Is(err, errItemNotFound) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if state != trustHas && state != trustAnyApp {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// hasLoginItem reports whether the user's keychains hold a generic
+// password for service and account, without reading it.
+func hasLoginItem(service, account string) (bool, error) {
+	c, free := cStrings(service, account)
+	defer free()
+	var found C.int
+	if s := C.nkh_has_item(c[0], c[1], &found); s != C.errSecSuccess {
+		return false, osStatusError("look up "+account, s)
+	}
+	return found != 0, nil
 }
 
 // handover is one pass over a keychain that adds a requirement to the

@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passphrase in your login keychain, which 0.11.4 can't change; choose
   Always Allow. If you skip 0.11.4, macOS asks for the keychain's
   password once for each stored secret; choose Always Allow each time.
-  Trust now rests on the identifier and Team ID, so later upgrades and
+  Before those prompts appear, nokey says how many there will be and, if
+  Touch ID unlock is set up, how to run 0.11.4 once to skip them; in a
+  terminal it waits for Enter. Trust now rests on the identifier and Team ID, so later upgrades and
   certificate renewals don't ask, and secrets saved from now on never do.
 
 ## [0.11.4] - 2026-11-30
