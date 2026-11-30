@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/nokey-ai/nokey/internal/auth"
+	"github.com/nokey-ai/nokey/internal/presence"
 	"github.com/nokey-ai/nokey/internal/session"
 	"github.com/spf13/cobra"
 )
@@ -82,8 +84,21 @@ func runAuthSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	// Check if PIN already exists
-	if store.HasPIN() {
+	hasPIN, err := store.HasPIN()
+	if err != nil {
+		return err
+	}
+	if hasPIN {
 		return fmt.Errorf("PIN already configured\nUse 'nokey auth change' to change it or 'nokey auth disable' to remove it")
+	}
+
+	// Whoever sets the PIN can answer every PIN prompt after it, including
+	// the ones that stand in for the presence dialog where there is none.
+	// So the person at the machine approves it where the dialog exists.
+	// Where it doesn't, there is no stronger gate to ask, and refusing
+	// would leave the user no way to set one.
+	if err := presenceConfirmFn(cmdContext(cmd), "set a PIN for nokey"); err != nil && !errors.Is(err, presence.ErrUnavailable) {
+		return err
 	}
 
 	// Set up new PIN
@@ -175,7 +190,11 @@ func runAuthStatus(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if store.HasPIN() {
+	hasPIN, err := store.HasPIN()
+	if err != nil {
+		return err
+	}
+	if hasPIN {
 		fmt.Println("🔐 PIN authentication: ENABLED")
 		fmt.Println("\nSecrets require PIN entry before access.")
 		fmt.Println("\nCommands:")

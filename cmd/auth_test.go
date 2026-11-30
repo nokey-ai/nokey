@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	kring "github.com/byteness/keyring"
 	"github.com/nokey-ai/nokey/internal/config"
 	nkeyring "github.com/nokey-ai/nokey/internal/keyring"
+	"github.com/nokey-ai/nokey/internal/presence"
 )
 
 // --- PIN auth ---
@@ -34,8 +36,44 @@ func TestRunAuthSetup_Success(t *testing.T) {
 	}
 
 	// Verify hash was stored
-	if !store.HasPIN() {
-		t.Error("store should have PIN after setup")
+	if has, err := store.HasPIN(); err != nil || !has {
+		t.Errorf("HasPIN after setup = %v, %v; want true, nil", has, err)
+	}
+}
+
+// Whoever sets the PIN answers every PIN prompt after it, so where the
+// presence dialog exists the person at the machine must approve setup.
+func TestRunAuthSetup_PresenceGate(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		presence error
+		wantErr  bool
+	}{
+		{name: "approved", presence: nil},
+		{name: "declined", presence: errors.New("user cancelled"), wantErr: true},
+		{name: "no presence dialog", presence: fmt.Errorf("none here: %w", presence.ErrUnavailable)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := newTestStore()
+			withTestKeyring(t, store)
+			withTestConfig(t, config.DefaultConfig())
+			reasons := withPresence(t, tc.presence)
+			old := authSetupPINFn
+			t.Cleanup(func() { authSetupPINFn = old })
+			authSetupPINFn = func() (string, error) { return "fake-hash-value", nil }
+
+			var err error
+			captureStdout(t, func() { err = runAuthSetup(nil, nil) })
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("runAuthSetup = %v, want error %v", err, tc.wantErr)
+			}
+			if len(*reasons) != 1 || (*reasons)[0] != "set a PIN for nokey" {
+				t.Errorf("presence reasons = %q, want one \"set a PIN for nokey\"", *reasons)
+			}
+			if has, err := store.HasPIN(); err != nil || has == tc.wantErr {
+				t.Errorf("HasPIN after %s = %v, %v; want %v, nil", tc.name, has, err, !tc.wantErr)
+			}
+		})
 	}
 }
 
@@ -109,8 +147,8 @@ func TestRunAuthDisable_Success(t *testing.T) {
 		t.Errorf("output = %q, want success message", output)
 	}
 
-	if store.HasPIN() {
-		t.Error("store should not have PIN after disable")
+	if has, err := store.HasPIN(); err != nil || has {
+		t.Errorf("HasPIN after disable = %v, %v; want false, nil", has, err)
 	}
 }
 

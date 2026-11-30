@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -907,6 +908,57 @@ func TestRunExec_FilterOnly(t *testing.T) {
 	}
 }
 
+// exec reads only the secrets --only and --except leave, as export does.
+// Each read is an access to a secret the command never asked for, and on
+// macOS a read the keychain doesn't allow is a dialog.
+func TestRunExec_OnlyReadsTheNamedSecrets(t *testing.T) {
+	withPresence(t, nil) // no policy: exec asks the person at the machine
+	ring := &readCountingRing{mockRing: newMockRing()}
+	for k, v := range map[string]string{"A": "1", "B": "2", "C": "3"} {
+		ring.items[k] = kring.Item{Key: k, Data: []byte(v)}
+	}
+	withTestKeyring(t, nkeyring.NewWithRing(ring, "nokey-test"))
+	c := config.DefaultConfig()
+	c.Audit.Enabled = false
+	c.Auth.DefaultMethod = "none"
+	withTestConfig(t, c)
+
+	oldExec, oldExit, oldSkip, oldMethod, oldOnly, oldExcept := execRunFn, osExitFn, skipConfirm, authMethod, onlySecrets, exceptSecrets
+	t.Cleanup(func() {
+		execRunFn, osExitFn, skipConfirm, authMethod, onlySecrets, exceptSecrets = oldExec, oldExit, oldSkip, oldMethod, oldOnly, oldExcept
+	})
+	osExitFn = func(int) {}
+	execRunFn = func(string, []string, map[string]string, ...string) (int, error) { return 0, nil }
+	skipConfirm = true
+	authMethod = "none"
+
+	for _, tc := range []struct {
+		only, except string
+		want         []string
+	}{
+		{only: "A", want: []string{"A"}},
+		{except: "A,C", want: []string{"B"}},
+	} {
+		ring.reads = nil
+		onlySecrets, exceptSecrets = tc.only, tc.except
+		cmd := &cobra.Command{}
+		cmd.Flags().BoolVar(&enableRedact, "redact", false, "")
+		if err := runExec(cmd, []string{"echo"}); err != nil {
+			t.Fatalf("runExec --only %q --except %q: %v", tc.only, tc.except, err)
+		}
+		var secretsRead []string
+		for _, k := range ring.reads {
+			if !strings.HasPrefix(k, "__nokey_") {
+				secretsRead = append(secretsRead, k)
+			}
+		}
+		slices.Sort(secretsRead)
+		if !slices.Equal(secretsRead, tc.want) {
+			t.Errorf("--only %q --except %q read %v, want %v", tc.only, tc.except, secretsRead, tc.want)
+		}
+	}
+}
+
 func TestRunExec_WithRedactFlag(t *testing.T) {
 	withPresence(t, nil) // no policy: exec asks the person at the machine
 	store, _ := newTestStore()
@@ -1765,6 +1817,27 @@ func TestResolveAuthMethod_LegacyRequireAuth(t *testing.T) {
 
 	if _, err := resolveAuthMethod(store, "none"); err == nil || !strings.Contains(err.Error(), "would skip pin") {
 		t.Fatalf("expected downgrade error, got %v", err)
+	}
+}
+
+// getFailRing fails every read, as a locked keychain or a denied prompt does.
+type getFailRing struct{ *mockRing }
+
+func (getFailRing) Get(string) (kring.Item, error) {
+	return kring.Item{}, errors.New("keychain locked")
+}
+
+// When the PIN hash can't be read, exec fails instead of treating the
+// error as "no PIN" and running without asking for one.
+func TestResolveAuthMethod_PINReadErrorFailsClosed(t *testing.T) {
+	store := nkeyring.NewWithRing(getFailRing{newMockRing()}, "nokey-test")
+	c := config.DefaultConfig()
+	c.Auth.DefaultMethod = "none"
+	withTestConfig(t, c)
+
+	got, err := resolveAuthMethod(store, "")
+	if err == nil || !strings.Contains(err.Error(), "keychain locked") {
+		t.Fatalf("resolveAuthMethod = %q, %v; want an error naming the read failure", got, err)
 	}
 }
 
