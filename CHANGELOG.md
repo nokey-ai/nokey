@@ -8,15 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- macOS release binaries are signed with a Developer ID certificate and
-  notarized by Apple, so Gatekeeper accepts them without the Homebrew
-  cask removing the quarantine flag. The keychain trusts a secret for
-  the signature that saved it, and this signature is new, so the first
-  time this version reads each secret you already have, macOS asks for
-  the keychain's password. Choose Always Allow. This happens once per
-  existing secret and only on this upgrade: the trust now rests on the
-  identifier and Team ID, so later upgrades and certificate renewals
-  don't ask, and secrets saved from now on never do.
+- macOS release binaries are signed with a Developer ID certificate (team
+  `9RGYS99MSY`) and notarized by Apple, so Gatekeeper accepts them
+  without the Homebrew cask removing the quarantine flag. **Upgrade to
+  0.11.4 and run it once before you install this release.** 0.11.4 lets
+  Developer ID builds read your stored secrets, so this release reads
+  them without a keychain prompt. It still asks once for the Touch ID
+  passphrase in your login keychain, which 0.11.4 can't change; choose
+  Always Allow. If you skip 0.11.4, macOS asks for the keychain's
+  password once for each stored secret; choose Always Allow each time.
+  Trust now rests on the identifier and Team ID, so later upgrades and
+  certificate renewals don't ask, and secrets saved from now on never do.
+
+## [0.11.4] - 2026-11-30
+
+### Changed
+- macOS with the dedicated keychain: this release prepares the keychain
+  for the releases after it, which will be signed with an Apple Developer
+  ID certificate (team `9RGYS99MSY`) instead of a self-issued one. Each
+  stored item lists the signatures it trusts, and none of them trusts the
+  new one, so macOS would ask for the keychain password once per item
+  after that upgrade. The first time this release reads a secret (`nokey
+  exec`, for example), it re-creates each item so that the item trusts
+  the Developer ID signature as well, and prints how many items it
+  changed. The values don't change, and each one is kept in a second item
+  until its new item exists. This needs Touch ID unlock, whose stored
+  passphrase it uses. Items that macOS would prompt for are left as they
+  are. Run this release once before you upgrade past it.
 
 ## [0.11.3] - 2026-11-20
 
