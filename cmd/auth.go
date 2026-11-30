@@ -82,7 +82,11 @@ func runAuthSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	// Check if PIN already exists
-	if store.HasPIN() {
+	hasPIN, err := store.HasPIN()
+	if err != nil {
+		return err
+	}
+	if hasPIN {
 		return fmt.Errorf("PIN already configured\nUse 'nokey auth change' to change it or 'nokey auth disable' to remove it")
 	}
 
@@ -175,7 +179,11 @@ func runAuthStatus(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if store.HasPIN() {
+	hasPIN, err := store.HasPIN()
+	if err != nil {
+		return err
+	}
+	if hasPIN {
 		fmt.Println("🔐 PIN authentication: ENABLED")
 		fmt.Println("\nSecrets require PIN entry before access.")
 		fmt.Println("\nCommands:")

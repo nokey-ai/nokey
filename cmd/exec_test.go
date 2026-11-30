@@ -1820,6 +1820,27 @@ func TestResolveAuthMethod_LegacyRequireAuth(t *testing.T) {
 	}
 }
 
+// getFailRing fails every read, as a locked keychain or a denied prompt does.
+type getFailRing struct{ *mockRing }
+
+func (getFailRing) Get(string) (kring.Item, error) {
+	return kring.Item{}, errors.New("keychain locked")
+}
+
+// When the PIN hash can't be read, exec fails instead of treating the
+// error as "no PIN" and running without asking for one.
+func TestResolveAuthMethod_PINReadErrorFailsClosed(t *testing.T) {
+	store := nkeyring.NewWithRing(getFailRing{newMockRing()}, "nokey-test")
+	c := config.DefaultConfig()
+	c.Auth.DefaultMethod = "none"
+	withTestConfig(t, c)
+
+	got, err := resolveAuthMethod(store, "")
+	if err == nil || !strings.Contains(err.Error(), "keychain locked") {
+		t.Fatalf("resolveAuthMethod = %q, %v; want an error naming the read failure", got, err)
+	}
+}
+
 // A downgrade via the flag fails before any secret is read or the command runs.
 func TestRunExec_AuthMethodDowngradeRefused(t *testing.T) {
 	store, _ := newTestStore()

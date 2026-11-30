@@ -196,15 +196,15 @@ func TestStore_GetAll(t *testing.T) {
 func TestStore_PIN_Lifecycle(t *testing.T) {
 	s := newTestStore()
 
-	if s.HasPIN() {
-		t.Error("HasPIN should be false initially")
+	if has, err := s.HasPIN(); err != nil || has {
+		t.Errorf("HasPIN initially = %v, %v; want false, nil", has, err)
 	}
 
 	if err := s.SetPINHash("hashvalue"); err != nil {
 		t.Fatalf("SetPINHash: %v", err)
 	}
-	if !s.HasPIN() {
-		t.Error("HasPIN should be true after SetPINHash")
+	if has, err := s.HasPIN(); err != nil || !has {
+		t.Errorf("HasPIN after SetPINHash = %v, %v; want true, nil", has, err)
 	}
 
 	hash, err := s.GetPINHash()
@@ -218,8 +218,8 @@ func TestStore_PIN_Lifecycle(t *testing.T) {
 	if err := s.DeletePINHash(); err != nil {
 		t.Fatalf("DeletePINHash: %v", err)
 	}
-	if s.HasPIN() {
-		t.Error("HasPIN should be false after DeletePINHash")
+	if has, err := s.HasPIN(); err != nil || has {
+		t.Errorf("HasPIN after DeletePINHash = %v, %v; want false, nil", has, err)
 	}
 }
 
@@ -526,8 +526,8 @@ func TestStore_DeletePINHash_RingError(t *testing.T) {
 func TestStore_HasPIN_RingError(t *testing.T) {
 	ring := &errorRing{mockRing: *newMockRing(), getErr: errors.New("ring failed")}
 	s := NewWithRing(ring, "test")
-	if s.HasPIN() {
-		t.Error("HasPIN should return false when ring errors")
+	if _, err := s.HasPIN(); err == nil {
+		t.Error("HasPIN should return an error when the ring errors, so callers fail closed")
 	}
 }
 

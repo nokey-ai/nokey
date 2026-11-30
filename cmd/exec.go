@@ -374,7 +374,11 @@ func resolveAuthMethod(store *keyring.Store, override string) (string, error) {
 	if _, ok := authMethodFactors[configured]; !ok {
 		return "", invalidAuthMethod(configured, " in config")
 	}
-	if cfg.RequireAuth || store.HasPIN() {
+	hasPIN, err := store.HasPIN()
+	if err != nil {
+		return "", err
+	}
+	if cfg.RequireAuth || hasPIN {
 		configured = "pin"
 	}
 	configuredFactors := authMethodFactors[configured]
