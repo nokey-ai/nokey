@@ -68,7 +68,8 @@ basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature
 extendedKeyUsage = critical,codeSigning
 CNF
-openssl req -x509 -newkey rsa:3072 -nodes -days 3650 \
+# ECDSA P-256: codesign accepts a self-signed EC identity, and it's smaller than RSA.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
   -keyout sign.key -out sign.crt -config sign.cnf -extensions ext
 # -legacy: macOS `security import` can't read OpenSSL 3's default PKCS#12 encryption.
 openssl pkcs12 -export -legacy -inkey sign.key -in sign.crt -out sign.p12
@@ -79,7 +80,8 @@ gh secret set MACOS_SIGN_P12_PASSWORD -R nokey-ai/nokey
 Then delete the working files. The secrets are the only copy, and that's
 fine: if the certificate is lost or needs changing, create a new one the
 same way. The only cost is one more round of keychain prompts for users
-after the next release. Without the secret, releases fall back to ad-hoc
+after the next release. For that reason, an existing RSA certificate stays
+until it next needs rotating; don't replace it just to switch key type. Without the secret, releases fall back to ad-hoc
 signing.
 
 ## Reporting Bugs
