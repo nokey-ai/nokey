@@ -26,6 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after it, so a program that set one could go on to approve itself.
   Where there is no such dialog (Linux, Windows), setup works as before,
   since there is no stronger check to ask for.
+- More environment variables are refused, both as variables a caller may
+  set for a command (the MCP `exec` tools' `env`) and as secret names:
+  `HOME` and the variables that point a tool at other configuration
+  (`KUBECONFIG`, `DOCKER_CONFIG`, `GH_CONFIG_DIR`, `NETRC`, `GNUPGHOME`,
+  `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `CLOUDSDK_CONFIG`,
+  `AZURE_CONFIG_DIR`), at another host (`GH_HOST`, `DOCKER_HOST`,
+  `AWS_ENDPOINT_URL`), or at other certificates (`AWS_CA_BUNDLE`,
+  `GIT_SSL_CAINFO`, `GIT_SSL_NO_VERIFY`, `NODE_TLS_REJECT_UNAUTHORIZED`).
+  With `GH_HOST`, for example, an approved `gh` command sends its token to
+  a host the caller picks. A secret already stored under one of these names
+  must be renamed before `nokey exec` injects it.
 
 ## [0.11.4] - 2026-11-30
 
