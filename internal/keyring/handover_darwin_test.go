@@ -3,7 +3,9 @@
 package keyring
 
 import (
+	"bytes"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -26,11 +28,11 @@ const (
 // Their partition lists also hold otherBuild.
 func newHandoverKeychain(t *testing.T, accounts ...string) string {
 	t.Helper()
-	self, _, err := runningBuildPartition()
+	build, err := runningBuild()
 	if err != nil {
 		t.Skipf("test binary has no code signature: %v", err)
 	}
-	return newPartitionedKeychain(t, self+","+otherBuild, accounts...)
+	return newPartitionedKeychain(t, build.partition+","+otherBuild, accounts...)
 }
 
 // addItemThatAsks adds an item that trusts no application, so macOS asks
@@ -181,7 +183,8 @@ func TestHandOverToDeveloperID_OnlyFromReleaseBuilds(t *testing.T) {
 
 func TestHandOver_TrustsSuccessor(t *testing.T) {
 	path := newHandoverKeychain(t, "A", "B")
-	self, _, _ := runningBuildPartition()
+	build, _ := runningBuild()
+	self := build.partition
 	if got := trustOf(t, path, "A"); got != trustLacks {
 		t.Fatalf("trust status of A before = %d, want %d (trusts this build only)", got, trustLacks)
 	}
@@ -258,8 +261,8 @@ func TestHandOver_RestoresPartitionAfterAWrite(t *testing.T) {
 		t.Fatalf("handOver: %v", err)
 	}
 	// A write by another build leaves its own partition only.
-	self, _, _ := runningBuildPartition()
-	out, err := exec.Command("/usr/bin/security", "set-generic-password-partition-list", "-S", self, "-k", testKeychainPassword, "-s", testService, "-a", "A", path).CombinedOutput()
+	build, _ := runningBuild()
+	out, err := exec.Command("/usr/bin/security", "set-generic-password-partition-list", "-S", build.partition, "-k", testKeychainPassword, "-s", testService, "-a", "A", path).CombinedOutput()
 	if err != nil {
 		t.Skipf("security set-generic-password-partition-list: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -271,7 +274,7 @@ func TestHandOver_RestoresPartitionAfterAWrite(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Errorf("handOver = %d, %v; want 1, nil", n, err)
 	}
-	wantHandedOver(t, path, "A", successorPartition, self)
+	wantHandedOver(t, path, "A", successorPartition, build.partition)
 }
 
 func TestHandOver_NoPassphraseLeavesItems(t *testing.T) {
@@ -330,5 +333,99 @@ func TestAwaitHandover_WaitsForRunningPass(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("awaitHandover still waiting after the lock was released")
+	}
+}
+
+// addItemAnyAppReads adds an item that any application may read.
+func addItemAnyAppReads(t *testing.T, path, account string) {
+	t.Helper()
+	out, err := exec.Command("/usr/bin/security", "add-generic-password", "-s", testService, "-a", account, "-w", "value-"+account, "-A", path).CombinedOutput()
+	if err != nil {
+		t.Skipf("security add-generic-password: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+}
+
+func TestUntrustedItems_CountsItemsThatWillPrompt(t *testing.T) {
+	path := newHandoverKeychain(t, "A", "B", migratedToDedicatedKey)
+	addItemThatAsks(t, path, "C")
+	addItemAnyAppReads(t, path, "D")
+	accounts, err := accountsIn(path)()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A and B trust only this build, and C trusts nothing. The marker is
+	// left out and D lets anyone read it.
+	if n, err := untrustedItems(path, testService, accounts, successorRequirement); err != nil || n != 3 {
+		t.Errorf("untrustedItems before the handover = %d, %v; want 3, nil", n, err)
+	}
+
+	if _, err := handOver(path, testService, accountsIn(path), successorRequirement, successorPartition, testPassphrase); err != nil {
+		t.Fatalf("handOver: %v", err)
+	}
+	if accounts, err = accountsIn(path)(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := untrustedItems(path, testService, accounts, successorRequirement); err != nil || n != 1 {
+		t.Errorf("untrustedItems after the handover = %d, %v; want 1 (C), nil", n, err)
+	}
+}
+
+func TestWarnBeforePrompts_OnlyInDeveloperIDBuilds(t *testing.T) {
+	var out bytes.Buffer
+	warnOut = &out
+	t.Cleanup(func() { warnOut = os.Stderr })
+	path := newHandoverKeychain(t, "A")
+	n, err := warnBeforePrompts(path, testService, []string{"A"})
+	if err != nil || n != 0 || out.Len() != 0 {
+		t.Errorf("warnBeforePrompts in a test build = %d, %v, %q; want 0, nil and no output", n, err, out.String())
+	}
+}
+
+func TestWriteBeforePromptsWarning(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		bridge, interactive bool
+		want, notWant       []string
+	}{
+		{
+			name: "Touch ID set up, terminal", bridge: true, interactive: true,
+			want: []string{"3 keychain item(s)", "Always Allow", "run nokey 0.11.4 once", "/download/v0.11.4/nokey_0.11.4_darwin_arm64.tar.gz", "export > /dev/null", "Press Enter"},
+		},
+		{
+			name: "no Touch ID", bridge: false, interactive: true,
+			want:    []string{"3 keychain item(s)", "Always Allow", "Press Enter"},
+			notWant: []string{"0.11.4", "curl"},
+		},
+		{
+			name: "not a terminal", bridge: true, interactive: false,
+			want:    []string{"run nokey 0.11.4 once"},
+			notWant: []string{"Press Enter"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			writeBeforePromptsWarning(&out, 3, tc.bridge, "arm64", tc.interactive)
+			for _, s := range tc.want {
+				if !strings.Contains(out.String(), s) {
+					t.Errorf("warning lacks %q:\n%s", s, out.String())
+				}
+			}
+			for _, s := range tc.notWant {
+				if strings.Contains(out.String(), s) {
+					t.Errorf("warning has %q:\n%s", s, out.String())
+				}
+			}
+		})
+	}
+}
+
+func TestHasLoginItem_Missing(t *testing.T) {
+	found, err := hasLoginItem("nokey-test-no-such-service", "no-such-account")
+	if err != nil {
+		t.Skipf("keychain search list unavailable: %v", err)
+	}
+	if found {
+		t.Error("hasLoginItem found an item that doesn't exist")
 	}
 }

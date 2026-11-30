@@ -65,11 +65,25 @@ func newPartitionedKeychain(t *testing.T, partitions string, accounts ...string)
 
 func testPassphrase(string) ([]byte, error) { return []byte(testKeychainPassword), nil }
 
+func TestPartitionID(t *testing.T) {
+	const cdhash = "0123456789abcdef0123456789abcdef01234567"
+	if got, want := partitionID("9RGYS99MSY", cdhash), "teamid:9RGYS99MSY"; got != want {
+		t.Errorf("partitionID with a team = %q, want %q", got, want)
+	}
+	if got, want := partitionID("", cdhash), "cdhash:"+cdhash; got != want {
+		t.Errorf("partitionID without a team = %q, want %q", got, want)
+	}
+}
+
 func TestRunningBuildPartition(t *testing.T) {
-	partition, _, err := runningBuildPartition()
+	build, err := runningBuild()
 	if err != nil {
 		t.Skipf("test binary has no code signature: %v", err)
 	}
+	if strings.HasPrefix(build.partition, "teamid:") {
+		t.Skipf("test binary is signed by a team (%s); this test expects the linker's ad-hoc signature", build.partition)
+	}
+	partition := build.partition
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -85,15 +99,23 @@ func TestRunningBuildPartition(t *testing.T) {
 		}
 	}
 	if partition != want {
-		t.Errorf("runningBuildPartition() = %q, want %q from codesign", partition, want)
+		t.Errorf("runningBuild().partition = %q, want %q from codesign", partition, want)
 	}
 }
 
-func TestTrustBuild_LetsRunningBuildRead(t *testing.T) {
-	self, _, err := runningBuildPartition()
+// selfPartition returns the test binary's partition, skipping the test when
+// the binary has no code signature.
+func selfPartition(t *testing.T) string {
+	t.Helper()
+	build, err := runningBuild()
 	if err != nil {
 		t.Skipf("test binary has no code signature: %v", err)
 	}
+	return build.partition
+}
+
+func TestTrustBuild_LetsRunningBuildRead(t *testing.T) {
+	self := selfPartition(t)
 	path := newPartitionedKeychain(t, "apple-tool:,"+otherBuild, "A", "B")
 
 	if err := readWithoutPrompt(path, testService, "A"); err == nil {
@@ -126,6 +148,39 @@ func TestTrustBuild_LetsRunningBuildRead(t *testing.T) {
 	})
 	if err != nil || n != 0 {
 		t.Errorf("second trustBuild = %d, %v; want 0, nil", n, err)
+	}
+}
+
+// Being added to an item's partition list must not let a build read an
+// item that doesn't trust its signature. It is why the first release under
+// a new certificate still has to be allowed by the user.
+func TestTrustBuild_PartitionDoesNotOverrideTrustedApplications(t *testing.T) {
+	self := selfPartition(t)
+	path := newPartitionedKeychain(t, otherBuild)
+	// Written by /usr/bin/security for another program, the item trusts
+	// neither the test binary's signature nor its partition.
+	out, err := exec.Command("/usr/bin/security", "add-generic-password", "-s", testService, "-a", "A",
+		"-w", "value-A", "-T", "/usr/bin/true", path).CombinedOutput()
+	if err != nil {
+		t.Skipf("security add-generic-password: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	missing, err := partitionMissing(path, testService, "A", self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !missing {
+		t.Skip("the item has no partition list to add this build to")
+	}
+
+	n, err := trustBuild(path, testService, []string{"A"}, self, testPassphrase)
+	if err != nil {
+		t.Fatalf("trustBuild: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("trustBuild updated %d items, want 1", n)
+	}
+	if err := readWithoutPrompt(path, testService, "A"); err == nil {
+		t.Error("read succeeded for a build the item doesn't trust, with only its partition added")
 	}
 }
 

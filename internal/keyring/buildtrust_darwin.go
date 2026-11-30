@@ -16,10 +16,11 @@ package keyring
 // asks the user to confirm each change instead of taking the password.
 extern OSStatus SecKeychainItemSetAccessWithPassword(SecKeychainItemRef itemRef, SecAccessRef accessRef, UInt32 passwordLength, const void *password);
 
-// nk_self_cdhash writes the running binary's cdhash as 40 hex characters
-// into out and sets *has_cert when it is signed with a certificate rather
+// nk_self_identity writes the running binary's cdhash as 40 hex characters
+// into out and its team identifier into team (empty when the signature has
+// none), and sets *has_cert when it is signed with a certificate rather
 // than ad-hoc.
-static OSStatus nk_self_cdhash(char out[41], int *has_cert) {
+static OSStatus nk_self_identity(char out[41], char *team, size_t team_len, int *has_cert) {
 	SecCodeRef code = NULL;
 	SecStaticCodeRef staticCode = NULL;
 	CFDictionaryRef info = NULL;
@@ -35,6 +36,12 @@ static OSStatus nk_self_cdhash(char out[41], int *has_cert) {
 	CFDataRef unique = CFDictionaryGetValue(info, kSecCodeInfoUnique);
 	CFArrayRef certs = CFDictionaryGetValue(info, kSecCodeInfoCertificates);
 	*has_cert = certs != NULL && CFArrayGetCount(certs) > 0;
+	team[0] = '\0';
+	CFStringRef teamID = CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier);
+	if (teamID != NULL && CFGetTypeID(teamID) == CFStringGetTypeID() &&
+		!CFStringGetCString(teamID, team, (CFIndex)team_len, kCFStringEncodingUTF8)) {
+		team[0] = '\0';
+	}
 	if (unique == NULL || CFDataGetLength(unique) < 20) {
 		CFRelease(info);
 		return errSecCSUnsigned;
@@ -294,15 +301,38 @@ func osStatusError(op string, s C.OSStatus) error {
 	return fmt.Errorf("%s: %s (%d)", op, C.GoString(&buf[0]), int(s))
 }
 
-// runningBuildPartition returns the partition ID macOS assigns to the
-// running binary, and whether the binary is certificate-signed.
-func runningBuildPartition() (string, bool, error) {
-	var out [41]C.char
-	var hasCert C.int
-	if s := C.nk_self_cdhash(&out[0], &hasCert); s != C.errSecSuccess {
-		return "", false, osStatusError("read code signature", s)
+// buildSignature is what the keychain needs to know about a binary.
+type buildSignature struct {
+	// partition is the ID macOS looks for in an item's partition list.
+	partition string
+	// cert is set when the binary is signed with a certificate rather than
+	// ad-hoc.
+	cert bool
+}
+
+// partitionID returns the ID macOS files a binary under, as securityd
+// derives it for code Apple didn't sign: the team identifier when the
+// signature has one, which only an Apple-issued certificate gives it, and
+// the code hash otherwise.
+func partitionID(team, cdhash string) string {
+	if team != "" {
+		return "teamid:" + team
 	}
-	return "cdhash:" + C.GoString(&out[0]), hasCert != 0, nil
+	return "cdhash:" + cdhash
+}
+
+// runningBuild reads the running binary's code signature.
+func runningBuild() (buildSignature, error) {
+	var out [41]C.char
+	var team [64]C.char
+	var hasCert C.int
+	if s := C.nk_self_identity(&out[0], &team[0], C.size_t(len(team)), &hasCert); s != C.errSecSuccess {
+		return buildSignature{}, osStatusError("read code signature", s)
+	}
+	return buildSignature{
+		partition: partitionID(C.GoString(&team[0]), C.GoString(&out[0])),
+		cert:      hasCert != 0,
+	}, nil
 }
 
 func partitionMissing(keychainPath, service, account, partition string) (bool, error) {
@@ -374,22 +404,26 @@ func touchIDPassphrase(service string) ([]byte, error) {
 // trustRunningBuild lets the running nokey build read the given items in a
 // dedicated keychain without prompting.
 //
-// Each item records the code hashes of the builds that may read it (its
-// partition list). A certificate-signed binary that isn't signed by Apple
-// is identified by its code hash, so every upgrade makes macOS ask for the
-// keychain password once per item. This adds the running build to each
-// item that lacks it, using the passphrase stored for Touch ID unlock.
+// Each item records the builds that may read it (its partition list), and
+// macOS asks for the keychain password, once per item, when the reader
+// isn't among them. A build signed with a Developer ID is recorded by its
+// team, so one entry covers every later release. A build signed with any
+// other certificate is recorded by its code hash, which is new with every
+// upgrade. This adds the running build's entry to each item that lacks it,
+// using the passphrase stored for Touch ID unlock.
 //
-// Only the partition list changes. Each item's list of trusted
-// applications still requires nokey's signing certificate, so a binary
-// that isn't signed with it gains nothing from being added here, and
-// ad-hoc builds are skipped. It returns how many items were updated.
+// Only the partition list changes. Each item also lists the applications
+// it trusts, by signature, and macOS refuses to change that list with the
+// passphrase. A build whose signature an item doesn't trust therefore gains
+// nothing from being added here, and the first build under a new
+// certificate still has to be allowed by the user, once per item. Ad-hoc
+// builds are skipped. It returns how many items were updated.
 func trustRunningBuild(keychainPath, service string, accounts []string) (int, error) {
-	partition, signed, err := runningBuildPartition()
-	if err != nil || !signed {
+	build, err := runningBuild()
+	if err != nil || !build.cert {
 		return 0, err
 	}
-	return trustBuild(keychainPath, service, accounts, partition, touchIDPassphrase)
+	return trustBuild(keychainPath, service, accounts, build.partition, touchIDPassphrase)
 }
 
 // trustBuild adds partition to each item that lacks it, fetching the
@@ -421,7 +455,7 @@ func trustBuild(keychainPath, service string, accounts []string, partition strin
 			return i, err
 		}
 	}
-	fmt.Fprintf(os.Stderr, "nokey: allowed this build to read %d keychain item(s) without prompting\n", len(missing))
+	fmt.Fprintf(os.Stderr, "nokey: added this build to the access list of %d keychain item(s)\n", len(missing))
 	return len(missing), nil
 }
 

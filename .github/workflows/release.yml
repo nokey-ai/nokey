@@ -61,6 +61,11 @@ jobs:
   release:
     needs: [test, vulncheck]
     runs-on: macos-latest
+    # The signing certificate and notarization key live in the "release"
+    # environment, which needs the maintainer's approval and only accepts v*
+    # tags. A dry run starts from a branch, so it does not use the
+    # environment, cannot read those secrets and signs ad-hoc.
+    environment: ${{ github.event_name == 'push' && 'release' || null }}
     # Only this job publishes: GoReleaser creates the GitHub release and
     # uploads its assets.
     permissions:
@@ -91,11 +96,31 @@ jobs:
           brew trust messense/macos-cross-toolchains
           brew install x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
 
-      # A stable signing identity keeps the keychain trusting nokey across
-      # upgrades (see the darwin build hook in .goreleaser.yaml). The
-      # certificate can be self-signed: codesign doesn't need it trusted,
-      # only the same certificate every release. Without the secret the
-      # build falls back to ad-hoc signing.
+      # A tag release must never fall back to ad-hoc signing or skip
+      # notarization silently: that would publish binaries macOS blocks and
+      # reset keychain trust for every user. Fail before building instead.
+      - name: Require signing credentials for a tag release
+        if: github.event_name == 'push'
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          missing=""
+          for name in MACOS_SIGN_P12 MACOS_SIGN_P12_PASSWORD MACOS_NOTARY_KEY MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER_ID; do
+            eval "value=\${$name:-}"
+            [ -n "$value" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::missing release secrets:$missing"
+            exit 1
+          fi
+
+      # The Developer ID certificate keeps the keychain trusting nokey
+      # across upgrades (see scripts/sign-darwin.sh). Without the secret, as
+      # in a dry run, the build falls back to ad-hoc signing.
       - name: Import code-signing certificate
         env:
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
@@ -125,6 +150,26 @@ jobs:
           fi
           echo "Signing darwin binaries with $identity"
           echo "NOKEY_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      # notarytool reads the App Store Connect API key from a file. It is
+      # written readable by this user only and removed after the release.
+      - name: Stage notarization credentials
+        env:
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$MACOS_NOTARY_KEY" ]; then
+            echo "::warning::MACOS_NOTARY_KEY is not set; darwin binaries will not be notarized"
+            exit 0
+          fi
+          key="$RUNNER_TEMP/notary.p8"
+          (umask 077 && printf '%s' "$MACOS_NOTARY_KEY" > "$key")
+          {
+            echo "NOKEY_NOTARY_KEY_PATH=$key"
+            echo "NOKEY_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"
+            echo "NOKEY_NOTARY_ISSUER_ID=$MACOS_NOTARY_ISSUER_ID"
+          } >> "$GITHUB_ENV"
 
       # The action deprecated app-id for client-id. It reads both into the
       # same value, and GitHub accepts the App ID as well as the Client ID
@@ -173,3 +218,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ steps.tap-token.outputs.token }}
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/notary.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
