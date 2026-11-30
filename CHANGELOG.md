@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- A stored PIN is no longer skipped when nokey can't read its hash. Any
+  read error, such as a locked keychain or a declined keychain prompt, used
+  to count as "no PIN", so `nokey exec`, `nokey export`, `nokey keychain
+  backup` and `nokey audit clear` ran without asking for it. They now stop
+  with the error. `nokey status` reports the PIN as unknown, with the
+  error, and marks it FAIL.
+
 ## [0.11.4] - 2026-11-30
 
 ### Changed
