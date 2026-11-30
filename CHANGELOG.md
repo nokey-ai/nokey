@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `nokey exec --only` and `--except` read only the secrets they select.
+  exec used to read every stored secret and drop the rest afterwards, so
+  each unselected secret was still accessed, and on macOS any of them the
+  keychain didn't allow showed a dialog. `nokey export` already worked
+  this way. A name `--only` doesn't know now fails before the PIN prompt.
+
 ## [0.11.4] - 2026-11-30
 
 ### Changed

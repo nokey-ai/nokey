@@ -111,22 +111,33 @@ func runExec(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("config error: %w", err)
 	}
 
-	allSecrets, err := getSecretsForMethod(store, authMethodUsed, sessionTTL, true, nil)
+	// Apply --only/--except to the names first so that only the selected
+	// values are read from the keyring, as export does.
+	names, err := store.List()
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to retrieve secrets: %w", err)
 	}
-
-	defer sensitive.ClearMap(allSecrets)
-
-	if len(allSecrets) == 0 {
+	if len(names) == 0 {
 		fmt.Fprintln(os.Stderr, "Warning: no secrets stored")
 	}
-
-	// Filter secrets based on --only and --except flags
-	secrets, err := env.FilterSecrets(allSecrets, onlySecrets, exceptSecrets)
+	if onlySecrets != "" && exceptSecrets != "" {
+		return fmt.Errorf("cannot use both --only and --except flags")
+	}
+	names, err = env.FilterNames(names, onlySecrets, exceptSecrets)
 	if err != nil {
 		return err
 	}
+	if names == nil {
+		// nil would mean "every secret" to getSecretsForMethod
+		names = []string{}
+	}
+
+	secrets, err := getSecretsForMethod(store, authMethodUsed, sessionTTL, true, names)
+	if err != nil {
+		return err
+	}
+
+	defer sensitive.ClearMap(secrets)
 	// Secrets are injected as environment variables, so one stored under a
 	// name such as BASH_ENV would steer the command.
 	for name := range secrets {
@@ -241,7 +252,7 @@ func runExec(cmd *cobra.Command, args []string) error {
 	// Exit with the same code as the subprocess. os.Exit skips deferred
 	// calls, so stop the proxy and wipe the secrets first.
 	stopProxy()
-	sensitive.ClearMap(allSecrets)
+	sensitive.ClearMap(secrets)
 	osExitFn(exitCode)
 	return nil
 }
