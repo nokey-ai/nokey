@@ -108,7 +108,11 @@ var findStaleTouchIDItemFn = nkeyring.FindStaleTouchIDItem
 // loadAllSecretsFn loads every secret from the store, gating on PIN if one
 // is configured. Wrapped in a variable so tests can bypass the TTY prompt.
 var loadAllSecretsFn = func(store *nkeyring.Store) (map[string]string, error) {
-	if store.HasPIN() {
+	hasPIN, err := store.HasPIN()
+	if err != nil {
+		return nil, err
+	}
+	if hasPIN {
 		return store.AuthenticatedGetAll()
 	}
 	return store.GetAll()
@@ -354,7 +358,11 @@ func runKeychainBackup(cmd *cobra.Command, args []string) error {
 	// A backup holds every secret under a password the caller chooses, so
 	// the person at the machine must approve it. loadAllSecretsFn asks for
 	// a stored PIN afresh.
-	if err := confirmHuman(cmdContext(cmd), store, "write every secret to a backup file", store.HasPIN()); err != nil {
+	hasPIN, err := store.HasPIN()
+	if err != nil {
+		return err
+	}
+	if err := confirmHuman(cmdContext(cmd), store, "write every secret to a backup file", hasPIN); err != nil {
 		return err
 	}
 
@@ -399,7 +407,7 @@ func runKeychainBackup(cmd *cobra.Command, args []string) error {
 	}
 	sort.Strings(names)
 	method := "presence"
-	if store.HasPIN() {
+	if hasPIN {
 		method = "pin"
 	}
 	if err := backup.Write(abs, blob); err != nil {

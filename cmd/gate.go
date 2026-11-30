@@ -39,7 +39,11 @@ func confirmHuman(ctx context.Context, store *keyring.Store, reason string, pinF
 	if err == nil || !errors.Is(err, presence.ErrUnavailable) {
 		return err
 	}
-	if !store.HasPIN() {
+	hasPIN, pinErr := store.HasPIN()
+	if pinErr != nil {
+		return pinErr
+	}
+	if !hasPIN {
 		return fmt.Errorf("%s needs Touch ID, the login password or a PIN, and none is available (%w); run 'nokey auth setup' to set a PIN", reason, err)
 	}
 	if pinFollows {
