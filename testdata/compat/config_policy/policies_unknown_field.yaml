@@ -1,0 +1,4 @@
+rules:
+  - commands: ["gh"]
+    secrets: ["GITHUB_TOKEN"]
+    unknown_rule_key: 123

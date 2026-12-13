@@ -1,0 +1,75 @@
+{
+  "cases": [
+    {
+      "name": "valid_within_ttl",
+      "now_unix_secs": 1797135299,
+      "ttl_secs": 900,
+      "file_mtime_secs": 1797135199,
+      "mode_octal": "0600",
+      "expected_valid": true
+    },
+    {
+      "name": "expired",
+      "now_unix_secs": 1797136100,
+      "ttl_secs": 900,
+      "file_mtime_secs": 1797135199,
+      "mode_octal": "0600",
+      "expected_valid": false
+    },
+    {
+      "name": "future_skew_within_60s",
+      "now_unix_secs": 1797135139,
+      "ttl_secs": 900,
+      "file_mtime_secs": 1797135199,
+      "mode_octal": "0600",
+      "expected_valid": true
+    },
+    {
+      "name": "future_skew_over_60s",
+      "now_unix_secs": 1797135138,
+      "ttl_secs": 900,
+      "file_mtime_secs": 1797135199,
+      "mode_octal": "0600",
+      "expected_valid": false
+    },
+    {
+      "name": "touched_mtime_tamper",
+      "now_unix_secs": 1797135209,
+      "ttl_secs": 900,
+      "file_mtime_secs": 1797135201,
+      "mode_octal": "0600",
+      "expected_valid": false
+    },
+    {
+      "name": "wrong_pin_hash",
+      "pin_hash": "$argon2id$v=19$m=65536,t=3,p=2$BBBBBBBBBBBBBBBBBBBBBB$BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "now_unix_secs": 1797135209,
+      "ttl_secs": 900,
+      "file_mtime_secs": 1797135199,
+      "mode_octal": "0600",
+      "expected_valid": false
+    },
+    {
+      "name": "malformed_content",
+      "now_unix_secs": 1797135209,
+      "ttl_secs": 900,
+      "file_mtime_secs": 1797135199,
+      "mode_octal": "0600",
+      "tamper_content": "not-a-valid-ticket",
+      "expected_valid": false
+    },
+    {
+      "name": "bad_permissions_0640",
+      "now_unix_secs": 1797135209,
+      "ttl_secs": 900,
+      "file_mtime_secs": 1797135199,
+      "mode_octal": "0640",
+      "expected_valid": false
+    }
+  ],
+  "file_content": "f09b8763a299bd4d702288e2d8ddc2f7d9ec1f26b52604723ba9deb5aab8a961\n65e4130b0475a61c181e6c23d256b2415af98fbdeba13bac1349ce41c01dd168",
+  "hmac_hex": "65e4130b0475a61c181e6c23d256b2415af98fbdeba13bac1349ce41c01dd168",
+  "issued_unix_secs": 1797135199,
+  "pin_hash": "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "token_hex": "f09b8763a299bd4d702288e2d8ddc2f7d9ec1f26b52604723ba9deb5aab8a961"
+}

@@ -1,0 +1,12 @@
+proxy:
+  approval: never
+  rules:
+    - hosts: ["api.openai.com"]
+      headers:
+        Authorization: "Bearer $OPENAI_API_KEY"
+    - hosts: ["*.example.com"]
+      headers:
+        X-Api-Key: "$EXAMPLE_KEY"
+        X-Price: "$$100"
+      ports: [443, 8443]
+      approval: never

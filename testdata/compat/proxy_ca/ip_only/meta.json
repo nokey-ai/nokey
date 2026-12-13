@@ -1,0 +1,14 @@
+{
+  "expected_dns": [
+    "nokey.invalid"
+  ],
+  "expected_ips": [
+    "127.0.0.1/32",
+    "::1/128"
+  ],
+  "has_name_constraints": true,
+  "hosts": [
+    "127.0.0.1",
+    "::1"
+  ]
+}

@@ -51,3 +51,11 @@ docs/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Rust build artifacts
+target/
+**/*.rs.bk
+
+# Keep Phase 0 golden compatibility fixtures tracked
+!testdata/compat/
+!testdata/compat/**
