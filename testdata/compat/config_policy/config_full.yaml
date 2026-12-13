@@ -1,0 +1,19 @@
+default_backend: file
+redact_by_default: true
+service_name: custom-nokey
+require_auth: true
+audit:
+  enabled: true
+  max_entries: 500
+  retention_days: 30
+auth:
+  default_method: pin
+  session_ttl: 30m
+  skip_confirm: true
+  auto_mint_token: true
+  use_biometrics: false
+  biometrics_only_when_locked: true
+  cli_enforce_policy: true
+keyring:
+  dedicated: true
+  name: custom-kc

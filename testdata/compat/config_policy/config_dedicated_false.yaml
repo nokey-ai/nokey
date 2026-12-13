@@ -1,0 +1,3 @@
+keyring:
+  dedicated: false
+  name: nokey

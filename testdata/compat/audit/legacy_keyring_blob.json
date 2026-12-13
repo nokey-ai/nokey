@@ -1,0 +1,30 @@
+{
+  "blob_b64": "K2pCn3bctw6yqPrzMOqZMtMF8v95py5XY285J3uozQqHPrCbwjQ3WjLw/pACnENSVFk6x8W7jeZUmB2QyjoSbTkXsum8mX8H6j8g8ZrTGjuwf5xkZgz/I2PvkvVSUqe83YKWccyEc2sWoH1UiLXv1gKmD3vzzmFmsq5O++RlVmKlJLhIQg6as7baQWOI6ELgNf7/SW1NWTLJ4RwgijvX81XImithFGHn7S1ppsdErAtp+1LpJ6i3AEgOwYbQni7UUr/iHVAH1xjpmpAiU7UExZUIRgcNaTnUUaOEfv4lM0yQ5kdk9IbVeZFULeHfnUTdp39PjK/5HIrFB3FPTmlXaFF4/QKwsAXIaG5SDec7Qm0M71dqg0vxx9wzTHxNWFnCZwtjBH+8TXTUi7gAphXsIRs+yK/Edh51w3AmG5Yqs2RbG1VbK83FZat3Z4rE5QgjGQA9tgEOBn7TaFJ2KN2uulO93EO4QAW4uhVtRvtAVXyFqsOeV9DK4XRCemNKL8Afwy434lIM8pwmefaY136PJf4ZHWVqoj+kt0/AcxDnEWsTumB1Hs76nAp7UnZClxqSL0d82HOBAAYdW/mLJq4AqA==",
+  "encryption_key_b64": "mgoQ7o6WO2zW0BcpdcOBcxlfwwaKJJywpvsvgdirZ5s=",
+  "expected_entries": [
+    {
+      "timestamp": "2026-05-24T01:00:00Z",
+      "secret_names": [
+        "OPENAI_API_KEY"
+      ],
+      "command": "curl https://api.openai.com",
+      "auth_method": "pin",
+      "success": true,
+      "user": "alice",
+      "hostname": "devbox",
+      "pid": 1234,
+      "operation": "exec"
+    },
+    {
+      "timestamp": "2026-05-24T01:01:00Z",
+      "secret_names": [],
+      "command": "nokey set DB_URL",
+      "auth_method": "none",
+      "success": true,
+      "user": "alice",
+      "hostname": "devbox",
+      "pid": 1235,
+      "operation": "set"
+    }
+  ]
+}

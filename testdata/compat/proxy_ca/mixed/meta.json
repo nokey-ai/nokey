@@ -1,0 +1,13 @@
+{
+  "expected_dns": [
+    "api.example.com"
+  ],
+  "expected_ips": [
+    "127.0.0.1/32"
+  ],
+  "has_name_constraints": true,
+  "hosts": [
+    "api.example.com",
+    "127.0.0.1"
+  ]
+}

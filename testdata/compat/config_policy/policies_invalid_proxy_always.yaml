@@ -1,0 +1,6 @@
+proxy:
+  approval: always
+  rules:
+    - hosts: ["api.example.com"]
+      headers:
+        Authorization: "Bearer $OPENAI_API_KEY"

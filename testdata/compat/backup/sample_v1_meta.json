@@ -1,0 +1,15 @@
+{
+  "expected_payload": {
+    "version": 1,
+    "timestamp": "2026-05-24T01:23:45Z",
+    "secrets": {
+      "DB_URL": "postgres://user:p@ss/db",
+      "EMPTY": "",
+      "MULTILINE": "line1\nline2\nline3",
+      "OPENAI_API_KEY": "sk-test-123",
+      "QUOTES": "he said \"hi\" \\\\ goodbye",
+      "UNICODE": "café-π-🔐"
+    }
+  },
+  "password": "correct-horse"
+}

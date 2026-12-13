@@ -1,0 +1,96 @@
+{
+  "argon2id_cases": [
+    {
+      "name": "ascii_digits",
+      "pin": "1234",
+      "hash": "$argon2id$v=19$m=65536,t=3,p=2$8mRXOvq+5hPUdhJ0pfbBiA$mFqHHSg2/Bg3b14b8Es4735zAWiZAp5ceYUplaTTER8"
+    },
+    {
+      "name": "passphrase",
+      "pin": "correct-horse-battery",
+      "hash": "$argon2id$v=19$m=65536,t=3,p=2$cbCF6DTYqyT5bA6ZHyZ3xg$vT1GxGO0sIjx7r2zfjBDKCENgsiVj+x4xyE4AwfrVyE"
+    },
+    {
+      "name": "unicode_newline",
+      "pin": "p@ss-🔐-\n",
+      "hash": "$argon2id$v=19$m=65536,t=3,p=2$Kt3GGLstlJSM1j4kn31dRg$GRq5lzGFxHuf5osE8ABatd/cnavSNEE8UCK6sFG+aSg"
+    },
+    {
+      "name": "empty_pin",
+      "pin": "",
+      "hash": "$argon2id$v=19$m=65536,t=3,p=2$nbqCJPC2fdyG5wt06I4aFQ$fI+DUihn7QOyjm+SPHgI7y0ey+HEpONd7H37cYBNo/U"
+    }
+  ],
+  "backoff_record_json": "{\"count\":3,\"last_failure\":\"2026-05-24T01:23:45Z\"}",
+  "invalid_argon2id_cases": [
+    {
+      "name": "version",
+      "encoded": "$argon2id$v=16$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "time_zero",
+      "encoded": "$argon2id$v=19$m=65536,t=0,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "time_huge",
+      "encoded": "$argon2id$v=19$m=65536,t=1000000,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "threads_zero",
+      "encoded": "$argon2id$v=19$m=65536,t=3,p=0$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "threads_high",
+      "encoded": "$argon2id$v=19$m=65536,t=3,p=255$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "memory_huge",
+      "encoded": "$argon2id$v=19$m=4294967295,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "memory_below_threads",
+      "encoded": "$argon2id$v=19$m=8,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "salt_short",
+      "encoded": "$argon2id$v=19$m=65536,t=3,p=2$AAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "hash_short",
+      "encoded": "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAA"
+    },
+    {
+      "name": "malformed_format",
+      "encoded": "$argon2id$bad"
+    },
+    {
+      "name": "malformed_params",
+      "encoded": "$argon2id$v=19$bad_params$salt$hash"
+    },
+    {
+      "name": "malformed_salt_b64",
+      "encoded": "$argon2id$v=19$m=65536,t=3,p=2$!!!invalid!!!$hash"
+    },
+    {
+      "name": "malformed_hash_b64",
+      "encoded": "$argon2id$v=19$m=65536,t=3,p=2$c2FsdA$!!!invalid!!!"
+    }
+  ],
+  "legacy_sha256_cases": [
+    {
+      "name": "ascii_digits",
+      "pin": "1234",
+      "sha256_hex": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"
+    },
+    {
+      "name": "passphrase",
+      "pin": "correct-horse-battery",
+      "sha256_hex": "62249369389075490555a758353aec61500c6218fa597252d52dc4bd0148f12d"
+    },
+    {
+      "name": "unicode_newline",
+      "pin": "p@ss-🔐-\n",
+      "sha256_hex": "3f71669f676e7fc3feed26da823c2d65f2d574e8a4bc3d0988c2e53ac70add94"
+    }
+  ]
+}

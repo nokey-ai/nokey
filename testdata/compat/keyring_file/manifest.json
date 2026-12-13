@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "key": "OPENAI_API_KEY",
+      "filename": "OPENAI_API_KEY",
+      "value": "sk-compat-test-secret-123",
+      "label": "nokey: OPENAI_API_KEY",
+      "internal": false
+    },
+    {
+      "key": "org/repo%token",
+      "filename": "org%2Frepo%25token",
+      "value": "tok_slash_and_percent_🔐",
+      "label": "nokey: org/repo%token",
+      "internal": false
+    },
+    {
+      "key": "__nokey_pin_hash__",
+      "filename": "__nokey_pin_hash__",
+      "value": "$argon2id$v=19$m=65536,t=3,p=2$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g",
+      "label": "nokey: __nokey_pin_hash__",
+      "internal": true
+    }
+  ],
+  "passphrase": "file-backend-test-pw"
+}
