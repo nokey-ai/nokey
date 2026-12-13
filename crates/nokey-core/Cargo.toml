@@ -1,0 +1,34 @@
+[package]
+name = "nokey-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+argon2 = "0.5"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+crypto_secretbox = "0.1"
+hex = "0.4"
+hmac = "0.12"
+rand = "0.8"
+regex = "1"
+rpassword = "7"
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_ignored = "0.1"
+serde_json = "1"
+serde_yaml_ng = "0.10"
+sha2 = "0.10"
+subtle = "2"
+tempfile = "3"
+thiserror = "2"
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+proptest = "1"
