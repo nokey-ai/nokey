@@ -4,6 +4,8 @@ members = [
     "crates/nokey-core",
     "crates/nokey-macos-sys",
     "crates/nokey-provider",
+    "crates/nokey-exec",
+    "crates/nokey-cli",
 ]
 
 [workspace.package]
