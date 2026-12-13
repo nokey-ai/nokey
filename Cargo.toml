@@ -5,6 +5,9 @@ members = [
     "crates/nokey-macos-sys",
     "crates/nokey-provider",
     "crates/nokey-exec",
+    "crates/nokey-proxy",
+    "crates/nokey-mcp",
+    "crates/nokey-update",
     "crates/nokey-cli",
 ]
 

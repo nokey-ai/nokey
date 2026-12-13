@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead as _, IsTerminal as _, Read as _, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use nokey_core::audit::{AuditContext, AuditError};
 use nokey_core::auth::AuthError;
@@ -18,9 +19,12 @@ use nokey_core::policy::PolicyError;
 use nokey_core::session::{self, SessionError};
 use nokey_core::trust::InternalKvStore;
 use nokey_exec::ExecError;
+use nokey_mcp::McpError;
 use nokey_provider::error::ProviderError;
 use nokey_provider::presence::{self, PresenceError};
 use nokey_provider::store::KeyringStore;
+use nokey_proxy::ProxyError;
+use nokey_update::UpdateError;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -65,6 +69,15 @@ pub enum CliError {
 
     #[error(transparent)]
     Exec(#[from] ExecError),
+
+    #[error(transparent)]
+    Proxy(#[from] ProxyError),
+
+    #[error(transparent)]
+    Mcp(#[from] McpError),
+
+    #[error(transparent)]
+    Update(#[from] UpdateError),
 
     #[error(transparent)]
     Presence(#[from] PresenceError),
@@ -144,7 +157,7 @@ pub struct RuntimeDeps {
     /// Optional config/session/audit directory override (`None` resolves via `nokey_core::config::config_dir()`).
     pub config_dir: Option<PathBuf>,
     /// Isolated audit encryption-key cache and in-process append lock.
-    pub audit_ctx: AuditContext,
+    pub audit_ctx: Arc<AuditContext>,
     /// Optional `NOKEY_BACKEND` override (`None` reads `std::env::var("NOKEY_BACKEND")`;
     /// `Some(None)` simulates an unset env var; `Some(Some(b))` forces `b`).
     pub env_backend: Option<Option<String>>,
@@ -202,7 +215,7 @@ impl RuntimeDeps {
             delete_orphan_stash: Box::new(default_delete_orphan_stash),
             file_exists: Box::new(|path| !path.as_os_str().is_empty() && path.exists()),
             config_dir: None,
-            audit_ctx: AuditContext::new(),
+            audit_ctx: Arc::new(AuditContext::new()),
             env_backend: None,
         }
     }
@@ -283,7 +296,7 @@ fn default_dedicated_keychain_path(name: &str) -> Option<PathBuf> {
     }
 }
 
-fn default_keychain_unlocked(path: &Path) -> bool {
+pub(crate) fn default_keychain_unlocked(path: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
         nokey_provider::macos::keychain_unlocked(path)

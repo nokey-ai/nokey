@@ -45,6 +45,7 @@ struct ExecInvocation {
     cmd: String,
     args: Vec<String>,
     secrets: BTreeMap<String, String>,
+    extra_env: Vec<String>,
     redact: bool,
 }
 
@@ -186,7 +187,7 @@ impl TestHarness {
 
         let mut deps = RuntimeDeps::production();
         deps.config_dir = Some(self.config_dir.path().to_path_buf());
-        deps.audit_ctx = AuditContext::new();
+        deps.audit_ctx = Arc::new(AuditContext::new());
         deps.env_backend = Some(None);
         deps.stdout = Box::new(self.stdout.clone());
         deps.stderr = Box::new(self.stderr.clone());
@@ -238,7 +239,7 @@ impl TestHarness {
                 .unwrap_or_else(|| hash_pin_argon2id("654321"))
         });
 
-        deps.exec_run = Box::new(move |cmd, args, secrets, _extra, redact| {
+        deps.exec_run = Box::new(move |cmd, args, secrets, extra, redact| {
             let mut g = state_exec.lock().unwrap();
             let copied: BTreeMap<String, String> = secrets
                 .iter()
@@ -248,6 +249,7 @@ impl TestHarness {
                 cmd: cmd.to_string(),
                 args: args.to_vec(),
                 secrets: copied,
+                extra_env: extra.to_vec(),
                 redact,
             });
             Ok(g.exec_exit_code)
@@ -1149,4 +1151,740 @@ fn audit_list_since_rejects_multibyte_utf8_and_overflows() {
             "unexpected stderr for --since {bad_since:?}: {err}"
         );
     }
+}
+
+#[test]
+fn proxy_init_ca_trust_ca_and_start_validation_and_lifecycle() {
+    let mut h = TestHarness::new();
+
+    // 1. Non-loopback listen addr rejected BEFORE opening keyring or presence
+    let open_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let open_calls_clone = Arc::clone(&open_calls);
+    let login_provider = Arc::clone(&h.login_provider);
+    let mut deps = h.build_deps();
+    deps.open_keyring = Box::new(move |_, _| {
+        open_calls_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok((
+            KeyringStore::with_shared(login_provider.clone()),
+            KeyringHandle::noop(),
+        ))
+    });
+    let code = run_cli_args(
+        ["nokey", "proxy", "start", "--addr", "0.0.0.0:8080"],
+        &mut deps,
+    );
+    assert_eq!(code, 1);
+    assert!(h.stderr.text().contains("loopback"));
+    assert_eq!(open_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(h.state.lock().unwrap().presence_calls.is_empty());
+
+    // 2. init-ca and start fail with no proxy rules
+    let (code, _, err) = h.run(&["proxy", "init-ca"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("no proxy rules"));
+
+    let (code, _, err) = h.run(&["proxy", "start"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("no proxy rules"));
+
+    // 3. trust-ca fails when CA cert doesn't exist
+    let (code, _, err) = h.run(&["proxy", "trust-ca"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("CA certificate not found"));
+
+    // 4. Write & approve proxy policy, run init-ca -> cert created, key in keyring only
+    h.write_and_approve_policy(
+        "proxy:\n  rules:\n    - hosts: [\"api.example.com\"]\n      headers:\n        Authorization: \"Bearer $API_KEY\"\n",
+    );
+    let (code, out, err) = h.run(&["proxy", "init-ca"]);
+    assert_eq!(code, 0, "stderr={err}");
+    assert!(out.contains("CA certificate:"));
+    assert!(out.contains("nokey proxy trust-ca"));
+    assert!(h.config_dir.path().join("ca").join("ca-cert.pem").is_file());
+    assert!(!h.config_dir.path().join("ca").join("ca-key.pem").exists());
+    let ca_key = h
+        .store()
+        .get_internal(nokey_proxy::PROXY_CA_KEY)
+        .expect("CA key in keyring");
+    assert!(ca_key.contains("PRIVATE KEY"));
+    assert!(h.rt.block_on(h.store().list()).unwrap().is_empty());
+
+    // 5. trust-ca without vs with --system
+    let (code, out, _) = h.run(&["proxy", "trust-ca"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("NODE_EXTRA_CA_CERTS="));
+    assert!(out.contains("SSL_CERT_FILE="));
+    assert!(out.contains("REQUESTS_CA_BUNDLE="));
+    assert!(out.contains("Configured proxy hosts: api.example.com"));
+    assert!(!out.contains("sudo") && !out.contains("certutil"));
+
+    let (code, out, _) = h.run(&["proxy", "trust-ca", "--system"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("System trust store (not recommended):"));
+    assert!(out.contains("sudo") || out.contains("certutil"));
+
+    // 6. proxy start presence cancelled
+    h.state
+        .lock()
+        .unwrap()
+        .presence_results
+        .push_back(Err(PresenceError::Cancelled));
+    let (code, _, err) = h.run(&["proxy", "start"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("cancelled"));
+
+    // 7. proxy start missing secret
+    let (code, _, err) = h.run(&["proxy", "start"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("failed to get secret"));
+
+    // 8. proxy start live start + shutdown via channel
+    h.set_secret("API_KEY", "secret-val-123");
+    let mut deps = h.build_deps();
+    let app = nokey_cli::app::AppContext::load(None, &mut deps).unwrap();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let _ = tx.send(());
+    h.stdout.0.lock().unwrap().clear();
+    h.stderr.0.lock().unwrap().clear();
+    nokey_cli::commands::proxy::run_start_with_shutdown(
+        &app,
+        &nokey_cli::commands::proxy::ProxyStartArgs {
+            addr: "127.0.0.1:0".to_string(),
+        },
+        &mut deps,
+        Some(rx),
+    )
+    .unwrap();
+    let out = h.stdout.text();
+    assert!(out.contains("nokey proxy listening on 127.0.0.1:"));
+    assert!(out.contains("export http_proxy=http://nokey:"));
+    assert!(out.contains("export https_proxy=http://nokey:"));
+    assert!(out.contains("Press Ctrl+C to stop"));
+    assert!(out.contains("Shutting down proxy..."));
+    assert!(out.contains("Proxy stopped."));
+}
+
+#[test]
+fn mcp_serve_wiring_tools_approval_and_audit() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+
+    let h = TestHarness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.set_secret("API_KEY", "super-secret-value");
+
+    let cfg = nokey_core::config::load_from_dir(h.config_dir.path()).unwrap();
+    let login = h.login_provider.clone();
+    let opener: nokey_cli::commands::mcp::KeyringOpenerFn =
+        Arc::new(move || Ok(KeyringStore::with_shared(login.clone())));
+
+    let presence_answers: Arc<Mutex<VecDeque<Result<(), PresenceError>>>> =
+        Arc::new(Mutex::new(VecDeque::from([
+            Err(PresenceError::Cancelled),
+            Ok(()),
+        ])));
+    let pres_clone = Arc::clone(&presence_answers);
+    let presence_fn: nokey_cli::commands::mcp::AsyncPresenceConfirmFn = Arc::new(move |_reason| {
+        let res = pres_clone.lock().unwrap().pop_front().unwrap_or(Ok(()));
+        Box::pin(async move { res })
+    });
+
+    let audit_ctx = Arc::new(AuditContext::new());
+    let handler = nokey_cli::commands::mcp::build_handler(
+        cfg,
+        h.config_dir.path().to_path_buf(),
+        Arc::clone(&audit_ctx),
+        opener,
+        presence_fn,
+    )
+    .unwrap();
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    rt.block_on(async {
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let (server_r, server_w) = tokio::io::split(server_io);
+        let (client_r, mut client_w) = tokio::io::split(client_io);
+
+        let srv_task = tokio::spawn(async move {
+            nokey_mcp::serve_transport(
+                handler,
+                nokey_cli::commands::version::VERSION,
+                (server_r, server_w),
+            )
+            .await
+        });
+
+        let mut reader = tokio::io::BufReader::new(client_r);
+        async fn send(w: &mut tokio::io::WriteHalf<tokio::io::DuplexStream>, msg: Value) {
+            let mut line = serde_json::to_string(&msg).unwrap();
+            line.push('\n');
+            w.write_all(line.as_bytes()).await.unwrap();
+            w.flush().await.unwrap();
+        }
+
+        // 1. Initialize with elicitation capability
+        send(
+            &mut client_w,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "clientInfo": { "name": "test-client", "version": "0.1" },
+                    "capabilities": { "elicitation": {} }
+                }
+            }),
+        )
+        .await;
+
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        let init_resp: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(init_resp["result"]["serverInfo"]["name"], "nokey");
+        assert_eq!(
+            init_resp["result"]["instructions"],
+            nokey_mcp::MCP_INSTRUCTIONS
+        );
+
+        send(
+            &mut client_w,
+            serde_json::json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        )
+        .await;
+
+        // 2. tools/list returns all 7 tools
+        send(
+            &mut client_w,
+            serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }),
+        )
+        .await;
+        line.clear();
+        reader.read_line(&mut line).await.unwrap();
+        let list_resp: Value = serde_json::from_str(&line).unwrap();
+        let tool_names: Vec<&str> = list_resp["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        for name in [
+            "list_secrets",
+            "rename_secret",
+            "exec",
+            "exec_with_secrets",
+            "mint_token",
+            "revoke_token",
+            "list_tokens",
+        ] {
+            assert!(
+                tool_names.contains(&name),
+                "missing tool {name}: {tool_names:?}"
+            );
+        }
+
+        // 3. list_secrets succeeds and records audit
+        send(
+            &mut client_w,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": { "name": "list_secrets", "arguments": {} }
+            }),
+        )
+        .await;
+        line.clear();
+        reader.read_line(&mut line).await.unwrap();
+        let ls_resp: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(ls_resp["result"]["isError"], false);
+        assert!(
+            ls_resp["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("API_KEY")
+        );
+
+        // 4. exec_with_secrets: elicitation accept + presence cancelled -> fails closed
+        send(
+            &mut client_w,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "exec_with_secrets",
+                    "arguments": { "command": "echo", "args": ["${{NOKEY:API_KEY}}"] }
+                }
+            }),
+        )
+        .await;
+
+        let call_4_resp: Value = loop {
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+            let msg: Value = serde_json::from_str(&line).unwrap();
+            if msg.get("method").and_then(Value::as_str) == Some("elicitation/create") {
+                send(
+                    &mut client_w,
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": msg["id"],
+                        "result": { "action": "accept", "content": {} }
+                    }),
+                )
+                .await;
+                continue;
+            }
+            if msg.get("id") == Some(&serde_json::json!(4)) {
+                break msg;
+            }
+        };
+        assert_eq!(call_4_resp["result"]["isError"], true);
+        let text4 = call_4_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert!(text4.contains("not confirmed"), "text4={text4}");
+        assert!(!text4.contains("super-secret-value"));
+
+        // 5. exec_with_secrets: elicitation accept + presence ok -> redacted output
+        send(
+            &mut client_w,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "exec_with_secrets",
+                    "arguments": { "command": "echo", "args": ["${{NOKEY:API_KEY}}"] }
+                }
+            }),
+        )
+        .await;
+
+        let call_5_resp: Value = loop {
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+            let msg: Value = serde_json::from_str(&line).unwrap();
+            if msg.get("method").and_then(Value::as_str) == Some("elicitation/create") {
+                send(
+                    &mut client_w,
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": msg["id"],
+                        "result": { "action": "accept", "content": {} }
+                    }),
+                )
+                .await;
+                continue;
+            }
+            if msg.get("id") == Some(&serde_json::json!(5)) {
+                break msg;
+            }
+        };
+        assert_eq!(call_5_resp["result"]["isError"], false);
+        let text5 = call_5_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert!(text5.contains("[REDACTED:API_KEY]"), "text5={text5}");
+        assert!(!text5.contains("super-secret-value"));
+
+        drop(client_w);
+        drop(reader);
+        srv_task.await.unwrap().unwrap();
+    });
+
+    // Verify audit log recorded mcp:list_secrets & mcp:exec_with_secrets
+    let log = audit_ctx
+        .load_in(&h.store(), h.config_dir.path())
+        .expect("audit log");
+    assert!(
+        log.entries
+            .iter()
+            .any(|e| e.operation == "mcp:list_secrets")
+    );
+    assert!(
+        log.entries
+            .iter()
+            .any(|e| e.operation == "mcp:exec_with_secrets" && e.success)
+    );
+}
+
+#[test]
+fn update_check_dev_homebrew_and_mock_download_replace() {
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+    use nokey_cli::commands::update::{UpdateArgs, UpdateHooks, run_with_hooks};
+    use sha2::{Digest as _, Sha256};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    // Build a valid .tar.gz containing "nokey"
+    let payload = b"updated-nokey-binary-v0.7.0";
+    let mut archive = Vec::new();
+    {
+        let gz = GzEncoder::new(&mut archive, Compression::default());
+        let mut tw = tar::Builder::new(gz);
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_size(payload.len() as u64);
+        header.set_mode(0o755);
+        tw.append_data(&mut header, "nokey", &payload[..]).unwrap();
+        tw.finish().unwrap();
+        tw.into_inner().unwrap().finish().unwrap();
+    }
+    let archive_name = "nokey_0.7.0_linux_amd64.tar.gz";
+    let sha = hex::encode(Sha256::digest(&archive));
+    let checksums = format!("{sha}  {archive_name}\n").into_bytes();
+
+    // Start local HTTP/1.1 mock release server
+    let server_rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let listener = server_rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://{addr}");
+
+    let archive_clone = archive.clone();
+    let sums_clone = checksums.clone();
+    let base_clone = base_url.clone();
+    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+
+    let srv_thread = std::thread::spawn(move || {
+        server_rt.block_on(async move {
+            loop {
+                tokio::select! {
+                    _ = &mut stop_rx => break,
+                    accepted = listener.accept() => {
+                        let Ok((mut sock, _)) = accepted else { continue };
+                        let mut buf = [0u8; 4096];
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        let req_str = String::from_utf8_lossy(&buf[..n]);
+                        let path = req_str
+                            .lines()
+                            .next()
+                            .and_then(|l| l.split_whitespace().nth(1))
+                            .unwrap_or("/");
+                        let (ct, body): (&str, Vec<u8>) = match path {
+                            "/repos/nokey-ai/nokey/releases/latest" => (
+                                "application/json",
+                                serde_json::to_vec(&serde_json::json!({
+                                    "tag_name": "v0.7.0",
+                                    "assets": [
+                                        { "name": archive_name, "browser_download_url": format!("{base_clone}/{archive_name}") },
+                                        { "name": "checksums.txt", "browser_download_url": format!("{base_clone}/checksums.txt") }
+                                    ]
+                                }))
+                                .unwrap(),
+                            ),
+                            "/checksums.txt" => ("text/plain", sums_clone.clone()),
+                            p if p == format!("/{archive_name}") => ("application/octet-stream", archive_clone.clone()),
+                            _ => {
+                                let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                                continue;
+                            }
+                        };
+                        let hdr = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = sock.write_all(hdr.as_bytes()).await;
+                        let _ = sock.write_all(&body).await;
+                    }
+                }
+            }
+        });
+    });
+
+    let h = TestHarness::new();
+    let mut deps = h.build_deps();
+    let app = nokey_cli::app::AppContext::load(None, &mut deps).unwrap();
+
+    // 1. --check when newer release exists
+    {
+        h.stdout.0.lock().unwrap().clear();
+        let url = base_url.clone();
+        let hooks = UpdateHooks {
+            client_fn: Box::new(move || nokey_update::UpdateClient::with_base_url(url)),
+            executable_fn: Box::new(|| Ok(PathBuf::from("/tmp/nokey"))),
+            current_version: "0.6.5".to_string(),
+            os: "linux",
+            arch: "amd64",
+            brew_fn: Box::new(|| panic!("--check must not run brew")),
+            replace_fn: Box::new(|_, _, _| panic!("--check must not replace")),
+        };
+        run_with_hooks(
+            &app,
+            &UpdateArgs {
+                check: true,
+                force: false,
+            },
+            &mut deps,
+            hooks,
+        )
+        .unwrap();
+        assert!(
+            h.stdout
+                .text()
+                .contains("nokey 0.7.0 is available (installed: 0.6.5).")
+        );
+    }
+
+    // 2. Already latest
+    {
+        h.stdout.0.lock().unwrap().clear();
+        let url = base_url.clone();
+        let hooks = UpdateHooks {
+            client_fn: Box::new(move || nokey_update::UpdateClient::with_base_url(url)),
+            executable_fn: Box::new(|| Ok(PathBuf::from("/tmp/nokey"))),
+            current_version: "0.7.0".to_string(),
+            os: "linux",
+            arch: "amd64",
+            brew_fn: Box::new(|| panic!("latest must not run brew")),
+            replace_fn: Box::new(|_, _, _| panic!("latest must not replace")),
+        };
+        run_with_hooks(
+            &app,
+            &UpdateArgs {
+                check: false,
+                force: false,
+            },
+            &mut deps,
+            hooks,
+        )
+        .unwrap();
+        assert!(
+            h.stdout
+                .text()
+                .contains("nokey 0.7.0 is the latest release.")
+        );
+    }
+
+    // 3. Dev build without --force refuses to replace and prints --force hint
+    {
+        h.stdout.0.lock().unwrap().clear();
+        let url = base_url.clone();
+        let hooks = UpdateHooks {
+            client_fn: Box::new(move || nokey_update::UpdateClient::with_base_url(url)),
+            executable_fn: Box::new(|| Ok(PathBuf::from("/tmp/nokey"))),
+            current_version: "dev".to_string(),
+            os: "linux",
+            arch: "amd64",
+            brew_fn: Box::new(|| panic!("dev without --force must not run brew")),
+            replace_fn: Box::new(|_, _, _| panic!("dev without --force must not replace")),
+        };
+        run_with_hooks(
+            &app,
+            &UpdateArgs {
+                check: false,
+                force: false,
+            },
+            &mut deps,
+            hooks,
+        )
+        .unwrap();
+        let out = h.stdout.text();
+        assert!(out.contains("development build"));
+        assert!(out.contains("--force"));
+    }
+
+    // 4. Homebrew path delegates to brew_fn
+    {
+        h.stdout.0.lock().unwrap().clear();
+        let brew_ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let brew_flag = Arc::clone(&brew_ran);
+        let url = base_url.clone();
+        let hooks = UpdateHooks {
+            client_fn: Box::new(move || nokey_update::UpdateClient::with_base_url(url)),
+            executable_fn: Box::new(|| {
+                Ok(PathBuf::from("/opt/homebrew/Caskroom/nokey/0.6.5/nokey"))
+            }),
+            current_version: "0.6.5".to_string(),
+            os: "darwin",
+            arch: "arm64",
+            brew_fn: Box::new(move || {
+                brew_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }),
+            replace_fn: Box::new(|_, _, _| panic!("homebrew must not call replace_fn")),
+        };
+        run_with_hooks(
+            &app,
+            &UpdateArgs {
+                check: false,
+                force: false,
+            },
+            &mut deps,
+            hooks,
+        )
+        .unwrap();
+        assert!(brew_ran.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(
+            h.stdout
+                .text()
+                .contains("brew upgrade --cask nokey-ai/tap/nokey")
+        );
+    }
+
+    // 5. Dev build with --force downloads, verifies checksum, extracts, and replaces target path
+    {
+        h.stdout.0.lock().unwrap().clear();
+        let target_exe = h.config_dir.path().join("nokey-bin");
+        fs::write(&target_exe, b"old-dev-binary").unwrap();
+        let exe_for_hook = target_exe.clone();
+        let url = base_url.clone();
+        let hooks = UpdateHooks {
+            client_fn: Box::new(move || nokey_update::UpdateClient::with_base_url(url)),
+            executable_fn: Box::new(move || Ok(exe_for_hook)),
+            current_version: "v0.6.5-3-gabc1234".to_string(),
+            os: "linux",
+            arch: "amd64",
+            brew_fn: Box::new(|| panic!("non-homebrew must not run brew")),
+            replace_fn: Box::new(nokey_update::replace_path),
+        };
+        run_with_hooks(
+            &app,
+            &UpdateArgs {
+                check: false,
+                force: true,
+            },
+            &mut deps,
+            hooks,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&target_exe).unwrap(), payload);
+        assert!(h.stdout.text().contains("to nokey 0.7.0."));
+    }
+
+    let _ = stop_tx.send(());
+    let _ = srv_thread.join();
+}
+
+#[test]
+fn exec_isolate_requires_rules_and_injects_proxy_env() {
+    use base64::Engine as _;
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpStream;
+
+    let mut h = TestHarness::new();
+    h.set_secret("API_KEY", "secret-val-xyz");
+
+    // 1. --isolate without proxy rules fails before exec_run
+    h.write_and_approve_policy(
+        "rules:\n  - commands: [\"curl\"]\n    secrets: [\"API_KEY\"]\n    approval: never\n",
+    );
+    let (code, _, err) = h.run(&[
+        "exec",
+        "--yes",
+        "--isolate",
+        "--",
+        "curl",
+        "https://api.example.com",
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--isolate requires at least one proxy rule"));
+    assert!(h.state.lock().unwrap().exec_calls.is_empty());
+
+    // 2. --isolate with approved proxy rule injects all 11 env vars and runs live blocking proxy
+    h.write_and_approve_policy(
+        "rules:\n  - commands: [\"curl\"]\n    secrets: [\"API_KEY\"]\n    approval: never\nproxy:\n  rules:\n    - hosts: [\"api.example.com\"]\n      headers:\n        Authorization: \"Bearer $API_KEY\"\n",
+    );
+
+    let captured_proxy_addr = Arc::new(Mutex::new(None::<String>));
+    let addr_capture = Arc::clone(&captured_proxy_addr);
+    let mut deps = h.build_deps();
+    let state_exec = Arc::clone(&h.state);
+    deps.exec_run = Box::new(move |cmd, args, secrets, extra_env, redact| {
+        let proxy_url = extra_env
+            .iter()
+            .find_map(|kv| kv.strip_prefix("http_proxy="))
+            .expect("http_proxy must be present")
+            .to_string();
+
+        // Parse credential and host:port from http://nokey:<cred>@127.0.0.1:<port>
+        let without_scheme = proxy_url.strip_prefix("http://").unwrap();
+        let (userinfo, host_port) = without_scheme.split_once('@').unwrap();
+        *addr_capture.lock().unwrap() = Some(host_port.to_string());
+
+        // Unauthorized request -> 407
+        let mut s1 = TcpStream::connect(host_port).unwrap();
+        s1.write_all(b"GET http://blocked.example.com/ HTTP/1.1\r\nHost: blocked.example.com\r\nConnection: close\r\n\r\n").unwrap();
+        let mut r1 = String::new();
+        s1.read_to_string(&mut r1).unwrap();
+        assert!(r1.starts_with("HTTP/1.1 407"), "expected 407, got:\n{r1}");
+
+        // Authorized request to unmatched host -> 403 egress blocked
+        let auth = base64::engine::general_purpose::STANDARD.encode(userinfo.as_bytes());
+        let mut s2 = TcpStream::connect(host_port).unwrap();
+        let req2 = format!(
+            "GET http://blocked.example.com/ HTTP/1.1\r\nHost: blocked.example.com\r\nProxy-Authorization: Basic {auth}\r\nConnection: close\r\n\r\n"
+        );
+        s2.write_all(req2.as_bytes()).unwrap();
+        let mut r2 = String::new();
+        s2.read_to_string(&mut r2).unwrap();
+        assert!(r2.starts_with("HTTP/1.1 403"), "expected 403, got:\n{r2}");
+        assert!(r2.contains("egress blocked"), "r2=\n{r2}");
+
+        let mut g = state_exec.lock().unwrap();
+        g.exec_calls.push(ExecInvocation {
+            cmd: cmd.to_string(),
+            args: args.to_vec(),
+            secrets: secrets
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_str().to_string()))
+                .collect(),
+            extra_env: extra_env.to_vec(),
+            redact,
+        });
+        Ok(0)
+    });
+
+    let code = run_cli_args(
+        [
+            "nokey",
+            "exec",
+            "--yes",
+            "--isolate",
+            "--",
+            "curl",
+            "https://api.example.com",
+        ],
+        &mut deps,
+    );
+    assert_eq!(code, 0, "stderr={}", h.stderr.text());
+
+    let calls = &h.state.lock().unwrap().exec_calls;
+    assert_eq!(calls.len(), 1);
+    let extra = &calls[0].extra_env;
+    assert_eq!(extra.len(), 11, "extra_env={extra:?}");
+    for prefix in [
+        "http_proxy=http://nokey:",
+        "https_proxy=http://nokey:",
+        "HTTP_PROXY=http://nokey:",
+        "HTTPS_PROXY=http://nokey:",
+        "all_proxy=http://nokey:",
+        "ALL_PROXY=http://nokey:",
+        "no_proxy=",
+        "NO_PROXY=",
+        "SSL_CERT_FILE=",
+        "NODE_EXTRA_CA_CERTS=",
+        "REQUESTS_CA_BUNDLE=",
+    ] {
+        assert!(
+            extra.iter().any(|e| e.starts_with(prefix)),
+            "missing {prefix} in {extra:?}"
+        );
+    }
+
+    // Proxy must be stopped and closed after `exec --isolate` returns
+    let addr = captured_proxy_addr.lock().unwrap().clone().unwrap();
+    assert!(
+        TcpStream::connect(&addr).is_err(),
+        "isolation proxy should be shut down after exec returns"
+    );
 }
