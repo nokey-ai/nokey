@@ -3,11 +3,14 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use nokey_core::backup::{self, CURRENT_VERSION, Payload};
+use nokey_core::policy::{self, DIGEST_KEY};
+use nokey_provider::file::{FileProvider, StaticPasswordPrompt};
+use nokey_provider::store::KeyringStore;
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -322,6 +325,9 @@ fn diff_root_help_and_unknown_commands_exit_codes() {
             "completion",
             "version",
             "exec",
+            "proxy",
+            "mcp",
+            "update",
         ] {
             assert!(
                 r.stdout.contains(cmd_name),
@@ -1221,36 +1227,139 @@ fn diff_pty_file_backend_and_cross_jwe_interop() {
 }
 
 #[test]
-fn rust_phase4_omissions() {
-    let home = IsoHome::new();
+fn diff_phase4_help_completion_and_proxy_ca() {
+    let r_home = IsoHome::new();
 
-    for omitted in [
-        &["proxy"][..],
-        &["proxy", "start"][..],
-        &["mcp"][..],
-        &["mcp", "serve"][..],
-        &["update"][..],
-        &["exec", "--isolate", "--", "echo", "hi"][..],
+    // Standalone Rust checks always run even when Go toolchain is unavailable.
+    for args in [
+        &["proxy", "--help"][..],
+        &["proxy", "start", "--help"][..],
+        &["proxy", "init-ca", "--help"][..],
+        &["proxy", "trust-ca", "--help"][..],
+        &["mcp", "--help"][..],
+        &["mcp", "serve", "--help"][..],
+        &["update", "--help"][..],
+        &["exec", "--help"][..],
     ] {
-        let r = home.run(rust_bin(), omitted, None);
-        assert_eq!(r.code, 1, "omitted {omitted:?} stdout={}", r.stdout);
+        let r = r_home.run(rust_bin(), args, None);
+        assert_eq!(r.code, 0, "rust {args:?} stderr={}", r.stderr);
     }
 
-    let root_help = home.run(rust_bin(), &["--help"], None);
-    assert_eq!(root_help.code, 0);
-    for forbidden in ["proxy", "mcp", "update"] {
-        assert!(
-            !root_help.stdout.contains(forbidden),
-            "root --help should omit {forbidden}:\n{}",
-            root_help.stdout
-        );
-    }
-
-    let exec_help = home.run(rust_bin(), &["exec", "--help"], None);
-    assert_eq!(exec_help.code, 0);
+    let exec_help = r_home.run(rust_bin(), &["exec", "--help"], None);
     assert!(
-        !exec_help.stdout.contains("--isolate"),
-        "exec --help should omit --isolate:\n{}",
+        exec_help.stdout.contains("--isolate"),
+        "exec --help missing --isolate:\n{}",
         exec_help.stdout
     );
+
+    let update_help = r_home.run(rust_bin(), &["update", "--help"], None);
+    assert!(update_help.stdout.contains("--check"));
+    assert!(update_help.stdout.contains("--force"));
+
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        let comp = r_home.run(rust_bin(), &["completion", shell], None);
+        assert_eq!(comp.code, 0);
+        let isolate_token = if shell == "fish" {
+            "-l isolate"
+        } else {
+            "--isolate"
+        };
+        for cmd_name in ["proxy", "mcp", "update", isolate_token] {
+            assert!(
+                comp.stdout.contains(cmd_name),
+                "completion {shell} missing {cmd_name}"
+            );
+        }
+    }
+
+    let r_no_cert = r_home.run(rust_bin(), &["proxy", "trust-ca"], None);
+    assert_eq!(r_no_cert.code, 1);
+    assert!(r_no_cert.stderr.contains("CA certificate not found"));
+
+    let r_no_rules = r_home.run(rust_bin(), &["proxy", "init-ca"], None);
+    assert_eq!(r_no_rules.code, 1);
+    assert!(r_no_rules.stderr.contains("no proxy rules"));
+
+    let Some(go_bin) = resolve_go_bin() else {
+        return;
+    };
+    let g_home = IsoHome::new();
+
+    for (args, expected) in [
+        (
+            &["proxy", "--help"][..],
+            &["start", "init-ca", "trust-ca"][..],
+        ),
+        (&["mcp", "--help"][..], &["serve"][..]),
+        (&["update", "--help"][..], &["--check", "--force"][..]),
+        (&["exec", "--help"][..], &["--isolate"][..]),
+    ] {
+        let r = r_home.run(rust_bin(), args, None);
+        let g = g_home.run(go_bin, args, None);
+        assert_eq!(r.code, 0);
+        assert_eq!(g.code, 0);
+        for token in expected {
+            assert!(r.stdout.contains(token), "rust {args:?} missing {token}");
+            assert!(g.stdout.contains(token), "go {args:?} missing {token}");
+        }
+    }
+
+    let g_no_cert = g_home.run(go_bin, &["proxy", "trust-ca"], None);
+    assert_eq!(g_no_cert.code, 1);
+    assert!(g_no_cert.stderr.contains("CA certificate not found"));
+
+    let g_no_rules = g_home.run(go_bin, &["proxy", "init-ca"], None);
+    assert_eq!(g_no_rules.code, 1);
+    assert!(g_no_rules.stderr.contains("no proxy rules"));
+
+    #[cfg(unix)]
+    {
+        let pol_yaml = "proxy:\n  rules:\n    - hosts: [\"api.example.com\"]\n      headers:\n        Authorization: \"Bearer $API_KEY\"\n";
+        let digest = policy::digest(pol_yaml.as_bytes());
+        for home in [&r_home, &g_home] {
+            fs::create_dir_all(home.config_dir()).unwrap();
+            fs::write(home.config_dir().join("policies.yaml"), pol_yaml).unwrap();
+            let fp = Arc::new(FileProvider::new(
+                home.config_dir().join("keyring"),
+                Arc::new(StaticPasswordPrompt::new("test-passphrase")),
+            ));
+            KeyringStore::with_shared(fp)
+                .set_internal(DIGEST_KEY, &digest)
+                .unwrap();
+        }
+        for (label, home, bin) in [("rust", &r_home, rust_bin()), ("go", &g_home, go_bin)] {
+            let (code, out) = run_in_pty(
+                home,
+                bin,
+                &["proxy", "init-ca"],
+                &[("Enter passphrase to unlock", "test-passphrase\r")],
+            );
+            assert_eq!(code, 0, "{label} proxy init-ca failed:\n{out}");
+            assert!(out.contains("CA certificate:"), "{label} out:\n{out}");
+            assert!(out.contains("nokey proxy trust-ca"), "{label} out:\n{out}");
+            assert!(home.config_dir().join("ca").join("ca-cert.pem").is_file());
+        }
+
+        let r_trust = r_home.run(rust_bin(), &["proxy", "trust-ca"], None);
+        let g_trust = g_home.run(go_bin, &["proxy", "trust-ca"], None);
+        assert_eq!(r_trust.code, 0);
+        assert_eq!(g_trust.code, 0);
+        assert_eq!(r_trust.stdout, g_trust.stdout);
+        assert!(
+            r_trust
+                .stdout
+                .contains("Configured proxy hosts: api.example.com")
+        );
+
+        let r_trust_sys = r_home.run(rust_bin(), &["proxy", "trust-ca", "--system"], None);
+        let g_trust_sys = g_home.run(go_bin, &["proxy", "trust-ca", "--system"], None);
+        assert_eq!(r_trust_sys.code, 0);
+        assert_eq!(g_trust_sys.code, 0);
+        assert_eq!(r_trust_sys.stdout, g_trust_sys.stdout);
+        assert!(
+            r_trust_sys
+                .stdout
+                .contains("System trust store (not recommended):")
+        );
+    }
 }

@@ -29,7 +29,7 @@ pub struct Cli {
     pub command: Option<Commands>,
 }
 
-/// Phase 3 CLI subcommands (Phase 4 commands `proxy`, `mcp`, `update` omitted).
+/// Top-level CLI subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Commands {
     /// Print the version of nokey
@@ -82,6 +82,15 @@ pub enum Commands {
 
     /// Execute a command with secrets injected as environment variables
     Exec(commands::exec::ExecArgs),
+
+    /// HTTP/HTTPS intercept proxy for secret injection into API requests
+    Proxy(commands::proxy::ProxyArgs),
+
+    /// Model Context Protocol (MCP) server for AI tool integration
+    Mcp(commands::mcp::McpArgs),
+
+    /// Update nokey to the latest release
+    Update(commands::update::UpdateArgs),
 }
 
 /// Returns the `clap::Command` definition for `nokey`.
@@ -233,6 +242,9 @@ pub fn run_cli(args: impl IntoIterator<Item = OsString>, deps: &mut RuntimeDeps)
         Commands::Keychain(args) => commands::keychain::run(&app, &args, deps).map(|()| 0),
         Commands::Completion(args) => commands::completion::run(&args, deps).map(|()| 0),
         Commands::Exec(args) => commands::exec::run(&app, &args, deps),
+        Commands::Proxy(args) => commands::proxy::run(&app, &args, deps).map(|()| 0),
+        Commands::Mcp(args) => commands::mcp::run(&app, &args, deps).map(|()| 0),
+        Commands::Update(args) => commands::update::run(&app, &args, deps).map(|()| 0),
     };
 
     match result {
@@ -262,15 +274,60 @@ mod tests {
         let help_err = Cli::try_parse_from(["nokey", "--help"]).unwrap_err();
         assert_eq!(help_err.kind(), ErrorKind::DisplayHelp);
 
-        for omitted in [
-            vec!["nokey", "proxy"],
-            vec!["nokey", "mcp"],
-            vec!["nokey", "update"],
-            vec!["nokey", "exec", "--isolate", "--", "echo"],
+        for parent in [vec!["nokey", "proxy"], vec!["nokey", "mcp"]] {
+            let err = Cli::try_parse_from(parent).unwrap_err();
+            assert_eq!(
+                err.kind(),
+                ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+            );
+        }
+
+        assert!(matches!(
+            Cli::try_parse_from(["nokey", "proxy", "start"])
+                .unwrap()
+                .command,
+            Some(Commands::Proxy(_))
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["nokey", "proxy", "init-ca"])
+                .unwrap()
+                .command,
+            Some(Commands::Proxy(_))
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["nokey", "proxy", "trust-ca", "--system"])
+                .unwrap()
+                .command,
+            Some(Commands::Proxy(_))
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["nokey", "mcp", "serve"])
+                .unwrap()
+                .command,
+            Some(Commands::Mcp(_))
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["nokey", "update", "--check", "--force"])
+                .unwrap()
+                .command,
+            Some(Commands::Update(_))
+        ));
+        match Cli::try_parse_from(["nokey", "exec", "--isolate", "--", "echo"])
+            .unwrap()
+            .command
+        {
+            Some(Commands::Exec(args)) => {
+                assert!(args.isolate);
+                assert_eq!(args.command_and_args, vec!["echo"]);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        for rejected in [
             vec!["nokey", "completion", "elvish"],
             vec!["nokey", "completion"],
         ] {
-            let err = Cli::try_parse_from(omitted).unwrap_err();
+            let err = Cli::try_parse_from(rejected).unwrap_err();
             assert_ne!(err.kind(), ErrorKind::DisplayHelp);
             assert_ne!(err.kind(), ErrorKind::DisplayVersion);
         }
