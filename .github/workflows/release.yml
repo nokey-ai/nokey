@@ -187,7 +187,20 @@ jobs:
 
           cat > "$ZIG_DIR/bin/aarch64-linux-musl-cc" <<EOF
           #!/usr/bin/env bash
-          exec "$ZIG_DIR/zig" cc -target aarch64-linux-musl "\$@"
+          args=()
+          skip_next=0
+          for arg in "\$@"; do
+            if [ "\$skip_next" -eq 1 ]; then
+              skip_next=0
+              continue
+            fi
+            case "\$arg" in
+              --target=*) continue ;;
+              -target|--target) skip_next=1; continue ;;
+              *) args+=("\$arg") ;;
+            esac
+          done
+          exec "$ZIG_DIR/zig" cc -target aarch64-linux-musl "\${args[@]}"
           EOF
           cat > "$ZIG_DIR/bin/aarch64-linux-musl-ar" <<EOF
           #!/usr/bin/env bash
@@ -226,10 +239,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "vcvarsall.bat amd64_arm64 failed with exit code $LASTEXITCODE"
           }
+          $vcToolsInstallDir = $null
           foreach ($line in $envOutput) {
             if ($line -match '^([^=]+)=(.*)$') {
               $name = $matches[1]
               $value = $matches[2]
+              if ($name -ieq 'VCToolsInstallDir') {
+                $vcToolsInstallDir = $value
+              }
               if ($name -ieq 'PATH') {
                 foreach ($entry in ($value -split ';')) {
                   if ($entry -and -not $beforePath.ContainsKey($entry.TrimEnd('\'))) {
@@ -241,6 +258,14 @@ jobs:
               }
             }
           }
+          if (-not $vcToolsInstallDir) {
+            throw "VCToolsInstallDir was not set by vcvarsall.bat"
+          }
+          $linker = Join-Path $vcToolsInstallDir "bin\Hostx64\arm64\link.exe"
+          if (-not (Test-Path $linker)) {
+            throw "MSVC ARM64 linker not found at $linker"
+          }
+          "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=$linker" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       # A stable signing identity keeps the macOS keychain trusting nokey
       # across upgrades. Without MACOS_SIGN_P12, fall back to ad-hoc signing.
