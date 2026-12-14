@@ -162,7 +162,8 @@ fn copy_redacted_to_writer<R: Read, W: Write>(
 #[cfg(unix)]
 mod unix {
     use std::collections::BTreeMap;
-    use std::sync::{Arc, Mutex, OnceLock};
+    use std::io::{self, Read as _, Write as _};
+    use std::sync::{Arc, Mutex, OnceLock, mpsc};
     use std::thread::JoinHandle;
 
     use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -395,11 +396,37 @@ mod unix {
             thread: Some(sig_thread),
         };
 
+        // Keep `pty_writer` alive until after `copy_redacted_to_writer` and
+        // `child.wait()` complete: `portable-pty`'s `UnixMasterWriter::drop`
+        // writes `\n\x04` while `ICANON` is enabled on the PTY, which Linux
+        // echoes as `\r\n` onto the child's output stream if dropped early on
+        // stdin EOF (e.g., `/dev/null`).
+        let (writer_tx, writer_rx) = mpsc::sync_channel(1);
         // Detached stdin-copy thread: deliberately not joined so run_redacted
         // returns immediately when the child exits even if stdin stays open.
         std::thread::spawn(move || {
-            let mut stdin = std::io::stdin();
-            let _ = std::io::copy(&mut stdin, &mut pty_writer);
+            let mut stdin = io::stdin();
+            let mut buf = [0u8; 8192];
+            'copy: loop {
+                match stdin.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if pty_writer.write_all(&buf[..n]).is_err() {
+                            break;
+                        }
+                        loop {
+                            match pty_writer.flush() {
+                                Ok(()) => break,
+                                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                                Err(_) => break 'copy,
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            let _ = writer_tx.send(pty_writer);
         });
 
         let redactor = Arc::new(Redactor::new(secrets));
@@ -414,6 +441,7 @@ mod unix {
             .map_err(|e| ExecError::ExecutionFailed(e.to_string()))?;
 
         drop(master);
+        drop(writer_rx);
         drop(sig_guard);
 
         Ok(pty_exit_status_to_code(&status))
