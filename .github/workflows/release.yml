@@ -120,6 +120,11 @@ jobs:
             ext: zip
             bin: nokey.exe
     runs-on: ${{ matrix.os }}
+    # The signing certificate and notarization key live in the "release"
+    # environment, which needs the maintainer's approval and only accepts v*
+    # tags. A dry run starts from a branch, so it does not use the
+    # environment, cannot read those secrets and signs ad-hoc.
+    environment: ${{ github.event_name == 'push' && matrix.goos == 'darwin' && 'release' || null }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -221,8 +226,32 @@ jobs:
           }
           "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=$linker" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      # A stable signing identity keeps the macOS keychain trusting nokey
-      # across upgrades. Without MACOS_SIGN_P12, fall back to ad-hoc signing.
+      # A tag release must never fall back to ad-hoc signing or skip
+      # notarization silently: that would publish binaries macOS blocks and
+      # reset keychain trust for every user. Fail before building instead.
+      - name: Require signing credentials for a tag release
+        if: matrix.goos == 'darwin' && github.event_name == 'push'
+        shell: bash
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          missing=""
+          for name in MACOS_SIGN_P12 MACOS_SIGN_P12_PASSWORD MACOS_NOTARY_KEY MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER_ID; do
+            eval "value=\${$name:-}"
+            [ -n "$value" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::missing release secrets:$missing"
+            exit 1
+          fi
+
+      # The Developer ID certificate keeps the macOS keychain trusting nokey
+      # across upgrades (see scripts/sign-darwin.sh). Without MACOS_SIGN_P12,
+      # as in a dry run, fall back to ad-hoc signing.
       - name: Import macOS code-signing certificate
         if: matrix.goos == 'darwin'
         shell: bash
@@ -254,6 +283,28 @@ jobs:
           echo "NOKEY_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "NOKEY_SIGNING_KEYCHAIN=$kc" >> "$GITHUB_ENV"
 
+      # notarytool reads the App Store Connect API key from a file. It is
+      # written readable by this user only and removed after the build.
+      - name: Stage notarization credentials
+        if: matrix.goos == 'darwin'
+        shell: bash
+        env:
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$MACOS_NOTARY_KEY" ]; then
+            echo "::warning::MACOS_NOTARY_KEY is not set; darwin binaries will not be notarized"
+            exit 0
+          fi
+          key="$RUNNER_TEMP/notary-${{ matrix.target }}.p8"
+          (umask 077 && printf '%s' "$MACOS_NOTARY_KEY" > "$key")
+          {
+            echo "NOKEY_NOTARY_KEY_PATH=$key"
+            echo "NOKEY_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"
+            echo "NOKEY_NOTARY_ISSUER_ID=$MACOS_NOTARY_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+
       - name: Build release binary
         shell: bash
         run: cargo build --release --locked --target "${{ matrix.target }}" -p nokey-cli
@@ -275,15 +326,16 @@ jobs:
         shell: bash
         run: |
           bin_path="target/${{ matrix.target }}/release/${{ matrix.bin }}"
-          codesign -f -s "${NOKEY_CODESIGN_IDENTITY:--}" --identifier com.nokey-ai.nokey "$bin_path"
+          sh scripts/sign-darwin.sh "${{ matrix.target }}" "$bin_path"
           verify_out=$(codesign -dv --verbose=2 "$bin_path" 2>&1)
           echo "$verify_out"
           echo "$verify_out" | grep -q "^Identifier=com.nokey-ai.nokey$"
 
-      - name: Clean up temporary macOS keychain
+      - name: Clean up temporary macOS keychain and notarization key
         if: always() && matrix.goos == 'darwin'
         shell: bash
         run: |
+          rm -f "$RUNNER_TEMP/notary-${{ matrix.target }}.p8"
           if [ -n "${NOKEY_SIGNING_KEYCHAIN:-}" ] && [ -f "$NOKEY_SIGNING_KEYCHAIN" ]; then
             security delete-keychain "$NOKEY_SIGNING_KEYCHAIN" || rm -f "$NOKEY_SIGNING_KEYCHAIN"
           fi
