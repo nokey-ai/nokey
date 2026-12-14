@@ -64,6 +64,18 @@ fn repo_root() -> PathBuf {
         .join("..")
 }
 
+fn is_require_go_oracle_enabled(val: Option<&str>) -> bool {
+    val.is_some_and(|v| {
+        let trimmed = v.trim();
+        !trimmed.is_empty() && trimmed != "0"
+    })
+}
+
+fn go_oracle_required() -> bool {
+    let val = std::env::var("NOKEY_REQUIRE_GO_ORACLE").ok();
+    is_require_go_oracle_enabled(val.as_deref())
+}
+
 fn resolve_go_bin() -> Option<&'static Path> {
     let res = GO_BIN_STATE.get_or_init(|| {
         if let Some(override_path) = std::env::var_os("NOKEY_GO_BIN")
@@ -204,10 +216,27 @@ fn resolve_go_bin() -> Option<&'static Path> {
     match res {
         Ok(holder) => Some(holder.bin_path.as_path()),
         Err(reason) => {
+            if go_oracle_required() {
+                panic!(
+                    "NOKEY_REQUIRE_GO_ORACLE is set, but Go oracle could not be resolved: {reason}"
+                );
+            }
             eprintln!("SKIP differential_cli: {reason}");
             None
         }
     }
+}
+
+#[test]
+fn require_go_oracle_flag_parsing() {
+    assert!(!is_require_go_oracle_enabled(None));
+    assert!(!is_require_go_oracle_enabled(Some("")));
+    assert!(!is_require_go_oracle_enabled(Some("   ")));
+    assert!(!is_require_go_oracle_enabled(Some("0")));
+    assert!(!is_require_go_oracle_enabled(Some(" 0 ")));
+    assert!(is_require_go_oracle_enabled(Some("1")));
+    assert!(is_require_go_oracle_enabled(Some("true")));
+    assert!(is_require_go_oracle_enabled(Some("yes")));
 }
 
 struct IsoHome {

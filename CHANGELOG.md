@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+- Dropped the legacy `pass`, `passage`, `kwallet`, and `1password` (`op`,
+  `op-connect`, `op-desktop`) keyring backends. Configuring any of these
+  values for `default_backend` now fails cleanly with an unsupported-backend
+  error instead of falling back silently.
+- **Migration & recovery path** for secrets stored in a dropped backend:
+  1. Before upgrading (or temporarily using Go release `v0.11.5`), back up
+     existing secrets into an encrypted snapshot:
+     ```sh
+     nokey keychain backup --out snapshot.enc
+     ```
+  2. Update `~/.config/nokey/config.yaml` (`%APPDATA%\nokey\config.yaml` on
+     Windows) so `default_backend` is empty (`""` / `"auto"`) or set to a
+     supported backend (`keychain` on macOS, `secret-service` or `keyctl` on
+     Linux, `wincred` on Windows, or `file`).
+  3. Upgrade to the new Rust release and restore secrets into the new backend:
+     ```sh
+     nokey keychain restore --in snapshot.enc
+     ```
+
+### Changed
+- Rewrote `nokey` in Rust with full CLI, keyring/backup, policy, auth, audit,
+  PTY redaction, HTTP proxy, and MCP server parity across supported backends
+  (`keychain` on macOS, `secret-service` and `keyctl` on Linux, `wincred` on
+  Windows, and JWE-encrypted `file`).
+
 ## [0.11.5] - 2026-11-30
 
 ### Fixed

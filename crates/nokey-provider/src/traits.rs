@@ -10,8 +10,8 @@ use crate::error::ProviderError;
 
 /// Supported keyring backend identifiers.
 ///
-/// `pass`, `kwallet`, and `1password` (`op`, `op-connect`, `op-desktop`) were
-/// explicitly dropped in the Rust migration and are rejected as unsupported.
+/// `pass`, `passage`, `kwallet`, and `1password` (`op`, `op-connect`, `op-desktop`)
+/// were explicitly dropped in the Rust migration and are rejected as unsupported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BackendKind {
     /// Platform default backend selection.
@@ -60,7 +60,12 @@ impl FromStr for BackendKind {
             "memory" => Ok(Self::Memory),
             "pass" | "passage" | "kwallet" | "1password" | "op" | "op-connect" | "op-desktop" => {
                 Err(ProviderError::Unsupported(format!(
-                    "backend {s:?} has been dropped and is not supported in nokey"
+                    "backend {s:?} has been dropped and is not supported in nokey; \
+                     to migrate existing secrets, back them up using Go release v0.11.5 with \
+                     `nokey keychain backup --out snapshot.enc`, update `default_backend` in \
+                     config.yaml to a supported backend (keychain, secret-service, keyctl, \
+                     wincred, file, or \"\" / \"auto\"), and restore with \
+                     `nokey keychain restore --in snapshot.enc` (see CHANGELOG.md)"
                 )))
             }
             other => Err(ProviderError::Unsupported(format!(
@@ -171,6 +176,20 @@ mod tests {
                 matches!(err, ProviderError::Unsupported(_)),
                 "expected Unsupported for {dropped}, got {err:?}"
             );
+            let msg = err.to_string();
+            for needle in [
+                "v0.11.5",
+                "nokey keychain backup --out snapshot.enc",
+                "default_backend",
+                "config.yaml",
+                "nokey keychain restore --in snapshot.enc",
+                "CHANGELOG.md",
+            ] {
+                assert!(
+                    msg.contains(needle),
+                    "expected error for {dropped} to mention {needle:?}, got {msg:?}"
+                );
+            }
         }
 
         assert_eq!(BackendKind::from_str("").unwrap(), BackendKind::Auto);
