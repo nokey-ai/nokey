@@ -197,6 +197,7 @@ jobs:
             case "\$arg" in
               --target=*) continue ;;
               -target|--target) skip_next=1; continue ;;
+              --fix-cortex-a53-843419|-Wl,--fix-cortex-a53-843419) continue ;;
               *) args+=("\$arg") ;;
             esac
           done
