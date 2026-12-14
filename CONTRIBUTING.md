@@ -4,30 +4,32 @@ Thanks for your interest in contributing to nokey! This guide will help you get 
 
 ## Development Setup
 
-**Requirements:** Go 1.26+
+**Requirements:** Rust 1.89+ (`rust-toolchain.toml` pins `1.100.1` with `rustfmt` and `clippy`)
 
 ```bash
 # Fork and clone
 git clone https://github.com/<your-username>/nokey.git
 cd nokey
 
-# Install dependencies
-go mod download
-
-# Build
+# Build release binary
 make build
 
-# Run tests
+# Run workspace tests
 make test
 
 # Run linter
 make lint
+
+# Run formatting check, linter, and tests
+make check
 ```
 
 ## Code Style
 
-- Run `golangci-lint run` before submitting (or `make lint`)
-- Run `go vet ./...` to catch common issues
+- Run `make fmt` (`cargo fmt --all`) before committing
+- Run `make lint` (`cargo clippy --workspace --all-targets --locked -- -D warnings`) before submitting
+- Run `make check` to verify formatting, Clippy lints, and workspace tests
+- Run `cargo deny check` (or `make deny`) to verify dependency advisories, licenses, bans, and sources
 - Add tests for new functionality — aim to maintain or improve coverage
 - Follow existing patterns in the codebase
 
@@ -36,14 +38,14 @@ make lint
 1. **Branch naming**: `feature/description`, `fix/description`, or `docs/description`
 2. **Commit messages**: Use imperative mood, explain the "why" not the "what"
    - Good: `Add OAuth token refresh on expiry`
-   - Bad: `Updated oauth.go with refresh logic`
+   - Bad: `Updated provider.rs with refresh logic`
 3. **Tests required**: All PRs must include tests and pass `make test`
-4. **Lint clean**: `make lint` must pass with no issues
+4. **Lint & format clean**: `make fmt-check` and `make lint` must pass with no issues
 5. **One concern per PR**: Keep PRs focused on a single change
 
 ## Areas for Contribution
 
-- OAuth provider implementations (Google, Azure AD, etc.)
+- Secret provider implementations (remote vaults, platform integrations, etc.)
 - Additional audit export formats
 - Integration examples with other AI coding tools
 - Documentation improvements

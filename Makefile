@@ -1,59 +1,59 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
-LDFLAGS := -X github.com/nokey-ai/nokey/internal/version.Version=$(VERSION) \
-           -X github.com/nokey-ai/nokey/internal/version.Commit=$(COMMIT) \
-           -X github.com/nokey-ai/nokey/internal/version.Date=$(DATE)
 
-.PHONY: build test lint install release clean coverage fmt vet check help
+ifeq ($(OS),Windows_NT)
+BIN := nokey.exe
+else
+BIN := nokey
+endif
+
+.PHONY: build test lint fmt fmt-check deny check install clean help
 
 build:
-	go build -ldflags "$(LDFLAGS)" -o nokey .
-ifeq ($(shell uname),Darwin)
-	@codesign -s - nokey 2>/dev/null && echo "Signed (ad-hoc) for Touch ID keychain access" || true
+	NOKEY_VERSION="$(VERSION)" NOKEY_COMMIT="$(COMMIT)" NOKEY_DATE="$(DATE)" cargo build --release --locked -p nokey-cli
+	cp target/release/$(BIN) $(BIN)
+ifeq ($(shell uname -s 2>/dev/null),Darwin)
+	codesign -f -s "$${NOKEY_CODESIGN_IDENTITY:--}" --identifier com.nokey-ai.nokey $(BIN)
 endif
 
 test:
-	go test ./...
+	cargo test --workspace --locked
 
 lint:
-	golangci-lint run
-
-install:
-	go install -ldflags "$(LDFLAGS)" .
-ifeq ($(shell uname),Darwin)
-	@GOBIN=$$(go env GOPATH)/bin && codesign -s - "$$GOBIN/nokey" 2>/dev/null || true
-endif
-
-release:
-	goreleaser release --clean
-
-coverage:
-	go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+	cargo clippy --workspace --all-targets --locked -- -D warnings
 
 fmt:
-	gofmt -w .
+	cargo fmt --all
 
-vet:
-	go vet ./...
+fmt-check:
+	cargo fmt --all -- --check
 
-check: test vet lint
+deny:
+	cargo deny check
+
+check: fmt-check lint test
+
+install:
+	NOKEY_VERSION="$(VERSION)" NOKEY_COMMIT="$(COMMIT)" NOKEY_DATE="$(DATE)" cargo install --locked --path crates/nokey-cli --force
+ifeq ($(shell uname -s 2>/dev/null),Darwin)
+	codesign -f -s "$${NOKEY_CODESIGN_IDENTITY:--}" --identifier com.nokey-ai.nokey "$${CARGO_INSTALL_ROOT:-$${CARGO_HOME:-$$HOME/.cargo}}/bin/nokey"
+endif
 
 clean:
-	rm -f nokey coverage.out
+	rm -f nokey nokey.exe && cargo clean
 
 help: ## Show available targets
 	@echo "Usage: make [target]"
 	@echo ""
 	@echo "Targets:"
-	@echo "  build     Build the nokey binary"
-	@echo "  test      Run all tests"
-	@echo "  lint      Run golangci-lint"
-	@echo "  install   Install nokey to GOPATH/bin"
-	@echo "  release   Create release with goreleaser"
-	@echo "  coverage  Run tests with coverage report"
-	@echo "  fmt       Format Go source files"
-	@echo "  vet       Run go vet"
-	@echo "  check     Run test + vet + lint (CI convenience)"
-	@echo "  clean     Remove built binary and coverage output"
-	@echo "  help      Show this help message"
+	@echo "  build      Build the release $(BIN) binary"
+	@echo "  test       Run workspace tests"
+	@echo "  lint       Run clippy with warnings as errors"
+	@echo "  fmt        Format Rust source files"
+	@echo "  fmt-check  Check Rust source formatting"
+	@echo "  deny       Check advisories, licenses, bans, and sources (cargo-deny)"
+	@echo "  check      Run fmt-check, lint, and test"
+	@echo "  install    Install nokey via cargo install"
+	@echo "  clean      Remove built binary and target artifacts"
+	@echo "  help       Show this help message"
