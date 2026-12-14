@@ -38,6 +38,13 @@ fn compat_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/compat/config_policy")
 }
 
+fn read_fixture_lf(path: &Path) -> Vec<u8> {
+    std::fs::read_to_string(path)
+        .expect("read compat fixture")
+        .replace("\r\n", "\n")
+        .into_bytes()
+}
+
 #[test]
 fn compat_configs_match_go_manifest() {
     let dir = compat_dir();
@@ -47,7 +54,7 @@ fn compat_configs_match_go_manifest() {
     assert!(!manifest.configs.is_empty());
 
     for case in &manifest.configs {
-        let yaml_bytes = std::fs::read(dir.join(&case.file)).expect("read config fixture");
+        let yaml_bytes = read_fixture_lf(&dir.join(&case.file));
         let tmp = TempDir::new().unwrap();
         std::fs::write(config::config_path_in(tmp.path()), &yaml_bytes).unwrap();
 
@@ -103,7 +110,7 @@ fn compat_policies_match_go_manifest() {
     assert!(!manifest.policies.is_empty());
 
     for case in &manifest.policies {
-        let yaml_bytes = std::fs::read(dir.join(&case.file)).expect("read policy fixture");
+        let yaml_bytes = read_fixture_lf(&dir.join(&case.file));
         let computed_digest = policy::digest(&yaml_bytes);
         assert_eq!(
             computed_digest, case.digest_sha256,

@@ -192,7 +192,7 @@ fn compat_session_vectors_match_go() {
 
     let valid_ticket_txt =
         std::fs::read_to_string(dir.join("valid_ticket.txt")).expect("read valid_ticket.txt");
-    assert_eq!(valid_ticket_txt, vectors.file_content);
+    assert_eq!(valid_ticket_txt.replace("\r\n", "\n"), vectors.file_content);
     assert_eq!(
         vectors.file_content,
         format!("{}\n{}", vectors.token_hex, vectors.hmac_hex)
