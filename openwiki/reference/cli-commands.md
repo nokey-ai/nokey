@@ -1,110 +1,110 @@
 ---
 type: reference
 title: CLI command reference
-description: Every nokey CLI command, grouped by job, with its key flags and the gate it goes through (human-presence dialog, PIN, policy). Also covers the global --backend flag and NOKEY_BACKEND.
+description: Every nokey CLI command in crates/nokey-cli, grouped by job, with its flags, aliases, and security gates (human-presence dialog, PIN, policy). Also covers the global --backend flag and NOKEY_BACKEND.
 tags: [cli, commands, reference, flags]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
-  - id: openwiki-source-86b451d1f9cd856804e1756d
-    resource: repo://cmd/audit.go
-  - id: openwiki-source-8e87dcc3b28172929ac32c27
-    resource: repo://cmd/delete.go
-  - id: openwiki-source-bca3af501547eb6853c75a47
-    resource: repo://cmd/export.go
-  - id: openwiki-source-ac12585865802160b08976e1
-    resource: repo://cmd/import.go
-  - id: openwiki-source-273e7e0ce12dc59ae61d08f2
-    resource: repo://cmd/keychain.go
-  - id: openwiki-source-e9128ad481b0314f89a5b104
-    resource: repo://cmd/policy.go
-  - id: openwiki-source-3d0388561aa819a4641a4fdd
-    resource: repo://cmd/proxy.go
-  - id: openwiki-source-3636e2247577d19698e2906c
-    resource: repo://cmd/rename.go
-  - id: openwiki-source-d88dd56dbc4620bda4c35f1c
-    resource: repo://cmd/root.go
-  - id: openwiki-source-248790f154066b38ad98bdc1
-    resource: repo://cmd/secret_gate.go
-  - id: openwiki-source-b189110e3eac6b0588fc3996
-    resource: repo://cmd/set.go
-  - id: openwiki-source-d787e5420b7b1b0d74113e86
-    resource: repo://cmd/status.go
-  - id: openwiki-source-4bc42f15b878dcc5cc01031e
-    resource: repo://cmd/update.go
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+  - id: openwiki-source-8feb3adf22028cfb9f6c3a2a
+    resource: repo://crates/nokey-cli/src/app.rs
+  - id: openwiki-source-9a805139d6b010e7c04780fc
+    resource: repo://crates/nokey-cli/src/commands/audit.rs
+  - id: openwiki-source-d969c74af9f2c734da99e228
+    resource: repo://crates/nokey-cli/src/commands/delete.rs
+  - id: openwiki-source-5b95cbef9dae9200dec37870
+    resource: repo://crates/nokey-cli/src/commands/export.rs
+  - id: openwiki-source-7f5488791f93df5eba4cc9e3
+    resource: repo://crates/nokey-cli/src/commands/import.rs
+  - id: openwiki-source-b0209a1e1e67af241bc377b1
+    resource: repo://crates/nokey-cli/src/commands/keychain.rs
+  - id: openwiki-source-4f8e147f778323d21d398589
+    resource: repo://crates/nokey-cli/src/commands/policy.rs
+  - id: openwiki-source-77ff8364f6101bc999f66d62
+    resource: repo://crates/nokey-cli/src/commands/proxy.rs
+  - id: openwiki-source-1e20a320ac09bb613f85cbce
+    resource: repo://crates/nokey-cli/src/commands/rename.rs
+  - id: openwiki-source-d56aa1d4d520b4b9940729a9
+    resource: repo://crates/nokey-cli/src/commands/set.rs
+  - id: openwiki-source-db6e810dbd15ae3c7b3422a1
+    resource: repo://crates/nokey-cli/src/commands/status.rs
+  - id: openwiki-source-ae801e1228df5180b64bf8ff
+    resource: repo://crates/nokey-cli/src/commands/update.rs
+  - id: openwiki-source-99ea5dcab92dbbb12d979708
+    resource: repo://crates/nokey-cli/src/gate.rs
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
 # CLI command reference
 
-All commands live in package `cmd` (`cmd/<name>.go`) and register on `rootCmd` in `init()`. Errors exit with status 1. `nokey exec` exits with the child's code.
+All commands are defined with Clap in `crates/nokey-cli/src/app.rs` (`Cli` / `Commands`) and implemented in `crates/nokey-cli/src/commands/<name>.rs`. Errors exit with status `1`; `nokey exec` propagates the child's exit code.
 
 **Global:**
 
-- `--backend NAME` overrides the keyring backend. It beats `NOKEY_BACKEND`, which beats `default_backend` in `config.yaml` ([Secret storage](../architecture/secret-storage.md)).
-- `version [--long]` prints the version, plus the commit, build date, Go version and OS/arch with `--long`.
+- `--backend BACKEND` overrides the keyring backend globally. Precedence: `--backend` > `NOKEY_BACKEND` > `default_backend` in `config.yaml` ([Secret storage](../architecture/secret-storage.md)).
+- `version [--long]` prints the version, plus commit, build date, rustc version, and OS/arch with `--long`.
 - `completion bash|zsh|fish|powershell` prints a shell completion script.
 
-**The "human gate".** Several commands call `confirmHuman` (`cmd/gate.go`), which asks the *person at the machine*: the OS presence dialog where there is one, otherwise a fresh PIN. A plain y/N prompt on stdin doesn't count, because any program running nokey can answer it. See [Human presence, PIN and sessions](../security/human-presence-and-pin.md).
+**The "human gate".** Commands that mutate or reveal secrets call `confirm_human` (`crates/nokey-cli/src/gate.rs`), which asks the *person at the machine*: the OS presence dialog where available, otherwise a fresh PIN. A plain `y/N` prompt on stdin never counts because any program invoking `nokey` can answer it. See [Human presence, PIN and sessions](../security/human-presence-and-pin.md).
 
 ## Secrets
 
 | Command | Notes |
 |---|---|
-| `set KEY [--stdin]` | Stores a secret, read from a hidden prompt or from stdin. The name is validated. **Replacing an existing secret** goes through the human gate (`confirmSecretChange`); a new one doesn't. |
-| `list` (`ls`) `[--json]` | Lists names only, never values. Internal `__nokey_` entries are hidden. |
-| `rename OLD NEW` | Human gate, because policy rules match names. The rename is copied, verified, then the old name removed. |
-| `delete KEY` (`rm`, `remove`) | Human gate when the secret exists. |
-| `import FILE [--dry-run]` | Imports a `.env` file. Overwriting any existing secrets goes through the human gate, listing them. |
-| `export [--shell bash\|zsh\|fish\|powershell] [--only/--except]` | Prints a shell snippet that exports secrets. Human gate ("print secrets for the shell"), then PIN when one is set. Names are filtered before any value is read. |
+| `set KEY [--stdin]` | Stores a secret read from a hidden terminal prompt or stdin. Validates the name. **Replacing an existing secret** goes through the human gate (`confirm_secret_change`); storing a new secret does not. |
+| `list` (`ls`) `[--json]` | Lists secret names only, never values. Internal `__nokey_*` entries are hidden. |
+| `rename OLD NEW` (`mv`) | Human gate (`confirm_human`), because policy rules match names. Copies, verifies constant-time byte equality, then deletes `OLD`. |
+| `delete KEY` (`rm`, `remove`) | Human gate (`confirm_secret_change`) when the secret exists. |
+| `import FILE [--dry-run]` | Imports a `.env` file. Overwriting any existing secrets goes through the human gate (`confirm_secret_change`), listing them. |
+| `export --shell bash\|zsh\|fish\|powershell [--only LIST] [--except LIST]` | Prints a shell snippet exporting secrets. Filters names with `only`/`except` before reading values, requires the human gate ("print secrets for the shell"), and then requires a fresh PIN (never using or starting a PIN session) when configured. |
 
 ## Running things
 
 | Command | Notes |
 |---|---|
-| `exec [flags] -- CMD [ARGS]` | Injects secrets as environment variables. Flags: `--only`, `--except`, `--redact`, `--yes`, `--auth-method pin\|none` (can add a PIN, never remove one), `--isolate` (egress proxy). Enforces the approved policy and requires the human gate for `approval: always` or when there is no policy. Full flow: [Architecture overview](../architecture/overview.md#1-cli-nokey-exec----cmd), [Command execution and output redaction](../architecture/exec-and-redaction.md). |
+| `exec [flags] [--] CMD [ARGS...]` | Injects selected secrets as environment variables. Flags: `--only`, `--except`, `--redact[=bool]`, `--yes`, `--auth-method pin\|none` (can add authentication, never remove it), `--isolate` (egress-blocking proxy). Lists and filters names before reading values, enforces approved policy, and requires the human gate for `approval: always` or when no policy exists. See [Architecture overview](../architecture/overview.md) and [Command execution and output redaction](../architecture/exec-and-redaction.md). |
 | `mcp serve` | Starts the MCP stdio server ([MCP server](../architecture/mcp-server.md)). |
-| `proxy start [--addr 127.0.0.1:0]` | Starts the header-injecting proxy in the foreground. Human gate. |
-| `proxy init-ca` | Creates the local proxy CA. |
-| `proxy trust-ca [--system]` | Prints instructions for trusting the CA. Details: [Secret-injecting proxy](../architecture/proxy.md). |
+| `proxy start [--addr 127.0.0.1:0]` | Validates loopback address before touching the keyring, requires approved proxy rules, requires the human gate naming injected secrets, and runs in the foreground. |
+| `proxy init-ca` | Creates or verifies the local name-constrained proxy CA. |
+| `proxy trust-ca [--system]` | Prints per-process CA trust instructions (`--system` adds system trust-store commands). See [Secret-injecting proxy](../architecture/proxy.md). |
 
 ## Policy and config
 
 | Command | Notes |
 |---|---|
-| `policy approve` | Approves `policies.yaml` exactly as it is now, storing its SHA-256 digest in the keyring. With no file, it approves running with no policy. Human gate in both cases. See [Policy file](../security/policies.md). |
+| `policy approve` | Approves `policies.yaml` as-is by storing its SHA-256 digest in the keyring, or approves running with no policy file if deleted. Requires the human gate in both cases. See [Policy file](../security/policies.md). |
 | `config validate [--json]` | Strictly validates `config.yaml` and `policies.yaml`. |
-| `init [--force]` | Writes starter config files. |
+| `init [--force]` | Writes starter `config.yaml` and `policies.yaml`. |
 
 ## Authentication
 
 | Command | Notes |
 |---|---|
-| `auth setup` | Creates a PIN (Argon2id hash stored in the keyring). |
-| `auth change` | Asks for the old PIN, then a new one. |
-| `auth disable` | Asks for the current PIN. |
-| `auth status` | Shows whether a PIN is configured. |
+| `auth setup` | Creates a PIN (Argon2id hash stored in the keyring). Requires the OS presence dialog where available before setting the first PIN. |
+| `auth change` | Verifies the current PIN, then sets a new one. |
+| `auth disable` | Verifies the current PIN and removes it. |
+| `auth status` | Reports whether a PIN is configured (fail-closed if unreadable). |
 
 ## Audit
 
 | Command | Notes |
 |---|---|
-| `audit list` | Filters: `--since 1h\|1d\|1w\|1m`, `--secret`, `--command`, `--operation`, `--limit 20`, `--json`. |
-| `audit export` | `--format json\|csv`, `--output FILE`, and the same filters. |
-| `audit clear` | Asks for the PIN when one is configured or `require_auth` is set. |
+| `audit list` | Filters: `--since 1h\|1d\|1w\|1m`, `--secret`, `--command`, `--operation`, `--limit` (default `20`), `--json`. |
+| `audit export` | `--format json\|csv` (default `json`), `--output FILE` (default stdout), plus `--since`, `--secret`, `--command`, `--operation`. |
+| `audit clear` | Clears the audit log. Requires PIN authentication when a PIN is configured or `require_auth` is set (fail-closed if PIN state cannot be read). |
 
 See [Audit log](../security/audit-log.md).
 
 ## macOS keychain
 
-`keychain migrate | to-dedicated | from-dedicated | backup --out FILE | restore --in FILE | prune-orphan`. See [macOS dedicated keychain and Touch ID](../architecture/macos-keychain.md).
+`keychain migrate [--dry-run] [--yes]` | `to-dedicated [--no-backup] [--yes]` | `from-dedicated [--yes]` | `backup --out FILE [--password-stdin]` (human gate) | `restore --in FILE [--password-stdin] [--dry-run]` | `prune-orphan [--dry-run]`. See [macOS dedicated keychain](../architecture/macos-keychain.md).
 
 ## Diagnostics and maintenance
 
 | Command | Notes |
 |---|---|
-| `status [--json] [--strict]` | Health check and config summary. `--strict` exits non-zero if any check fails. |
-| `update [--check] [--force]` | Self-update, with checksums verified. Homebrew installs run `brew upgrade --cask`. See [Build, CI and release](../operations/build-test-release.md#self-update-nokey-update-internalupdate). |
+| `status [--json] [--strict]` | Health check and config summary. `--strict` exits non-zero if any check fails (warnings never fail). |
+| `update [--check] [--force]` | Self-update with SHA-256 checksum verification; delegates Homebrew installs to `brew upgrade --cask nokey-ai/tap/nokey`. See [Build, CI and release](../operations/build-test-release.md). |
 
-Related: [Quickstart](../quickstart.md), [Configuration](configuration.md).
+Related: [nokey quickstart](../quickstart.md), [Configuration](configuration.md), [Architecture overview](../architecture/overview.md).

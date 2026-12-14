@@ -1,49 +1,50 @@
 ---
 type: quickstart
 title: nokey quickstart
-description: Orientation for the nokey repository. Covers what nokey does, its three ways of handing out secrets (CLI exec, MCP server, proxy), how to build, test and run it, the repository layout, and a map from common tasks to the wiki page and source files to read.
-tags: [quickstart, overview, navigation, build]
+description: Orientation for the nokey Rust Cargo workspace. Covers what nokey does, its three secret delivery paths (CLI exec, MCP server, proxy), how to build, test, and run it, the 8-crate layout, a task-routing table to wiki pages and source files, and core security invariants.
+tags: [quickstart, overview, navigation, build, rust]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
-  - id: openwiki-source-d88dd56dbc4620bda4c35f1c
-    resource: repo://cmd/root.go
-  - id: openwiki-source-29b4b6da030f0cb9e2e31279
-    resource: repo://main.go
+  - id: openwiki-source-8feb3adf22028cfb9f6c3a2a
+    resource: repo://crates/nokey-cli/src/app.rs
+  - id: openwiki-source-9bc9132120609530d51c5ade
+    resource: repo://crates/nokey-cli/src/main.rs
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
 # nokey quickstart
 
-**nokey** is a single Go binary (`github.com/nokey-ai/nokey`) that keeps credentials in the OS keyring and hands them to commands, usually commands an AI coding assistant runs, **without the assistant seeing the values**. It runs on macOS, Linux and Windows (amd64 and arm64).
+**nokey** is a single Rust binary built from an 8-crate Cargo workspace (`Cargo.toml`, edition 2024, MSRV 1.89) that keeps credentials in OS-native secure storage and hands them to commands—usually commands an AI coding assistant runs—**without the assistant seeing the values**. It ships prebuilt binaries for macOS, Linux (static musl), and Windows (`amd64` and `arm64`).
 
 A secret reaches a program in one of three ways:
 
-1. **`nokey exec -- CMD`**: injected as environment variables, optionally with PTY output redaction.
-2. **`nokey mcp serve`**: an MCP stdio server whose `exec` and `exec_with_secrets` tools run commands for an agent, behind policy and human approval.
-3. **`nokey proxy start` / `exec --isolate`**: a local MITM proxy adds secrets to HTTPS request headers, so the child never holds them.
+1. **`nokey exec -- CMD`**: injected as environment variables, optionally with streaming PTY/pipe output redaction (`--redact`).
+2. **`nokey mcp serve`**: an `rmcp` stdio MCP server whose `exec` and `exec_with_secrets` tools run commands for an agent behind policy and two-step human approval.
+3. **`nokey proxy start` / `nokey exec --isolate`**: a local HTTPS MITM proxy injects secrets into request headers so the child process never holds them.
 
 Every route passes through the same controls:
 
-- an approved `policies.yaml`;
-- human-only confirmation (the macOS presence dialog or a PIN);
-- redaction;
-- an optional encrypted audit log.
+- an approved `policies.yaml` anchored by its SHA-256 digest in the keyring;
+- human-only confirmation (the macOS presence dialog or a fresh PIN);
+- output redaction;
+- an optional encrypted, HMAC-chained audit log.
 
 Start with [Architecture overview](architecture/overview.md).
 
 ## Build, test, run
 
 ```bash
-make build        # ./nokey (ad-hoc codesigned on macOS for keychain/Touch ID)
-make test         # go test ./...
-make check        # test + vet + golangci-lint — local equivalent of CI
-go test ./... -race   # what CI runs on Linux and macOS
+make build        # cargo build --release --locked -p nokey-cli -> ./nokey (codesigned on macOS)
+make test         # cargo test --workspace --locked
+make lint         # cargo clippy --workspace --all-targets --locked -- -D warnings
+make check        # fmt-check + lint + test — local equivalent of CI
+make deny         # cargo deny check (advisories, licenses, bans, sources)
 
 ./nokey init                  # starter config.yaml and policies.yaml
 ./nokey set OPENAI_API_KEY    # prompted, no echo
@@ -51,52 +52,51 @@ go test ./... -race   # what CI runs on Linux and macOS
 ./nokey mcp serve             # MCP stdio server for an AI client
 ```
 
-Users install with `brew install nokey-ai/tap/nokey` or `go install github.com/nokey-ai/nokey@latest`. Releases are tag-driven through GoReleaser. See [Build, CI and release](operations/build-test-release.md).
+Users install with `brew install nokey-ai/tap/nokey`, prebuilt GitHub Release archives, or `cargo install --locked --path crates/nokey-cli` (or `make install` on macOS to codesign for Touch ID). Releases are tag-driven through GitHub Actions. See [Build, CI and release](operations/build-test-release.md).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `main.go` | calls `cmd.Execute()` |
-| `cmd/` | all Cobra commands, the human gate (`gate.go`, `secret_gate.go`), MCP and proxy wiring |
-| `internal/keyring` | keyring wrapper, name rules, macOS dedicated keychain and build trust |
-| `internal/policy` | `policies.yaml`: rules, digest approval, hot-reload store, proxy rules |
-| `internal/mcpserver`, `placeholder`, `approval`, `token` | MCP tools, `${{NOKEY:NAME}}`, elicitation prompts, leases |
-| `internal/env`, `exec`, `redact`, `sensitive` | child environment, process runners, redaction, memory zeroing |
-| `internal/proxy` | header-injecting proxy and local CA |
-| `internal/auth`, `session`, `presence` | PIN, PIN session tickets, OS presence dialog |
-| `internal/audit`, `backup`, `config`, `update`, `filelock`, `version` | audit log, sealed backups, config, self-update, support |
+| `crates/nokey-cli` | binary entrypoint (`main.rs` → `nokey_cli::run_cli`), Clap commands, `AppContext`, `RuntimeDeps`, human gates (`gate.rs`), keyring wiring |
+| `crates/nokey-core` | `config`, `policy`, `auth`, `session`, `token`, `audit`, `backup`, `env`, `placeholder`, `sensitive`, `filelock`, `trust` |
+| `crates/nokey-provider` | `KeyringStore`, `SecretProvider` / `LocalTrustStore`, OS backends (macOS, Linux Secret Service & keyctl, Windows Credential Manager, JWE file, memory), OS presence |
+| `crates/nokey-macos-sys` | isolated macOS C/Objective-C FFI for Security.framework & LocalAuthentication.framework (keychain ops, build trust, Developer ID handover, presence) |
+| `crates/nokey-exec` | child process runner (direct & Unix PTY / Windows pipes) and Aho-Corasick streaming/buffered redactor |
+| `crates/nokey-mcp` | `rmcp` stdio MCP server, 7 tools, elicitation/approval, capped/redacted process runner |
+| `crates/nokey-proxy` | local HTTPS MITM proxy, name-constrained CA, host/port header injection rules |
+| `crates/nokey-update` | GitHub Releases self-updater with SHA-256 verification and Homebrew detection |
 | `examples/policies.yaml` | annotated policy example |
-| `.github/workflows/`, `.goreleaser.yaml`, `Makefile` | CI, release, build |
+| `.github/workflows/`, `Makefile`, `deny.toml` | CI, CodeQL (Rust + Actions), 6-target release workflow, supply-chain checks |
 
 ## Where to go for a task
 
 | If you need to… | Read | Start in |
 |---|---|---|
-| Understand the end-to-end flow | [Architecture overview](architecture/overview.md) | `cmd/app.go`, `cmd/root.go`, `cmd/exec.go` |
-| Change how secrets are stored, named or listed | [Secret storage](architecture/secret-storage.md) | `internal/keyring/keyring.go` |
-| Work on macOS keychain, Touch ID, migration or backups | [macOS dedicated keychain](architecture/macos-keychain.md) | `internal/keyring/*_darwin.go`, `cmd/keychain.go`, `internal/backup` |
-| Change env injection, reserved names or redaction | [Command execution and output redaction](architecture/exec-and-redaction.md) | `internal/env`, `internal/redact` |
-| Add or change an MCP tool | [MCP server](architecture/mcp-server.md) | `internal/mcpserver/handler.go`, `cmd/mcp.go` |
-| Change proxy injection or the CA | [Secret-injecting proxy](architecture/proxy.md) | `internal/proxy`, `cmd/proxy.go` |
-| Change policy semantics or approval of edits | [Policy file](security/policies.md) | `internal/policy`, `cmd/policy.go` |
-| Change MCP prompts, grants or tokens | [Approvals and session tokens](security/approval-and-tokens.md) | `cmd/gate.go`, `internal/approval`, `internal/token` |
-| Change PIN, sessions or the presence dialog | [Human presence, PIN and sessions](security/human-presence-and-pin.md) | `internal/auth`, `internal/session`, `internal/presence` |
-| Change auditing | [Audit log](security/audit-log.md) | `internal/audit` |
-| Judge the security impact of a change | [Threat model](security/threat-model.md) | `README.md` § Threat Model, `SECURITY.md` |
-| Look up a command or flag | [CLI command reference](reference/cli-commands.md) | `cmd/*.go` |
-| Look up a config key or on-disk file | [Configuration](reference/configuration.md) | `internal/config/config.go` |
-| Write or fix tests | [Testing](operations/testing.md) | `cmd/main_test.go`, `cmd/helpers_test.go` |
-| Ship a release | [Build, CI and release](operations/build-test-release.md) | `.github/workflows/release.yml`, `.goreleaser.yaml` |
+| Understand the end-to-end flow | [Architecture overview](architecture/overview.md) | `crates/nokey-cli/src/app.rs`, `lib.rs`, `commands/exec.rs` |
+| Change how secrets are stored, named, or listed | [Secret storage](architecture/secret-storage.md) | `crates/nokey-provider/src/store.rs`, `traits.rs`, `crates/nokey-core/src/trust.rs` |
+| Work on macOS keychain, Touch ID, handover, or backups | [macOS dedicated keychain](architecture/macos-keychain.md) | `crates/nokey-provider/src/macos/`, `crates/nokey-macos-sys/`, `crates/nokey-core/src/backup.rs` |
+| Change env injection, reserved names, or redaction | [Command execution and output redaction](architecture/exec-and-redaction.md) | `crates/nokey-core/src/env.rs`, `crates/nokey-exec/src/` |
+| Add or change an MCP tool | [MCP server](architecture/mcp-server.md) | `crates/nokey-mcp/src/server.rs`, `handler.rs`, `crates/nokey-cli/src/commands/mcp.rs` |
+| Change proxy injection or the CA | [Secret-injecting proxy](architecture/proxy.md) | `crates/nokey-proxy/src/`, `crates/nokey-cli/src/commands/proxy.rs` |
+| Change policy semantics or digest approval | [Policy file](security/policies.md) | `crates/nokey-core/src/policy.rs`, `crates/nokey-cli/src/commands/policy.rs` |
+| Change MCP prompts, grants, or tokens | [Approvals and session tokens](security/approval-and-tokens.md) | `crates/nokey-cli/src/gate.rs`, `crates/nokey-mcp/src/approval.rs`, `crates/nokey-core/src/token.rs` |
+| Change PIN, sessions, or the presence dialog | [Human presence, PIN and sessions](security/human-presence-and-pin.md) | `crates/nokey-core/src/auth.rs`, `session.rs`, `crates/nokey-provider/src/presence/` |
+| Change auditing | [Audit log](security/audit-log.md) | `crates/nokey-core/src/audit.rs`, `filelock.rs`, `crates/nokey-cli/src/commands/audit.rs` |
+| Judge the security impact of a change | [Threat model](security/threat-model.md) | `README.md` § Threat Model, `SECURITY.md`, `Cargo.toml` |
+| Look up a command or flag | [CLI command reference](reference/cli-commands.md) | `crates/nokey-cli/src/commands/` |
+| Look up a config key or on-disk file | [Configuration](reference/configuration.md) | `crates/nokey-core/src/config.rs`, `crates/nokey-cli/src/commands/config.rs` |
+| Write or fix tests | [Testing](operations/testing.md) | `crates/nokey-cli/tests/cli_integration.rs`, `differential_cli.rs` |
+| Ship a release | [Build, CI and release](operations/build-test-release.md) | `.github/workflows/release.yml`, `ci.yml`, `codeql.yml`, `Makefile` |
 
 ## Invariants to keep
 
 These hold everywhere. Check every change against them:
 
 - **Human approval comes only from the OS presence dialog or a fresh PIN.** A stdin prompt never counts, and neither does an MCP client's Accept on its own.
-- **Files can only add gates.** Anything that loosens a gate (an approved policy, the PIN) is anchored in the keyring.
-- **Policy before values.** Filter names, check policy and approve *before* reading secret values.
-- **Fail closed.** No matching rule means approval is required. No policy means a human is asked. No elicitation or presence support means denial.
-- **Names, never values,** go into prompts, logs, audit entries and errors.
+- **Files can only add gates.** Anything that loosens a gate (an approved policy digest, the PIN) is anchored in `LocalTrustStore`.
+- **Policy and filtering before values.** List and filter names, check policy, and approve *before* reading secret values.
+- **Fail closed.** Unreadable PIN state (`has_pin()`), no matching rule, no policy, or missing elicitation/presence support never bypass a gate.
+- **Names, never values,** go into prompts, logs, audit entries, and errors.
 
 Related: [Architecture overview](architecture/overview.md), [CLI command reference](reference/cli-commands.md), [MCP server](architecture/mcp-server.md).

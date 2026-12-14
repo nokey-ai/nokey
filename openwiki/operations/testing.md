@@ -1,120 +1,107 @@
 ---
 type: testing
 title: Testing
-description: How nokey's tests are laid out and kept hermetic. Covers the cmd package's TestMain stubs for the keyring and presence dialog, the in-memory keyring and helper functions, function-variable seams, MCP JSON-RPC integration tests, fuzz targets, platform-tagged tests, and the lint rules.
-tags: [testing, fuzzing, lint, ci, seams]
+description: How nokey's Rust Cargo workspace tests are organized and kept hermetic. Covers RuntimeDeps dependency injection and TestHarness in cli_integration, golden Go-compatibility suites, proptest property suites, differential CLI tests against the Go oracle, MCP JSON-RPC protocol tests, platform-gated macOS/Unix tests, and workspace lints.
+tags: [testing, proptest, differential, lint, ci, seams]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
-  - id: openwiki-source-3bea3530072bb2f5acdc3c30
-    resource: repo://.golangci.yml
-  - id: openwiki-source-d1d9789eb35e7f14ebd23458
-    resource: repo://cmd/helpers_test.go
-  - id: openwiki-source-7cd85779aa7e6d8646668480
-    resource: repo://cmd/main_test.go
-  - id: openwiki-source-d9030070b5f4181413c9c9fa
-    resource: repo://cmd/mcp_integration_test.go
-  - id: openwiki-source-dd2503bf471e86b6c4542300
-    resource: repo://internal/backup/backup_fuzz_test.go
-  - id: openwiki-source-f37cbcf09cb209e931074c4c
-    resource: repo://internal/keyring/buildtrust_darwin_test.go
-  - id: openwiki-source-ac1afc23925ae59919b2f8be
-    resource: repo://internal/keyring/keyring.go
-  - id: openwiki-source-4330e6213b9a026e6791bf99
-    resource: repo://internal/placeholder/placeholder_fuzz_test.go
-  - id: openwiki-source-a72965ffce57cc6d6f2a59e9
-    resource: repo://internal/policy/policy_fuzz_test.go
-  - id: openwiki-source-41962005d74da2005648a5f6
-    resource: repo://internal/proxy/rules_fuzz_test.go
-  - id: openwiki-source-935f27b3c0c2015e39be8c27
-    resource: repo://internal/proxy/server_fuzz_test.go
-  - id: openwiki-source-c9fec24ed85d3260b3b2c974
-    resource: repo://internal/redact/redact_unix_test.go
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+  - id: openwiki-source-164e2da859b5277df81c7d94
+    resource: repo://.github/workflows/ci.yml
+  - id: openwiki-source-651d1fb6c9e49916a916ab51
+    resource: repo://Cargo.toml
+  - id: openwiki-source-49bd2366516d64260a1f6828
+    resource: repo://crates/nokey-cli/src/lib.rs
+  - id: openwiki-source-9b7754237bf6a79f3013e571
+    resource: repo://crates/nokey-cli/tests/cli_integration.rs
+  - id: openwiki-source-505c89162832c0980d823caf
+    resource: repo://crates/nokey-cli/tests/differential_cli.rs
+  - id: openwiki-source-72098d9bbfa2b6e5f42285b6
+    resource: repo://crates/nokey-core/tests/proptest_backup.rs
+  - id: openwiki-source-76791302f3df782e44ddcb7a
+    resource: repo://crates/nokey-core/tests/proptest_placeholder.rs
+  - id: openwiki-source-1680baa1da990a6590eb32fb
+    resource: repo://crates/nokey-core/tests/proptest_policy.rs
+  - id: openwiki-source-14c31a21ac4f40e55096b731
+    resource: repo://crates/nokey-exec/tests/exec_pty.rs
+  - id: openwiki-source-76da855ca98970f1b4202e58
+    resource: repo://crates/nokey-macos-sys/tests/ffi_smoke.rs
+  - id: openwiki-source-36636938b4e91d38ae2c2b3f
+    resource: repo://crates/nokey-mcp/tests/mcp_protocol_tests.rs
+  - id: openwiki-source-042949ed74bc5d34f019d9a2
+    resource: repo://crates/nokey-provider/src/store.rs
+  - id: openwiki-source-14d94bcb4297f69b981795a5
+    resource: repo://crates/nokey-proxy/tests/proptest_rules.rs
+  - id: openwiki-source-ed3903db1e157805880c2425
+    resource: repo://crates/nokey-proxy/tests/proptest_server.rs
+  - id: openwiki-source-845ef3fba7d5519c73daee5e
+    resource: repo://deny.toml
+  - id: openwiki-source-012f2c78e3b1446dfc35803f
+    resource: repo://Makefile
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
 # Testing
 
-Tests sit next to the code as `_test.go` files: roughly 59 files and twice as many lines as the production code. Run them with `make test` (`go test ./...`), or `make check` to add vet and golangci-lint. CI also runs `-race` on Linux and macOS and a `GOOS=windows go vet` ([Build, CI and release](build-test-release.md)).
+Unit tests live alongside code inside `#[cfg(test)]` modules across all 8 workspace crates, and integration, compatibility, and property test suites live in each crate's `tests/` directory. Run the full suite with `make test` (`cargo test --workspace --locked`), or `make check` to add formatting and Clippy lints. CI runs `cargo clippy` and `cargo test` natively on Ubuntu, macOS, and Windows ([Build, CI and release](build-test-release.md)).
 
-## Keeping tests away from the real keychain
+## Keeping CLI tests hermetic (`RuntimeDeps` and `TestHarness`)
 
-A test that reaches the real macOS Keychain can hang until a timeout while it waits for a UI dialog nobody can answer. `cmd/main_test.go` prevents this. Its `TestMain` replaces two package variables before any test runs:
+A test that touches the real macOS Keychain or `LocalAuthentication` would block on an interactive OS prompt. Instead of global mutable variables, `nokey-cli` passes a `RuntimeDeps` dependency-injection struct (`crates/nokey-cli/src/lib.rs`) into `run_cli`:
 
-- `getKeyring` returns an error ("no keyring installed").
-- `presenceConfirmFn` reports `presence.ErrUnavailable`, so no test ever shows a Touch ID dialog.
+- `open_keyring`, `presence_confirm`, `auth_authenticate`, `auth_setup_pin`, `auth_change_pin`, `exec_run`;
+- `prompt_secret`, `read_stdin_line`, `read_stdin_all`, `is_stdin_tty`, `stdout`, `stderr`;
+- `is_macos`, `dedicated_keychain_path`, `keychain_unlocked`, `apply_keychain_settings`, `find_stale_touchid_item`, `delete_orphan_stash`, `file_exists`;
+- `config_dir`, `audit_ctx`, and `env_backend`.
 
-Tests opt back in with helpers from `cmd/helpers_test.go` and `main_test.go`:
+`TestHarness` in `crates/nokey-cli/tests/cli_integration.rs` wires `RuntimeDeps` to in-memory `MemoryProvider` stores (separate login and dedicated providers), a `TempDir` config directory, `SharedBuf` stdout/stderr capture, and deterministic queues for presence/auth/stdin/exec results so tests run in-process without touching OS keyrings or dialogs.
 
-| Helper | Purpose |
+Library crates expose analogous seams:
+
+- `nokey_mcp::Deps` (`get_store`, `get_policy`, `approval_fn`, `remember_approval_fn`, `audit_fn`) and `Handler::set_env_names_fold_case_for_test`;
+- `nokey_proxy::ProxyServer::set_transport` and `CaKeyStore`;
+- `nokey_core::policy::PolicyStore::new(dir, digest_fn)`;
+- `nokey_provider::KeyringStore::with_shared(Arc::new(MemoryProvider::new()))`.
+
+## MCP protocol integration tests
+
+`crates/nokey-mcp/tests/mcp_protocol_tests.rs` drives `nokey_mcp::serve_transport` over an in-memory `tokio::io::DuplexStream` with a `JsonRpcClient` and `MemStore`, exercising `initialize`, `tools/list`, and `tools/call` end to end. `crates/nokey-mcp/tests/handler_tests.rs` directly unit-tests all 7 tool handlers, policy denials, auto-mint singleflight, and output capping.
+
+## Golden compatibility and differential CLI tests
+
+To guarantee wire-format and CLI parity across the Go-to-Rust migration, the workspace maintains two layers of compatibility tests:
+
+- **Golden compatibility suites (`compat_*`)**:
+  - `crates/nokey-core/tests/compat_auth_session.rs` (Argon2id PIN hashes, session tickets)
+  - `crates/nokey-core/tests/compat_backup_audit.rs` (sealed backups, encrypted HMAC-chained audit logs)
+  - `crates/nokey-core/tests/compat_config_policy.rs` (`config.yaml`, `policies.yaml`, strict null handling in `regression_config_null_strict.rs`)
+  - `crates/nokey-provider/tests/compat_file_keyring.rs` (JWE file backend)
+  - `crates/nokey-proxy/tests/compat_proxy_ca.rs` (name-constrained proxy CA)
+- **Differential CLI tests (`crates/nokey-cli/tests/differential_cli.rs`)**: runs the compiled Rust `nokey` binary (`CARGO_BIN_EXE_nokey`) side by side against the legacy Go binary (from `NOKEY_GO_BIN` or a temporary `git worktree` of commit `95d9b7f`). Setting `NOKEY_REQUIRE_GO_ORACLE=1` (as CI's `differential` job does) turns a missing Go oracle into a hard failure.
+
+## Property tests (`proptest`)
+
+| Suite | File |
 |---|---|
-| `newTestStore()` / `mockRing` | A `keyring.Store` over an in-memory ring (`keyring.NewWithRing`). |
-| `withTestKeyring(t, store)` | Installs that store as `getKeyring` for the test. |
-| `withPresence(t, err)` | Stands in for the person at the machine and records each prompt reason. |
-| `withTestConfig`, `withTestAuditDir`, `withStdin`, `captureStdout`/`captureStderr` | Global config, audit directory, stdin and output capture. |
-| `withExecGlobals` | Resets exec flag globals. |
-| `approveTestPolicy`, `approveTestPolicyIn`, `withProxyPolicy` | Write a policy and store its approved digest, as `nokey policy approve` would. |
-
-Each helper restores the original through `t.Cleanup`.
-
-## Seams
-
-Production code exposes package-level function variables so tests can swap them out:
-
-- `cmd`: `execRunFn`, `redactRunFn`, `osExitFn`, `keychainUnlockedFn`, `applyKeychainSettingsFn`, `findStaleTouchIDItemFn`, `openKeyringForFn`, `promptPasswordFn` and `readPasswordStdinFn`.
-- `internal/redact`: `ptyStartFn` and `ptyInheritSizeFn`.
-- `internal/mcpserver`: `autoMintPromptTimeout` and `envNamesFoldCase`.
-- Libraries take dependencies as values:
-  - `mcpserver.Deps`;
-  - `proxy.NewServer(..., auditFn)` and `Server.SetTransport`;
-  - `policy.NewStore(dir, digestFn)`;
-  - `proxy.KeyStore`.
-
-## MCP integration
-
-`cmd/mcp_integration_test.go` drives a real `mcp-go` server over JSON-RPC pipes:
-
-1. initialize;
-2. `tools/list`;
-3. `tools/call`.
-
-It uses the same `mcpserver.New` wiring as `nokey mcp serve`. `cmd/mcp_presence_test.go` and `cmd/mcp_server_test.go` cover approval behaviour. `internal/mcpserver/handler_test.go` unit-tests the handler with fake stores and approval functions.
-
-## Fuzzing
-
-| Target | File |
-|---|---|
-| `FuzzLoad` (policy parsing and validation) | `internal/policy/policy_fuzz_test.go` |
-| `FuzzExtract` (placeholders) | `internal/placeholder/placeholder_fuzz_test.go` |
-| `FuzzDecrypt` (sealed backups) | `internal/backup/backup_fuzz_test.go` |
-| `FuzzResolveTemplateMatchesPolicy` (proxy header templates vs policy refs) | `internal/proxy/rules_fuzz_test.go` |
-| `FuzzValidateListenAddr` (loopback check) | `internal/proxy/server_fuzz_test.go` |
-
-`go test` runs only the seed corpus. Run a single target with `go test -fuzz=FuzzLoad ./internal/policy`.
+| Policy parsing and rule evaluation | `crates/nokey-core/tests/proptest_policy.rs` |
+| Placeholder extraction and resolution | `crates/nokey-core/tests/proptest_placeholder.rs` |
+| Sealed backup encryption/decryption | `crates/nokey-core/tests/proptest_backup.rs` |
+| Proxy header template resolution | `crates/nokey-proxy/tests/proptest_rules.rs` |
+| Proxy listen-address validation | `crates/nokey-proxy/tests/proptest_server.rs` |
 
 ## Platform-specific tests
 
-- `//go:build darwin`: `internal/keyring/buildtrust_darwin_test.go`, `keychain_settings_darwin_test.go` and `keychain_status_darwin_test.go`. These create throwaway keychains, for example with service `nokey-test`, and run only on macOS: locally or on the macOS CI job.
-- `internal/redact/redact_unix_test.go` (`!windows`) exercises the PTY runner.
-- Windows code has no runtime tests in CI. It is only type-checked by the cross-OS vet.
+- **macOS FFI (`#![cfg(target_os = "macos")]`)**: `crates/nokey-macos-sys/tests/ffi_smoke.rs` creates throwaway `.keychain-db` files in `TempKeychainDir` (cleaned up on `Drop`) to test keychain CRUD, lock/unlock, partition lists, code requirements, and handover helpers.
+- **Unix PTY and streaming redaction**: `crates/nokey-exec/tests/exec_pty.rs` (`#[cfg(unix)]` cases) and `crates/nokey-exec/tests/redact_streaming.rs` test PTY execution, signal forwarding, and chunk-boundary redaction.
+- **Provider platform suites**: `crates/nokey-provider/tests/platform_tests.rs` exercises OS-specific backends conditionally by target OS.
 
-## Lint (`.golangci.yml`)
+## Linting and supply-chain checks
 
-golangci-lint v2 runs these linters:
+Workspace lints are declared in `Cargo.toml`:
 
-- errcheck, govet, staticcheck, unused, gosec;
-- errorlint, noctx, bodyclose, contextcheck;
-- misspell, nolintlint (with `require-specific`), copyloopvar, unconvert.
+- `unsafe_code = "deny"` across all workspace crates (all C/ObjC FFI is isolated in `crates/nokey-macos-sys`).
+- `clippy::all = "warn"`, promoted to errors in `make lint` and CI via `cargo clippy --workspace --all-targets --locked -- -D warnings`.
+- `cargo fmt --all -- --check` enforces formatting, and `cargo deny check` (`deny.toml`) checks advisories, licenses, bans, and crate sources.
 
-The formatters are gofmt and goimports.
-
-Exclusions, each with a reason in the file:
-
-- gosec G204 (subprocesses with variable arguments are the tool's purpose);
-- G304 (it reads user-specified files);
-- G115 (terminal `Fd()` conversions);
-- G103 inside `internal/sensitive` (deliberate `unsafe` for zeroing);
-- errcheck, gosec and noctx in test files.
-
-Related: [Build, CI and release](build-test-release.md).
+Related: [Build, CI and release](build-test-release.md), [Architecture overview](../architecture/overview.md), [nokey quickstart](../quickstart.md).

@@ -1,42 +1,44 @@
 ---
 type: architecture
-title: macOS dedicated keychain and Touch ID
-description: macOS-only storage features. Covers the opt-in dedicated keychain file, Touch ID unlock through byteness/keyring, partition-list "build trust" that stops per-upgrade password prompts, lock settings, and the keychain migrate, to-dedicated, from-dedicated, backup, restore and prune-orphan commands with sealed backups.
-tags: [macos, keychain, touch-id, backup, migration, keyring]
+title: macOS dedicated keychain
+description: macOS-only storage features. Covers the nokey-macos-sys C/ObjC FFI layer, the opt-in dedicated .keychain-db file, Touch ID unlock, partition-list build trust, Developer ID keychain handover, lock settings, and the keychain migrate, to-dedicated, from-dedicated, backup, restore, and prune-orphan commands with sealed backups.
+tags: [macos, keychain, touch-id, backup, migration, handover, keyring]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
-  - id: openwiki-source-273e7e0ce12dc59ae61d08f2
-    resource: repo://cmd/keychain.go
-  - id: openwiki-source-d88dd56dbc4620bda4c35f1c
-    resource: repo://cmd/root.go
-  - id: openwiki-source-b74ff260b91808b6d97df616
-    resource: repo://internal/backup/backup.go
-  - id: openwiki-source-a8910515ddd14810ad43f5c1
-    resource: repo://internal/config/config.go
-  - id: openwiki-source-343caf02f01b46234c2c32bf
-    resource: repo://internal/keyring/buildtrust_darwin.go
-  - id: openwiki-source-ce028d6e565b1f92f378aaac
-    resource: repo://internal/keyring/keychain_settings_darwin.go
-  - id: openwiki-source-6365c033f8e52bc5829e5683
-    resource: repo://internal/keyring/keychain_status_darwin.go
-  - id: openwiki-source-ac1afc23925ae59919b2f8be
-    resource: repo://internal/keyring/keyring.go
-  - id: openwiki-source-15e8e3c0c5f7ef2fd6e7919f
-    resource: repo://internal/keyring/touchid_item_darwin.go
-  - id: openwiki-source-4c10496d911f24a633575d3a
-    resource: repo://internal/keyring/touchid_item.go
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+  - id: openwiki-source-b0209a1e1e67af241bc377b1
+    resource: repo://crates/nokey-cli/src/commands/keychain.rs
+  - id: openwiki-source-cfac6aa0d16c4b6baea5a202
+    resource: repo://crates/nokey-cli/src/keyring.rs
+  - id: openwiki-source-97fe0d88b9b929e0634bf267
+    resource: repo://crates/nokey-core/src/backup.rs
+  - id: openwiki-source-5552b49c7d797d3097ab7e05
+    resource: repo://crates/nokey-macos-sys/c/buildtrust.c
+  - id: openwiki-source-689df64042159352127502c8
+    resource: repo://crates/nokey-provider/src/macos/buildtrust.rs
+  - id: openwiki-source-16da1b1e5b78be4bd67615d0
+    resource: repo://crates/nokey-provider/src/macos/handover.rs
+  - id: openwiki-source-8766c1c7abd4f236e00bbeb4
+    resource: repo://crates/nokey-provider/src/macos/keychain.rs
+  - id: openwiki-source-d990cd7ea86ab86cd44f623a
+    resource: repo://crates/nokey-provider/src/macos/settings.rs
+  - id: openwiki-source-cbd6914f3052d0b47cf9e9c7
+    resource: repo://crates/nokey-provider/src/macos/touchid.rs
+  - id: openwiki-source-042949ed74bc5d34f019d9a2
+    resource: repo://crates/nokey-provider/src/store.rs
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
-# macOS dedicated keychain and Touch ID
+# macOS dedicated keychain
 
-On macOS, nokey stores secrets in the login keychain by default. Config can switch it to a **dedicated keychain**, a separate file `~/Library/Keychains/<name>.keychain-db`. That file unlocks with Touch ID and locks on its own. This page covers the macOS-only code in `internal/keyring/*_darwin.go`, the `nokey keychain` commands in `cmd/keychain.go`, and the sealed backups in `internal/backup` that make migration safe. For the cross-platform keyring wrapper, see [Secret storage](secret-storage.md).
+On macOS, nokey stores secrets in the login keychain by default. Configuration can switch it to a **dedicated keychain**, a separate file at `~/Library/Keychains/<name>.keychain-db` that unlocks with Touch ID and locks automatically on sleep and idle.
+
+All macOS Security.framework and LocalAuthentication.framework FFI is isolated in `crates/nokey-macos-sys` (`c/keychain_ops.c`, `c/buildtrust.c`, `c/handover.c`, `c/presence.m`), exposing safe Rust wrappers consumed by `crates/nokey-provider/src/macos/`. The `nokey keychain` subcommands live in `crates/nokey-cli/src/commands/keychain.rs`, and sealed backups live in `crates/nokey-core/src/backup.rs`. For cross-platform storage abstractions, see [Secret storage](secret-storage.md).
 
 ## Turning it on
 
-`config.yaml` holds these settings (`internal/config/config.go`):
+`config.yaml` controls the dedicated keychain and biometrics (`crates/nokey-core/src/config.rs`):
 
 ```yaml
 keyring:
@@ -47,81 +49,93 @@ auth:
   biometrics_only_when_locked: false
 ```
 
-`getKeyring` (`cmd/root.go`) resolves the name and passes `dedicated` and `keychainName` to `keyring.New`. Setting `KeychainName` in the `byteness/keyring` config is what switches the library to the dedicated file. It is also the only mode where the library actually honours `UseBiometrics`; access to the login keychain ignores it. `DedicatedKeychainPath` returns `""` on other operating systems, so every dedicated-keychain path is inert there.
+`open_keyring` (`crates/nokey-cli/src/keyring.rs`) resolves the dedicated flag and defaults the keychain name to `"nokey"` when `dedicated` is enabled and `keyring.name` is empty. `MacOsProvider::new` (`crates/nokey-provider/src/macos/keychain.rs`) resolves `~/Library/Keychains/<name>.keychain-db` via `settings::dedicated_keychain_path` (which is macOS-only).
 
-With `biometrics_only_when_locked`, `useBiometrics` checks `KeychainUnlocked`, a cgo call to `SecKeychainGetStatus` that never prompts. If the dedicated keychain is already unlocked, the process opens it without asking for Touch ID.
+`MacOsProvider::touch_id_active` returns `true` only when `dedicated && !keychain_name.is_empty() && use_biometrics`. Login-keychain access always ignores `use_biometrics`.
+
+When `auth.biometrics_only_when_locked` is enabled, `use_biometrics` (`crates/nokey-cli/src/keyring.rs`) and `MacOsProvider::unlock_with_touch_id` check `settings::keychain_unlocked`, which calls `SecKeychainGetStatus` via `nokey_macos_sys::keychain_unlocked` without prompting. If the dedicated keychain is already unlocked, nokey skips the Touch ID prompt.
 
 ## Touch ID item
 
-For Touch ID unlock, `byteness/keyring` keeps the dedicated keychain's passphrase in the **login** keychain:
+To unlock the dedicated keychain with Touch ID (`LAContext` `DeviceOwnerAuthentication`), `MacOsProvider` stores the dedicated keychain's unlock passphrase in the **login** keychain (`crates/nokey-provider/src/macos/touchid.rs`):
 
 | Field | Value |
 |---|---|
-| Service | nokey service name |
-| Account | `com.nokey.biometrics` (`TouchIDAccount`) |
-| Label | `Passphrase for <name>.keychain` |
+| Service | nokey `service_name` (default `"nokey"`) |
+| Account | `com.nokey.biometrics` (`TOUCH_ID_ACCOUNT`) |
+| Label | `Passphrase for <keychain_name>.keychain` (`touch_id_label`) |
 
-macOS identifies an item by service and account alone. So an item left behind by a *different* dedicated keychain can't be found by the library, because its label differs, and can't be replaced either. First-time setup then fails with `errSecDuplicateItem`.
+macOS indexes generic-password items by service and account alone. A Touch ID item left behind by a *different* dedicated keychain has a different label, so lookup cannot match it and first-time setup fails with `errSecDuplicateItem`.
 
-`FindStaleTouchIDItem` runs `security find-generic-password`, which reads attributes only and never prompts, to detect that case. `keychain to-dedicated` refuses to start when it finds one and prints the `security delete-generic-password` command that removes it. `keychain prune-orphan` removes the leftover item after someone deletes the dedicated keychain file by hand. It supports `--dry-run`.
+`touchid::find_stale_touchid_item` runs `/usr/bin/security find-generic-password` (reading attributes only, never secret data, so it never prompts) and parses the label. `nokey keychain to-dedicated` runs this check before migrating and refuses with the exact `security delete-generic-password` command when a stale item is present. `nokey keychain prune-orphan` (with `--dry-run`) removes a leftover Touch ID stash after a dedicated keychain file has been deleted manually.
 
 ## Build trust (partition lists)
 
-Each keychain item records the code hashes of the builds allowed to read it (its partition list). A certificate-signed binary that Apple did not sign is identified by its cdhash. Without help, every nokey upgrade would make macOS ask for the keychain password once per item.
+Each macOS keychain item carries a partition list of code hashes allowed to read it without prompting. Certificate-signed non-Apple binaries are identified by `cdhash:<hex>`, so without updating partition lists, every nokey upgrade would cause macOS to prompt for the keychain password once per stored item.
 
-`buildtrust_darwin.go` (cgo, Security.framework) works around this:
+`crates/nokey-provider/src/macos/buildtrust.rs` and `crates/nokey-macos-sys/c/buildtrust.c` handle this automatically:
 
-1. `runningBuildPartition` reads the running binary's cdhash and whether it is certificate-signed. Ad-hoc builds are skipped.
-2. `trustBuild` finds the items whose partition list lacks `cdhash:<hash>`.
-3. If any are missing, it reads the Touch ID passphrase from the login keychain. It then calls the **private** `SecKeychainItemSetAccessWithPassword`, the same call `/usr/bin/security set-generic-password-partition-list` uses, to add the partition.
+1. `running_build_partition` reads the running binary's cdhash and certificate-signed flag via `nokey_macos_sys::self_cdhash`. Ad-hoc builds are skipped.
+2. `trust_build` checks each item with `partition_missing` to collect accounts whose partition list lacks `cdhash:<hex>`.
+3. If any items need updating, it reads the stored Touch ID passphrase from the login keychain and calls the private `SecKeychainItemSetAccessWithPassword` API (the same call used by `/usr/bin/security set-generic-password-partition-list`) to append the partition.
 
-The public API would ask the user to confirm each change. Without Touch ID set up there is no stored passphrase, and nokey quietly falls back to macOS prompting per item. The passphrase is copied into C memory and zeroed after use.
+Without Touch ID set up there is no stored passphrase, so `trust_build` returns `Ok(0)` and macOS falls back to prompting per item. Only the partition list is updated; each item's trusted-application ACL still enforces nokey's signing identity.
 
-Only the partition list changes. Each item's trusted-application ACL still requires nokey's signing certificate, so adding a binary signed by anyone else gives it nothing. `keyring.New` attaches this as `Store.trustBuild`, which a `sync.Once` runs before the first secret read in a dedicated-keychain store.
+## Developer ID keychain handover
+
+Earlier releases signed with nokey's self-issued certificate created keychain items whose trusted-application ACLs do not trust Developer ID-signed releases. Because macOS refuses to edit an item's trusted-application list in place without prompting, `crates/nokey-provider/src/macos/handover.rs` and `crates/nokey-macos-sys/c/handover.c` perform a crash-safe handover when running under the earlier self-issued certificate (`RELEASE_CERT_REQUIREMENT`):
+
+1. Serializes concurrent passes using an exclusive file lock at `<keychainPath>.lock` (`lock_handover` / `await_handover`).
+2. Inspects each item's ACL via `nokey_macos_sys::trust_status` against `DEVELOPER_ID_REQUIREMENT` (Team ID `9RGYS99MSY`) and partition `teamid:9RGYS99MSY`.
+3. For items that lack Developer ID trust, copies the value to a temporary `__nokey_staged__<account>` item, copies its partition list, deletes the original, re-creates `<account>` trusting `DEVELOPER_ID_REQUIREMENT` with `teamid:9RGYS99MSY`, and removes the staged copy. If a previous pass crashed mid-item, leftover `__nokey_staged__*` entries are recovered on the next run.
+
+`MacOsProvider::trust_build_hook` packages `await_handover`, `trust_running_build`, and `handover_to_developer_id` into a single closure attached via `KeyringStore::with_trust_build_hook`. `KeyringStore` runs it once per dedicated-keychain store via `std::sync::Once` before the first uncached secret read (never during `list`), and any errors are logged as warnings rather than failing the operation.
 
 ## Lock policy
 
-`ApplyKeychainSettings` runs `security set-keychain-settings -l -u -t 300`. The keychain then locks on sleep and after 5 minutes idle. A fresh dedicated keychain has no such defaults and would otherwise stay unlocked once opened. `to-dedicated` applies these settings after copying secrets.
+`settings::apply_keychain_settings` (`crates/nokey-provider/src/macos/settings.rs`) runs `/usr/bin/security set-keychain-settings -l -u -t 300`, configuring the keychain to lock on sleep (`-l`) and after 300 seconds idle (`-u -t 300`). `keychain to-dedicated` applies these settings after copying and verifying secrets.
 
 ## Commands (`nokey keychain …`)
 
 | Command | What it does |
 |---|---|
-| `migrate` | Re-creates login-keychain items with Touch ID and a trusted-app ACL (for items from before biometrics), then writes a "migrated" sentinel. `--dry-run`, `--yes`. Prints a message and does nothing off macOS. |
-| `to-dedicated` | Copies every secret from the login keychain into the configured dedicated keychain. |
-| `from-dedicated` | Reverses `to-dedicated`. Refuses unless the migration sentinel is present. Leaves the dedicated file on disk and prints the `security delete-keychain` command. |
-| `backup --out FILE` | Asks for human confirmation (`confirmHuman`), loads every secret, and writes a sealed blob. |
-| `restore --in FILE` | Decrypts a backup and writes the missing secrets. `--dry-run`. |
-| `prune-orphan` | Removes a leftover Touch ID item (see above). |
+| `migrate` | Re-creates keychain items with updated `TrustMode::SelfOnly` ACLs via `MacOsProvider::migrate_all_items`, then writes `__nokey_keychain_migrated__`. Supports `--dry-run`, `--yes`. No-op off macOS. |
+| `to-dedicated` | Copies every non-internal secret from the login keychain into the configured dedicated keychain. |
+| `from-dedicated` | Reverses `to-dedicated`. Refuses unless `__nokey_migrated_to_dedicated__` is present. Leaves the dedicated file on disk and prints the `security delete-keychain` command. |
+| `backup --out FILE` | Checks `store.has_pin()?` (fail-closed), asks for human confirmation (`confirm_human`), loads every secret, strips `__nokey_*`, and writes a sealed backup blob. |
+| `restore --in FILE` | Decrypts a backup and writes missing secrets. Supports `--dry-run` and `--password-stdin`. |
+| `prune-orphan` | Removes a leftover `com.nokey.biometrics` Touch ID item when the dedicated keychain file is gone. Supports `--dry-run`. |
 
-`to-dedicated` steps, in order:
+`to-dedicated` runs in order (`crates/nokey-cli/src/commands/keychain.rs`):
 
-1. Require `keyring.dedicated`.
-2. Confirm with y/N.
-3. Look for a leftover Touch ID item.
-4. Load the source secrets (PIN-gated), dropping internal `__nokey_` keys.
-5. Write a sealed backup to `<config>/backups/v0.5.0-pre-migration-<UTC>.enc`, unless `--no-backup` is given.
-6. Sort each secret against the destination: new, already present, or conflicting. **Abort without writing anything if any value conflicts.**
-7. Write the new secrets.
-8. Re-read and compare each written value.
-9. Apply the lock settings.
-10. Only then write the `__nokey_migrated_to_dedicated__` sentinel.
+1. Require `keyring.dedicated: true`.
+2. Confirm with `y/N` (unless `--yes`).
+3. Check for a stale Touch ID item (`find_stale_touchid_item`) when biometrics are enabled.
+4. Open login and dedicated keychains, load source secrets (PIN-gated if a PIN is set), and strip `__nokey_*` internal keys.
+5. Write a sealed backup to `<config>/backups/v0.5.0-pre-migration-<UTC>.enc` unless `--no-backup` is passed.
+6. Compare each secret against the destination: new, identical, or conflicting. **Abort without writing anything if any value conflicts.**
+7. Write new secrets to the dedicated keychain.
+8. Re-read and verify every written value matches the source.
+9. Apply lock settings (`-l -u -t 300`).
+10. Write the `__nokey_migrated_to_dedicated__` sentinel last. Login-keychain entries remain in place.
 
-Login-keychain entries are left in place.
+`restore` enforces the same conflict semantics (any conflicting existing value aborts the entire restore without writing) and skips any backup key starting with `__nokey_` so a crafted backup cannot overwrite the PIN hash or migration sentinels. Backup and restore passphrases are read from a terminal prompt or `--password-stdin` (requiring non-terminal stdin), never from argv, and empty passphrases are rejected.
 
-Restore uses the same rules: any conflicting value aborts the whole restore. Backup keys starting with `__nokey_` are skipped, so a crafted backup can't overwrite the PIN hash or the sentinels. Backup and restore passphrases come from a terminal prompt or `--password-stdin`, never from argv, because other processes can read argv through `ps`. An empty passphrase is refused.
+## Sealed backups (`nokey-core::backup`)
 
-## Sealed backups (`internal/backup`)
+`crates/nokey-core/src/backup.rs` seals backups with wire layout `salt(16) || nonce(24) || XSalsa20-Poly1305(JSON(Payload))`:
 
-The blob layout is `salt(16) ‖ nonce(24) ‖ secretbox ciphertext`. The key comes from Argon2id with the same parameters as the PIN hash: time 3, 64 MiB, 2 threads, 32-byte key. The ciphertext is NaCl secretbox (XSalsa20-Poly1305), the same primitive the audit log uses. The payload is JSON `{version, timestamp, secrets}` with `CurrentVersion = 1`, and restore rejects any other version.
-
-`Decrypt` returns one error for a truncated blob and another for an authentication failure (wrong password or tampering). `Write` stages the blob in a temp file, sets mode 0600, fsyncs and renames it into place, creating the directory with mode 0700.
+- **KDF**: Argon2id (`Version::V0x13`, time 3, 64 MiB memory, 2 threads, 32-byte key), matching the PIN hash parameters.
+- **Cipher**: NaCl secretbox (`crypto_secretbox::XSalsa20Poly1305`).
+- **Payload**: JSON `{version, timestamp, secrets}` with `CURRENT_VERSION = 1` (`Drop` zeroizes `secrets`). `restore` rejects any other version.
+- **Errors**: `decrypt` distinguishes `BackupError::BlobTruncated` (`< 56` bytes) from `BackupError::DecryptionFailed` (wrong password or tampered salt/nonce/ciphertext).
+- **Atomic write**: `backup::write` creates parent directories with mode `0o700`, writes to a temp file with mode `0o600`, calls `sync_all()`, and atomically renames into place.
 
 ## Tests
 
-- `internal/keyring/buildtrust_darwin_test.go` uses `readWithoutPrompt` to watch partition lists take effect.
-- `keychain_settings_darwin_test.go` and `keychain_status_darwin_test.go` cover the lock settings and status checks.
-- `internal/backup/backup_test.go` covers backups, and `backup_fuzz_test.go` fuzzes `Decrypt`.
-- `cmd/keychain_test.go` stubs `applyKeychainSettingsFn`, `findStaleTouchIDItemFn` and `openKeyringForFn`.
+- `crates/nokey-macos-sys/tests/ffi_smoke.rs`: macOS FFI smoke tests for keychain ops, partition lists, and code requirements.
+- `crates/nokey-provider/tests/platform_tests.rs` and unit tests in `crates/nokey-provider/src/macos/`: dedicated keychain, Touch ID label parsing, and `touch_id_active` rules.
+- `crates/nokey-core/tests/compat_backup_audit.rs` and `crates/nokey-core/tests/proptest_backup.rs`: golden Go-compatibility vectors and property tests for backup encryption/decryption.
+- `crates/nokey-cli/tests/cli_integration.rs`: CLI `keychain` subcommand workflows with injected `RuntimeDeps` stubs.
 
-Related: [Secret storage](secret-storage.md), [Human presence, PIN and sessions](../security/human-presence-and-pin.md), [Configuration](../reference/configuration.md).
+Related: [Secret storage](secret-storage.md), [Human presence, PIN and sessions](../security/human-presence-and-pin.md), [CLI command reference](../reference/cli-commands.md), [Build, CI and release](../operations/build-test-release.md).

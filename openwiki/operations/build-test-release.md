@@ -1,96 +1,80 @@
 ---
 type: operations
 title: Build, CI and release
-description: How nokey is built, checked and shipped. Covers Makefile targets (including `make check`), the CI jobs (race tests on Linux and macOS, lint, gofmt, tidy, Windows vet, govulncheck), the tag-driven GoReleaser release with macOS codesigning and a Homebrew cask, and how `nokey update` verifies and replaces the binary.
-tags: [build, ci, release, goreleaser, codesign, homebrew, update]
+description: How nokey is built, checked, and shipped as a Rust Cargo workspace. Covers Makefile targets, build.rs version metadata, cargo-deny, GitHub Actions CI (fmt, clippy/test matrix, security, differential Go-oracle tests), CodeQL for Rust and Actions, the 6-target native release workflow with macOS Developer ID signing/notarization and Homebrew tap updates, and nokey update self-updating.
+tags: [build, ci, release, cargo, codesign, codeql, homebrew, update]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
+  - id: openwiki-source-c711018384fa6940abb97659
+    resource: repo://.github/workflows/codeql.yml
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
-  - id: openwiki-source-712642f5bc1b982bbec2b6da
-    resource: repo://.goreleaser.yaml
-  - id: openwiki-source-4bc42f15b878dcc5cc01031e
-    resource: repo://cmd/update.go
-  - id: openwiki-source-828d325fa34da8ff9b108c1a
-    resource: repo://internal/update/update.go
+  - id: openwiki-source-b7dd37bf4bd2c26de242d18d
+    resource: repo://crates/nokey-cli/build.rs
+  - id: openwiki-source-ae801e1228df5180b64bf8ff
+    resource: repo://crates/nokey-cli/src/commands/update.rs
+  - id: openwiki-source-79d8e5b1b5ab3b475e7a27ec
+    resource: repo://crates/nokey-update/src/lib.rs
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
 # Build, CI and release
 
-nokey is a Go module, `github.com/nokey-ai/nokey`, using Go 1.26. Version, commit and date are set into `internal/version` through `-ldflags -X` by both the Makefile and GoReleaser.
+nokey is a Rust Cargo workspace (`Cargo.toml`, edition 2024, MSRV 1.89, `rust-toolchain.toml` pinning `1.100.1`) with `unsafe_code = "deny"` workspace-wide. Version metadata (`NOKEY_VERSION`, `NOKEY_COMMIT`, `NOKEY_DATE`, and `NOKEY_RUSTC_VERSION`) is embedded at compile time by `crates/nokey-cli/build.rs`.
 
 ## Makefile
 
 | Target | What it does |
 |---|---|
-| `build` | `go build` → `./nokey`. On macOS it then **ad-hoc codesigns** the binary (`codesign -s -`), which keychain access with Touch ID needs. |
-| `install` | `go install`, plus the same ad-hoc signing on macOS. |
-| `test` | `go test ./...` |
-| `vet` / `lint` / `fmt` | `go vet ./...`, `golangci-lint run`, `gofmt -w .` |
-| `check` | `test` + `vet` + `lint`. This is the local stand-in for CI. |
-| `coverage` | Coverage profile and per-function report. |
-| `release` | `goreleaser release --clean`. Releases normally run in CI, not locally. |
+| `build` | `cargo build --release --locked -p nokey-cli`, copies `target/release/nokey` to `./nokey`, and on macOS runs `codesign -f -s "${NOKEY_CODESIGN_IDENTITY:--}" --identifier com.nokey-ai.nokey nokey` for Touch ID keychain access. |
+| `install` | `cargo install --locked --path crates/nokey-cli --force`, plus the same macOS codesigning. |
+| `test` | `cargo test --workspace --locked` |
+| `lint` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| `fmt` / `fmt-check` | `cargo fmt --all` / `cargo fmt --all -- --check` |
+| `deny` | `cargo deny check` (advisories, licenses, bans, and sources configured in `deny.toml`) |
+| `check` | `fmt-check` + `lint` + `test` — local equivalent of CI |
 
-An ad-hoc signature identifies the binary by its hash, so every rebuild loses the login keychain's trust and macOS prompts again. The dedicated keychain and partition-list build trust exist to deal with that ([macOS dedicated keychain](../architecture/macos-keychain.md)).
+An ad-hoc signature (`-`) identifies the binary by its hash, so rebuilds lose login-keychain trust; see [macOS dedicated keychain](../architecture/macos-keychain.md) for dedicated keychains, partition-list build trust, and Developer ID handover.
 
-The lint configuration lives in `.golangci.yml` (golangci-lint v2). See [Testing](testing.md).
+## CI (`.github/workflows/ci.yml`) and CodeQL (`.github/workflows/codeql.yml`)
 
-## CI (`.github/workflows/ci.yml`)
+CI runs on pushes and PRs to `main` (and `rust-rewrite`) with `contents: read` permissions:
 
-CI runs on pushes and PRs to `main`, with read-only permissions.
+- **`fmt`** (`ubuntu-latest`): `cargo fmt --all -- --check`.
+- **`test-and-lint`** (`ubuntu-latest`, `macos-latest`, `windows-latest`): `cargo clippy --workspace --all-targets --locked -- -D warnings` followed by `cargo test --workspace --locked`.
+- **`security`** (`ubuntu-latest`): installs `cargo-deny` via `cargo install --locked` (with caching and retries) rather than a third-party marketplace action because the org only permits GitHub-owned and Marketplace-verified actions, then runs `cargo deny check` against `deny.toml`.
+- **`differential`** (`ubuntu-latest`): fetches Go oracle commit `95d9b7f`, sets up Go, and runs `cargo test -p nokey-cli --test differential_cli --locked` with `NOKEY_REQUIRE_GO_ORACLE=1` to verify CLI parity against the legacy Go binary.
 
-- **build**, on ubuntu-latest and macos-latest: `go build ./...`, then `go test ./... -race`, then `go vet ./...`. `-race` matters because the proxy, the MCP server and the PTY reader all run concurrent goroutines. Tests stub the keyring, so the macOS job never blocks on a keychain prompt.
-- **lint**, on ubuntu:
-  - golangci-lint v2.15.0, installed with `go install`, with retries;
-  - `gofmt -l`;
-  - `go mod tidy -diff`;
-  - `GOOS=windows go vet ./...`. There is no Windows runner, and the Windows build is CGO-free, so this cross-check catches breakage in the Windows-tagged files.
-- **vulncheck**: govulncheck v1.7.0, which fails only on vulnerabilities the code actually reaches.
+**CodeQL (`.github/workflows/codeql.yml`)** runs advanced-setup CodeQL analysis for `[actions, rust]` (`build-mode: none`) on pushes and PRs to `main` plus a weekly Monday schedule, because GitHub's default CodeQL setup cannot analyze Rust.
 
-Third-party tools are installed with `go install` rather than through marketplace actions. The org allows only GitHub-owned or verified actions, and a rejected action fails the whole workflow at startup.
+## Release (`.github/workflows/release.yml`)
 
-## Release (`.github/workflows/release.yml` + `.goreleaser.yaml`)
+The release workflow triggers on `v*` tag pushes and supports `workflow_dispatch` dry runs (`0.0.0-snapshot`), which build and package every target and upload `release-dry-run` artifacts without creating a GitHub Release or updating Homebrew.
 
-The release workflow runs on a `v*` tag push. `workflow_dispatch` runs a **dry run** (`--snapshot`) that builds every target and publishes nothing. That matters because tags are immutable here, so a failed release costs a version number.
+1. **Gates**: `fmt`, `test-and-lint` (Ubuntu, macOS, Windows), and `security` (`cargo deny check`) must all pass before building.
+2. **`build` matrix** (6 targets):
+   - `aarch64-apple-darwin` and `x86_64-apple-darwin` (`macos-latest`)
+   - `x86_64-unknown-linux-musl` (`ubuntu-latest`) and `aarch64-unknown-linux-musl` (`ubuntu-24.04-arm`), built statically with `musl-tools` and verified with `file` to be statically linked
+   - `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` (`windows-latest`, configuring MSVC ARM64 linker via `vcvarsall.bat`)
+3. **macOS signing and notarization**:
+   - Tag pushes on Darwin use the protected `release` environment and **fail before building** if any of `MACOS_SIGN_P12`, `MACOS_SIGN_P12_PASSWORD`, `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, or `MACOS_NOTARY_ISSUER_ID` is missing — never silently falling back to ad-hoc signing on a real release. Dry runs have no environment secrets and sign ad-hoc with a warning.
+   - `scripts/sign-darwin.sh` signs and notarizes each Darwin binary under `com.nokey-ai.nokey`, verified with `codesign -dv --verbose=2`. The temporary signing keychain and `.p8` notary key are cleaned up in an `always()` step.
+4. **`release` job** (`ubuntu-latest`, `contents: write`):
+   - Verifies all 6 archives (`nokey_<version>_<os>_<arch>.tar.gz` / `.zip`) and generates `checksums.txt`.
+   - Renders `cask/nokey.rb` (with macOS `postflight_steps` removing `com.apple.quarantine`) and syntax-checks it with `ruby -c`.
+   - Publishes the GitHub Release via `gh release create --generate-notes`, passing `--prerelease` for `v*-*` tags so pre-releases stay out of Latest.
+   - For **non-prerelease** `v*` tags only, mints a GitHub App token (`actions/create-github-app-token` with `client-id: TAP_APP_ID`) and commits `Casks/nokey.rb` to `nokey-ai/homebrew-tap` via the GitHub Contents API (so commits are GitHub-signed).
 
-1. **Gates.** `test` (race on Linux and macOS, plus vet) and `vulncheck` run first, so a tag cut from a commit CI never saw is still checked.
-2. **Release job on macos-latest** (only this job has `contents: write`):
-   - Install Linux cross-toolchains from the `messense/macos-cross-toolchains` tap. The tap must be explicitly trusted (`brew trust`).
-   - Import the code-signing certificate from the `MACOS_SIGN_P12` secret into a temporary keychain, and export `NOKEY_CODESIGN_IDENTITY`. **Without the secret, darwin builds fall back to ad-hoc signing**, with a warning.
-   - Create a GitHub App token for `nokey-ai/homebrew-tap`.
-   - Install GoReleaser v2.18.0 with `GOTOOLCHAIN=auto` for that step only, then run it.
+## Self-update (`nokey update`, `crates/nokey-update`)
 
-GoReleaser builds:
+- `nokey update --check` reports whether a newer stable release exists; `--force` replaces a development build or reinstalls the current release.
+- When `homebrew_managed(&exe)` detects a Homebrew Caskroom or Cellar path (`crates/nokey-cli/src/commands/update.rs`), `nokey update` runs `brew upgrade --cask nokey-ai/tap/nokey` instead.
+- Otherwise `UpdateClient::download` (`crates/nokey-update/src/lib.rs`) fetches the platform archive and `checksums.txt` from GitHub Releases (capped at `MAX_DOWNLOAD`), **verifies the archive's SHA-256 against `checksums.txt`** before extracting the binary in memory, and replaces the executable via `replace_self` / `replace_path` (write temp + rename; moving the running `.exe` aside to `.old` on Windows).
 
-| Target | CGO | Notes |
-|---|---|---|
-| darwin amd64 and arm64 | on (Apple clang) | A post-build hook runs `codesign -f -s "$NOKEY_CODESIGN_IDENTITY"` (or `-` for ad-hoc) with `--identifier com.nokey-ai.nokey`. |
-| linux amd64 and arm64 | on (messense cross-gcc) | |
-| windows amd64 and arm64 | off | |
-
-CGO is required on darwin and Linux because `byteness/keyring` pulls in `onepassword-sdk-go`, whose `!cgo && (darwin || linux)` build tag deliberately breaks the build.
-
-Signing with a stable certificate makes the keychain's designated requirement "identifier + certificate", which stays the same from one release to the next. An ad-hoc signature's requirement is the binary hash, which changes with every build.
-
-Outputs:
-
-- `tar.gz` archives (`zip` on Windows) named `nokey_<version>_<os>_<arch>`, plus `checksums.txt`;
-- a **Homebrew cask** in `nokey-ai/homebrew-tap`, committed as the GitHub App because the tap only accepts signed commits. The cask's postflight step removes the macOS quarantine attribute.
-
-Maintainer steps for creating the signing certificate are in `CONTRIBUTING.md` ("Release Signing"). Release notes go in `CHANGELOG.md` (Keep a Changelog format).
-
-## Self-update (`nokey update`, `internal/update`)
-
-- `nokey update --check` only reports whether a newer release exists. `--force` replaces a development build or reinstalls the current release.
-- A Homebrew-managed binary is upgraded with `brew upgrade --cask nokey-ai/tap/nokey`, so brew keeps track of the installed version.
-- Otherwise nokey fetches the latest non-prerelease release from the GitHub API for `nokey-ai/nokey`. It downloads the archive for the platform (up to 200 MiB) and **checks its SHA-256 against `checksums.txt`**. A missing entry or a mismatch is an error. It then extracts the binary.
-- `update.Replace` writes the new binary next to the old one and renames it into place, so a failure leaves the old binary intact. On Windows, which won't overwrite a running executable, the old binary is first moved to `.old`.
-
-Related: [Testing](testing.md), [Quickstart](../quickstart.md).
+Related: [Testing](testing.md), [macOS dedicated keychain](../architecture/macos-keychain.md), [nokey quickstart](../quickstart.md).

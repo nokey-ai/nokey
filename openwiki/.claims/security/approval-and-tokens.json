@@ -1,120 +1,128 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:438f6851593813b15623506b9f6f42d45a53ceabe4e629bc9689a627926cd898",
+  "pageVersion": "sha256:a8f35a3cebe62c72c11549f1f45b2dba6fc62cc063035df309e6cd270291904d",
   "claims": [
     {
       "id": "claim_8c452157680b478c8c01ef1afcf4789d",
-      "statement": "MCP approvals are an elicitation prompt followed by the OS presence dialog, because the MCP client answering elicitation may be the requesting agent; with no presence dialog available there is no PIN fallback and approval fails.",
+      "statement": "MCP approvals run elicitation followed by the OS presence dialog because the MCP client may be the requesting agent; with no presence dialog available there is no PIN fallback and approval fails closed.",
       "evidence": [
         {
-          "resource": "repo://cmd/gate.go#L55-L94",
-          "version": "repo-lines-v1:sha256:e0ea903e7675a5a9470263dbf996c343cdeaf4f2b3b42a8a518704c759b76db5:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4MWJkM2VhZDI3YWQ2MDEwYmQ4ODNlNjU5OGU4MmUyMmM2NWUzZGIwZTE4YTJiZjMzNDgxZDFkYjU2OTU0ZWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFlZTNjOGJhYzQ2NTFlNGM5ZjdjOGFlMjJlNTgwMGM2MzFhNmIyMTIzNjljYmE1MDBhYzUzMWNhZmUyODMxYWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBhNjVjMzMwMDA5NWI0MGEyNzE1MmQ2ZjhkNjFmNWY1OWVhZGJhODgxNWFiMTRiMWJiZTQ2YjlmMjE3MmZkNzIifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/mcp.rs#L78-L105",
+          "version": "repo-lines-v1:sha256:75174513269764883abc6d7d3343595ec21614516b24268e513f2554ac24c071:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU0ZTMwMTcxNWUyZmIzNTViMDMxMTZhMjIzN2VhNGY1NTE4Y2VmNDQ2NjllMzUwNTBlNTRiM2FmNTVjZWJmMmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZhOGY3ZTBlMGU2NTE0OGY2MThiYjU1YWE0Y2JjZTNiZDg2MjVkZjI0NmQzMWFiZDZiMzE1NTQ1MGNlZjEzZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJmNGVmZWM1NjUxMGQ5YmE3ZmI4ODU0NzEwNTc4MDJhOWJlODI1ZjljZGJiMzQ5MjQ3NzMwYzRkMTkzMTM0MDEifQ"
         },
         {
-          "resource": "repo://internal/presence/presence_other.go",
-          "version": "repo-file-v1:sha256:e216626ece2dd5b32a82b11e042a0e03e7322eec95286af70bda0ed342fe669f"
+          "resource": "repo://crates/nokey-provider/src/presence/other.rs#L7-L15",
+          "version": "repo-lines-v1:sha256:1e74784d546277811b55770b97d627054b286e9b2b355dab230fb6b9e47eb0a1:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzM0YjJiN2Y3NDI2NmI1NTc3Y2VhOGVhODA5N2U0MmZlOGY5MDE1NWMwZWJmYmNhMTc3NmNiNWU3NDc5NjY2ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTE1NzZkZjY5YTcyMDVhN2E5ZTM0OTA3MDg1ZGU3NjA5YTNhNjBkMjUwY2IxZWY4Y2Q3MzBkMDczZmJmZmZmZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2JjOThkNmIwZGM0OTJjNTAxNmRmMTA4MDVhM2E1NGViOWMxODRhNWE2MTM3ZTdmNGJlY2ZhMGMyMjA1NTBkMCJ9"
         }
       ]
     },
     {
       "id": "claim_718103328d514fa2ba6db5572f94e793",
-      "statement": "Elicitation approval fails closed: unsupported elicitation or no active session denies access, Accept approves, and Decline, Cancel or any other action denies.",
+      "statement": "Elicitation approval fails closed: unsupported elicitation or no active session denies access, Accept approves, and Decline, Cancel, or any other action denies.",
       "evidence": [
         {
-          "resource": "repo://internal/approval/approval.go#L30-L101",
-          "version": "repo-lines-v1:sha256:98b1c700116e099dd0af76bb3e8c60a4f375dad759a332e88c2100ecb423d0b0:eyJzZWxlY3RlZExpbmVDb3VudCI6NzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyYmY2NWI2YjcwM2Y4NGQyZWM1NmFhY2M2NWM0OTBkNzNmMzMzZTAyNDlhY2Q0MmFkMDVhMmI0Y2FjOGYxNjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0MTYxOTllZWI2MTBmMmJlOWM1NmM5NGU2ZTJiM2IyYjdjYWVlMGRiNjE4NmUzYmUxNjE3MTk4YTE3ZWY1MmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxYWFjZGRhM2QxN2MzZGY4NjBmYjg0ZTE5ZjlkM2Y5NjJkNDNkMWE5ZDI5NjgzZjExYjU2NDFjNGUwOTMyMDIifQ"
+          "resource": "repo://crates/nokey-mcp/src/approval.rs#L169-L233",
+          "version": "repo-lines-v1:sha256:ecefb72267385fbcaaa0d5082df7d10c620f73a519b069628675fd7afdae43cf:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxY2ZiZGRkMjRiMGIyYzc2ZDM5Yzk3ZjhmZWNmNjc1ZGM2NjdmNTI2NzMyZDgzYTI2ODUwMGIzZGEwMmEwODciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhNDc4MmVmM2FiZThjM2VhZDcxNmQ2YmU3YTg5MGQ3YmRmMzg3MzJmOWM5MTEwMmQxNzdhNWE2YWRjMDVjNWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU1ZTIyMjZhNWMzNzU1OTdmYjc0ODU5N2VlZDRhYjZiODcyMGRhZDdiYzBhYzA1YjI2OWJjZmMyMGQ5NDJkMjMifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-mcp/src/approval.rs#L63-L123",
+          "version": "repo-lines-v1:sha256:338eea861bc6a844aff621573dcefd423e1db4fa54cf6db7febc3def99e1abe5:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlNGMzNWM0ZTJkYTIwMTczYjlkYzAxMzgzZjQ1NmUzYTExZGJiZDhiY2I5ZTJmNDc2Y2ExZjY4YThlMDYwMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwNDRkNGI5NjVjNTRmYTU1YWU5ODFlZWUwNjJjNGRiYjQ1NGE2ZmU5OTMxMTBiMjRkMjIwZjA1Y2NjNjQ0OTIifQ"
         }
       ]
     },
     {
       "id": "claim_9819f3084e164ebfbe89b0b21fee85db",
-      "statement": "A remembered approval is only returned after the presence dialog, whose text states the session-wide scope, has passed.",
+      "statement": "A remembered approval is returned only after the presence dialog succeeds, and presence_reason separates sections with blank lines and replaces per-call detail with the session-wide scope when remember is true.",
       "evidence": [
         {
-          "resource": "repo://cmd/gate.go#L100-L126",
-          "version": "repo-lines-v1:sha256:4048a2a8825994b20cefa7fafa7d0df564fe7f2652e18749ddcb6b41fa407abc:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmMGE4NWVkZGJlNGRiZTg0YjY3Yzc2NzA2N2E3MmJkNWMyMWE4ZTg3NDk2M2RiNWQyMDRiY2I3N2RhNzQ4MWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwZmYwNDE1MThkZmFiZGEzNDZhYWIxMWM0ZmE2MzhhYmEwMjhjNDJjM2E3Zjk0YzE3NjA1NmU0YTZkZTc4NmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/mcp.rs#L94-L105",
+          "version": "repo-lines-v1:sha256:f8d4ec7dad47815146dc379b50280d9ee0f91615ba2c9b7ceed5933d11cae441:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiNWM2YWFiOTE5MGJlZTg3YTYwZGYxZTM4MjQ0N2JhMmU4ODc3YjJlNGYwM2ZlMzQ1YzA2ZTNjYzMwMTQ0YTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg4Y2IxMTJmOWY1NzNhY2QyNTUxODBjMjE4MDA5YmMyNTE4ODI2YjYwMjE2ZTc2NWU4YTUyOTE2ZDM3MGVhOGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJmNGVmZWM1NjUxMGQ5YmE3ZmI4ODU0NzEwNTc4MDJhOWJlODI1ZjljZGJiMzQ5MjQ3NzMwYzRkMTkzMTM0MDEifQ"
         },
         {
-          "resource": "repo://cmd/gate.go#L79-L94",
-          "version": "repo-lines-v1:sha256:38e3f5b6d7aa22c42e152e64c63cd2513df0a1211dea128339b60aa1f0890eab:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjNTBmZTU0OWQwZDk4MmEzOTA0NWUwMGEzMzA0NTZiYzdlNTU1YjAxZWQxYWQ2MTQ0NGIxMjM4NmY0NzI2NTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBhNjVjMzMwMDA5NWI0MGEyNzE1MmQ2ZjhkNjFmNWY1OWVhZGJhODgxNWFiMTRiMWJiZTQ2YjlmMjE3MmZkNzIifQ"
+          "resource": "repo://crates/nokey-cli/src/gate.rs#L177-L203",
+          "version": "repo-lines-v1:sha256:604f1590075032df5c77aa69092cfd1dd5c7265771660724e04b4c407b39a9d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhOTMzNWQwOTE0MDFmYTUyOWVlODRjYTJmNzY0MGRjODU4NmZjNzdmN2Q2NDgzMDllYmRkZjIwMTRjMjY2MjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZiN2IzYWU3ZTc5YzBkM2QzMDkyNzJlM2MxZWNjNmU5YmYwZGEyZTk5MTJkNjdhYTljOWQzYmM0NTJjNDMwMzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZhZTZmMjRjYTdkZTEwYTYyMDQwODA0ZjA2YjQ1OTI5NDNiMjBjMjQ0YjNjYmJmOWMzNDc0MmMyZmZhNmVjMzgifQ"
         }
       ]
     },
     {
       "id": "claim_64c5bd79f66740c9a3f8fbe40a245a3a",
-      "statement": "Model-supplied values in approval prompts are %q-quoted and length-capped (256 bytes per value, 512 for args/env lines, 64-byte stdin preview), and args are shown before placeholder resolution so no secret value appears.",
+      "statement": "Model-supplied values in approval prompts are %q-quoted via go_quote and length-capped (256 bytes per value, 512 for args/env lines, 64-byte stdin preview), and args are shown before placeholder resolution so no secret value appears.",
       "evidence": [
         {
-          "resource": "repo://internal/approval/approval.go#L115-L195",
-          "version": "repo-lines-v1:sha256:64282f225b79598b0c4449e3bffa2b004d9c37ae9f8b00a11a7a27b498b0d364:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwM2I2MWE1NTMwMTJmY2M0ZjM0ZTA1ZmFjMGJiMDA5NDJhYmRkNTI3ODBiNDI2MjgwYmFiMjY5OGJjZDFjZmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxOTk4YWIzMjNiMDdiMGM0Nzg4NTgwNDcwZDM0NmJkMWI3NjdmMzEwNmI5YzVmOWUzNWJiNTlkZTAyOGExYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://crates/nokey-mcp/src/approval.rs#L10-L18",
+          "version": "repo-lines-v1:sha256:ce20ace1938f3384ac7d61c19c79654ad7a0755e27b1385298b6c63c15017177:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2I0Y2RhMjg1YmUwYmM4YmU3YmQ2YTkyYzY0MGNhNjRhNmE3ZjNjN2E5ZGY2NmUwZTljODU5ZGQ0ZWRjMjg1YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzU5MThiYzdmNzgxNGRjNjMyN2VhMmVjZjI3NmZkNGU4NzY4NzBjMGJjOGI0MTdhYjAxZjFlNTIxYjEyOThjNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjcwZmM5NjliNjBjM2ZkOGMwMTgyOGIyMmRkMTM0YmJiM2ZhYTA1NWVjNGVhY2ZjMzY3OGJiZTA2YWUyMzQ1YiJ9"
         },
         {
-          "resource": "repo://internal/approval/approval.go#L20-L28",
-          "version": "repo-lines-v1:sha256:edea747624cf07270ceb89a079237d359f1eb3db15078dd7306113cc2e5aef2e:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWNhMzE0NmJjM2E2Y2I0ZTljMTIyZjQ2ZDY4MWM3ZmUxOTljMzZiZjBjNDQwZjAwNzczMDk5OTEyMTliZWE3MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzlhOGJkODFiOTg5YzYwYjEzNjQ2MmUyYzJiNjlhZDljZjQ1MzQ1NGIxODhmNjg4MWE1NTU3ZTM2Mjk0MzY3YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTNjMjZjNGI4YWU3YzljY2EwNTg2NGIxNGZjZDkwZDBlOTQ2OWM0NmQ1ZWRmZTI0NWZhMTU1Y2VjNjBiNWNjMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjI4YThiYmMwYTYzYmExZDFiMzhmOGNlOTQ2ZmEyOTdmYzhmNWE2ODQ2ZTUxYWMwZGY5ZWQyN2VhYjE3ZTE3NCJ9"
+          "resource": "repo://crates/nokey-mcp/src/approval.rs#L248-L320",
+          "version": "repo-lines-v1:sha256:fdb27184787552a8ffc361c932be0aaad5876cedf3d0ef3622d6b80d5df2d666:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4MDExODQxYmEzNzFiZjk3NTU2ZWI0N2U2NzYzZmYzZWNmNmQyOGU0MGNlODlkOTFjZmExNTQwOTc2MGQ3OTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiZTg3ZmE0YmViZWMwNDI2OTlhOGNiZDFjMDJkZjMyYzNmM2E3MDdjNmU3ODEwZmZjZjQ1ZjA5MjY3ZjI5NTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJlODY4OTM4M2I4NjRiNTI5NDViNDU2NzU2ZWJmZjBjMGE2ZWY0ZTA3ZmE0NTRkZGE0ZWYxNjYzYjYzMzNjZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEwOWVjZjAxMDBiZGMwOGZmZmU4ZjU3NDMwZTcyZDNkOGZjZGY0ZGY4NmJhNGEzMDNkYjI2N2RjMGUwODViNDcifQ"
         }
       ]
     },
     {
       "id": "claim_ae033f6652344a549567a41700db9942",
-      "statement": "Session grants are keyed by command and cover later calls with a subset of the approved secrets, accumulate per command, live only in memory, and are consulted only after policy checks, token_required and approval: never.",
+      "statement": "Session grants are keyed by policy::command_key, cover later calls with a subset of approved secrets, accumulate per command in memory only, and are consulted only after policy checks, token_required, and approval: never.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L796-L858",
-          "version": "repo-lines-v1:sha256:d84a589d2b52d9d3e250a7d9bede98b14e876385050a4fd762b5f88ddb7b6ad0:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxY2U2ZDI2NDk1MzM4NmNjODhmYjkwZjQwNGUzZTFjZmIzNjRjZjQ4ZjhmMGFkYjg5OTZmOWJmZWY1NmM5MDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY5ODU5YTE4MGE0ZjU3MjYxZDhkZDZkNzU0MzdlMWZjZTRmNjRjYmE5OWQ4MmRmNjJhYWFhYTJkNGY3NTA3NDIifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L1154-L1168",
+          "version": "repo-lines-v1:sha256:feba1ae15b3a23ad552b7b23b4434c36d125ec1cd4b9fdd8a95f407b9dca2d5e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjMzY4OTgyOTdkNWU3N2Y4Njg1NzEzNjU5MjM3MmU1OTBhY2FiMmI5ODY4OGM1NmNhMzllZTJkYzNkNDNiMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVlYmNmODA5NGRhOTJjMjU5NWJkOGJkNzMxMWYzMzFlMWRjZDQ1Njc2YzNjYzJiYTQ0MGY3ZjdiYzA1YTE2OTgifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L942-L995",
+          "version": "repo-lines-v1:sha256:71db2956dedac67e2db358e86d38e3388928c414d83a1a0ae96db62c26bd6dc0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllZTI5OTdmNjVlYTU1NWViNjVjMTM2MzYwMDc1N2I0MTAyYWVlYzVhOThjMjk2MWU5MTA2YWM4Y2M0MGZmMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyZmNiM2M4YTY2M2U5MzZjYTFiOWFmMWM4OTUzYjJjOTlkYTU0N2Q4Yjc0MDhkMmVhYjJhY2M3MWFiODFhN2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwZTI2YWY2ODY0ZDk3MDYyNjA1ZDUwNDVkOGM3YjZmMjI0MzBlNTEwZWIzNmU4YTNmYjk3ODU2MjQ4ZGVlNTgifQ"
         }
       ]
     },
     {
       "id": "claim_371ed320e9ac404bb8ca3e195c839a9d",
-      "statement": "Tokens are 32-byte random hex IDs held in a per-process in-memory store, scoped to secrets, a command pattern (default *), an expiry of at most 3600 seconds, and an optional use count.",
+      "statement": "Tokens are 32-byte random hex IDs held in a per-process in-memory TokenStore, scoped to secrets, a command pattern (default *), an expiry of at most 3600 seconds, and an optional use count.",
       "evidence": [
         {
-          "resource": "repo://internal/token/store.go#L14-L112",
-          "version": "repo-lines-v1:sha256:05b1d21cb554271685436773483818ff9f6a46e71fad9c82f8d5f5d7b3d9766a:eyJzZWxlY3RlZExpbmVDb3VudCI6OTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwZDk4NmIwZGY3ZTljNDdhYTc4MmIwNjYwOTQ2OWJjOGVlY2E0NzYxMmI4MzhjZjgyOWRkYTRiY2RkZDMzMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBhN2JjNDRhNTc1ZGFiYTE1Mjg0NzVmODMyZTZkMTY3YzNkZGE5ODEyZmVlNDhiYzM5N2Y1YWVmYjZjNzE4YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIyMTMxODczYjRhZGQxZTIwOTM0NzlhYjlhNWJiNTE2YTQ0YzQ3YTQ4ZjQzN2ZlZGE1MDlhZWUyMDA0ZDQ3M2IifQ"
+          "resource": "repo://crates/nokey-core/src/token.rs#L12-L17",
+          "version": "repo-lines-v1:sha256:9265c174390494e5b4291fe47192a16466445afd953493022d6df1f722e9a1fd:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWE4YjhjMjAwYzA4NTRkOGIwYzc0Y2VlYTQ3MWRlYjY3Yzg1M2MxY2M1ODVhMGQzNzZmMzllZmU5MDBjN2Q0NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWE3M2JjZDU3MDFmMGZlNDUwZDExZjI4ZTMyOThkODljZTk4ODJmMTY1MDk4MzA3OWIyZGEwNTVjNWVjYTM2ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWY5OWI3MzdiNWU1YjE4ODk5Y2FjNzc3YmE2YTNjZWRhODUxZjg3M2IzMWNkYzhhYTU4M2JmN2ZhZjYyNWEyNSJ9"
         },
         {
-          "resource": "repo://internal/token/store.go#L218-L224",
-          "version": "repo-lines-v1:sha256:b18bddbf6afeb7ce3aa46268afca934bb441869fb5967619e92c9d52c5b1fd34:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTI2YTVhYjY3NjE4MWMzYmVkOTliNTc4MGRjYzFlMmQyNmJjYWZiM2Q4MjNiYzA2NWRkNDEzZTJmY2RkZmI5ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFlOWNiZDg4M2FjODBhNWRiZGEwZmYwNWQwOGNmM2VlMWE5NmNmMTlhYjNhZTAzNmJiNDVkZjdhM2U1ZGRmMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+          "resource": "repo://crates/nokey-core/src/token.rs#L58-L182",
+          "version": "repo-lines-v1:sha256:6cfc4a8c95d99cbc155ee406f2171ae1068fa39d25b30b6457cb38153abeb052:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0MzcwZmUyMzgyMmYzOGVmZDFiMGUyMTZhMzkyOGE1NDYwN2ZjYTAzMWY4OWQ4NmIxMmU4OWMyNjExZDk4ZmE3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0ODkzZjQwZTM3ODFlYjg5NmM4MmQwNDZhMDgwNjdhMTFlMzVjZGYyZjFkZmFmMjZmZWE5MGI4ZGI2Njc2NDEzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwZDgzYzc4ZTBhZTUwYzM1MmJjMjljMmNiZWYxYjFkYTQ0ZjlhYjAwZTU0ODQ3NTYzNjk5NjEzMzEwMTQ0MzlmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyNTk5NGFjNzc5NGEzM2UxNDg0ZTBhYzMyNTdiMWRmMTE2ZDA5NTc0NmQ0MmU4MWUxYjE4ZmIzMzk3NjdkMTNiIn0"
         }
       ]
     },
     {
       "id": "claim_215d34722a814a219852dc4e8ea2616b",
-      "statement": "Token use checks existence, expiry, remaining uses, coverage of every requested secret, and command match via policy command matching, then consumes a use and deletes exhausted tokens.",
+      "statement": "TokenStore::use_for checks existence, expiry, remaining uses, coverage of every requested secret, and command match via policy command matching, then consumes a use and removes exhausted tokens.",
       "evidence": [
         {
-          "resource": "repo://internal/token/store.go#L121-L216",
-          "version": "repo-lines-v1:sha256:a76e7a6f1409e8d1e09263455ee561dc71ffc9d03e1e1c70fb46fbe3b76bab17:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyMjM0NTAzM2ZhODdkYmNkNzVhNzc5MzA3NThhZjkxMzVjYTIyOTFjMTY5MDUyYzYyMzBhYWIxYjQ4Njc1NzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhZWY2MmZiN2EwNmM4YTY3Yzk4YTA5ZmM0ZDNjZDMwNjAzMWFkNGJkYWFmYjIzNGE1ZTg2ZmRiZGU4YThmZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4MjM5NDUwYzAzNzdhOGExYTQyZWI2ZDk5OTNhNGU5NDljNzA2MGIzN2FhNWEwZjEyNzdhZGQ3MGUyNTQ4OGUifQ"
+          "resource": "repo://crates/nokey-core/src/token.rs#L196-L233",
+          "version": "repo-lines-v1:sha256:361a291fe1cb070be0998f4c2bf273806f3417b8b0f199e5e68c986de2435574:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3ODBlZGQ2YWQwN2QwNmRmN2ZlZjk4MzY1MTIxYjJlYjk5OWRjMGE5Y2Y3NzBmMzA1NGE1ZjNmYmRlNzg1YWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmNzZjODY2NGM0MTdjYjQzOTY3ZDY5MWQzMTc4ODExMDkxNjQyZDA2NGVlNTM1ZDQ1MDM3OGM5YzM3Y2I1MTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEwY2M1YjMxYzBmYmY3ZDFkMzcyNzE3OTM0Y2VjMmUwMzM1YzdhZTc4MmNhYTk2YjIxNDAwMDEzYmMwNzY3MTYifQ"
         }
       ]
     },
     {
       "id": "claim_b59969c1da734c72899f933abb12b39c",
-      "statement": "mint_token validates the request and secret existence before always prompting for approval.",
+      "statement": "handle_mint_token validates the MintRequest and verifies secret existence before always prompting for approval.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L648-L690",
-          "version": "repo-lines-v1:sha256:9d898d5c248e96326a506f36c8faeb9345f4e25816381c36a26d3bbc3ec237e5:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2MDdlNTYzZDNmMzAxYmUxMjQ3YWI5MTA0ZjljYmMzNzE3ZjNlMTQ1MGMyNWVhZGIzOWU3Y2EyODczZGNkYzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzYzcwOWMzNjYzY2EyNjVjMmEzNWI5NmM3NjM2YzViMWU4NDk3NjQ5MmVjMDUzNGIzOTFmMDg0YmRmYjMyM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliMWU0NDIxZjE0NWU1YzBjNmFhYzE4NGEyNmI2NjBlN2VlYWI5YmUyMDc5NjE4OWQ1ODdlYjQ4MTkzODhiMTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM4ZmViNGMyZGNkZTBiMGFmNDQ5Mzc4Mzc1YTUyNTlhMDM5MmY4MmJiZDgzNjVkODYxZTcxYjVmOWJmYjY3MGQifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L771-L841",
+          "version": "repo-lines-v1:sha256:0118ee27a16447148c6f1ce21e30a5255277f9426d2d0ad48498bd64b27c1385:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiYzc2YjNlMzQxNjA1YmI3YjdlZjJkY2I5ZjY5NDczZWU0NDYxMGRhYmJkMTEzZjA5MzliOWE5ODU5MTQ4M2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3NmM3NjNlMmYzZmVjMDkzMTc1NmE5ZWE0ZjNiNGY4MDMwZWM0NjY5MjM3OGNkZmJiYmU1MDY3NTBmYzgwNDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIwZDgyMWRjMGI5ODZlN2JiZWI3ZjNiOTM5ODg2NTIzNjAyZmY3MjIxZGU3Yjg4N2ZkYTVlNWVhN2U0MjQ4ZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0MTBlMzEzNWM3OTlhNTMyMjJhZjdhOGQ1MTYxNDFiODQ0MDM3N2U1NzcxYjU2NGM0NWQ5MmE1ZWY3M2ZkMWYifQ"
         }
       ]
     },
     {
       "id": "claim_2bbb8d7f70a94741ac66f08f485a7e5b",
-      "statement": "The macOS presence check uses LocalAuthentication device-owner authentication (Touch ID or login password) and reports unavailability without a GUI session or passcode; other platforms always report it unavailable.",
+      "statement": "The macOS presence check evaluates LocalAuthentication DeviceOwnerAuthentication (Touch ID or login password) and reports Unavailable without a GUI session or passcode; non-macOS platforms always return Unavailable.",
       "evidence": [
         {
-          "resource": "repo://internal/presence/presence.go",
-          "version": "repo-file-v1:sha256:f2908a46a3408e1e3eac0b4dceaf21ee92b23b8068daf623515525638a124b4e"
+          "resource": "repo://crates/nokey-provider/src/presence/darwin.rs#L21-L60",
+          "version": "repo-lines-v1:sha256:f18d4cd2dea0ef9c96dadb7417e7fc38e6fe32d67027826ac2b0e1235ef4c28b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4NDMxNzZiZjE1NWE4NzEyYjY1ZjdiNWIzMmUyYjFkZjA4ODhlNGRkMzgxNzRkMmEyYzFmYWU2NTIzODlmNTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3ZTQxNjJjMzA2YmE4ZDM5ODJmYzFkYmVlM2MyNDlhNjM0MDU2Yzg3ZjhmZDk1MDcwZDYxMmY0YmEyMWI4YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
-          "resource": "repo://internal/presence/presence_darwin.go",
-          "version": "repo-file-v1:sha256:9480eee2e74b9626679ff4919b68a76c90f1b56bcc79910e5cf14fae91b43105"
+          "resource": "repo://crates/nokey-provider/src/presence/other.rs#L7-L15",
+          "version": "repo-lines-v1:sha256:1e74784d546277811b55770b97d627054b286e9b2b355dab230fb6b9e47eb0a1:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzM0YjJiN2Y3NDI2NmI1NTc3Y2VhOGVhODA5N2U0MmZlOGY5MDE1NWMwZWJmYmNhMTc3NmNiNWU3NDc5NjY2ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTE1NzZkZjY5YTcyMDVhN2E5ZTM0OTA3MDg1ZGU3NjA5YTNhNjBkMjUwY2IxZWY4Y2Q3MzBkMDczZmJmZmZmZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2JjOThkNmIwZGM0OTJjNTAxNmRmMTA4MDVhM2E1NGViOWMxODRhNWE2MTM3ZTdmNGJlY2ZhMGMyMjA1NTBkMCJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-19T03:41:24.016Z"
+    "at": "2026-12-14T04:57:08.761Z"
   }
 }

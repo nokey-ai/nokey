@@ -5,32 +5,32 @@ description: The local HTTP/HTTPS forward proxy behind `nokey proxy start` and `
 tags: [proxy, mitm, tls, ca, egress, policy]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
-  - id: openwiki-source-964e771d97b07ae87895d623
-    resource: repo://cmd/exec.go
-  - id: openwiki-source-3d0388561aa819a4641a4fdd
-    resource: repo://cmd/proxy.go
-  - id: openwiki-source-b42619e1af2329ab96530f17
-    resource: repo://internal/policy/proxy.go
-  - id: openwiki-source-903bb712408dddecd7e14f81
-    resource: repo://internal/proxy/ca.go
-  - id: openwiki-source-5a56f09598e4d6e663b8406e
-    resource: repo://internal/proxy/rules.go
-  - id: openwiki-source-a0eed2b8ecc68b0dd7997df7
-    resource: repo://internal/proxy/server.go
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+  - id: openwiki-source-a104a942dc17a8534fd0a3ca
+    resource: repo://crates/nokey-cli/src/commands/exec.rs
+  - id: openwiki-source-77ff8364f6101bc999f66d62
+    resource: repo://crates/nokey-cli/src/commands/proxy.rs
+  - id: openwiki-source-c43902835364c54ec179cde7
+    resource: repo://crates/nokey-core/src/policy.rs
+  - id: openwiki-source-73f3a907403b8d2b371f3921
+    resource: repo://crates/nokey-proxy/src/ca.rs
+  - id: openwiki-source-6e827af85ab2fb6f48252be0
+    resource: repo://crates/nokey-proxy/src/rules.rs
+  - id: openwiki-source-d055fe345723fcd334c228af
+    resource: repo://crates/nokey-proxy/src/server.rs
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
 # Secret-injecting proxy
 
-The proxy lets a program call an API **without ever holding the secret**. The program sends its HTTPS requests through a local forward proxy. For hosts that a `proxy:` rule names, the proxy decrypts the request, adds headers built from keyring secrets, and forwards it.
+The proxy lets a program call an API **without ever holding the secret**. The program sends its HTTPS requests through a local forward proxy (`crates/nokey-proxy`). For hosts named in `proxy:` rules of the approved `policies.yaml`, the proxy terminates TLS, injects headers resolved from keyring secrets, and forwards the request upstream.
 
-The code lives in:
+The implementation spans:
 
-- `internal/proxy`: server, rules and CA;
-- `internal/policy/proxy.go`: the rule schema;
-- `cmd/proxy.go` and `setupIsolationProxy` in `cmd/exec.go`: the commands.
+- `crates/nokey-proxy` (`server.rs`, `ca.rs`, `rules.rs`): Hyper + Tokio-Rustls server, header template resolution, and local CA management;
+- `crates/nokey-core/src/policy.rs`: `ProxyPolicy` / `ProxyRule` schema and `validate_proxy_rules`;
+- `crates/nokey-cli/src/commands/proxy.rs` and `setup_isolation_proxy` in `crates/nokey-cli/src/commands/exec.rs`: CLI entrypoints and `--isolate` wiring.
 
 ## Rules (in `policies.yaml`)
 
@@ -43,84 +43,78 @@ proxy:
       ports: [443]        # optional; default 443 only
 ```
 
-`ValidateProxyRules` checks each rule when the policy loads:
+`validate_proxy_rules` (`crates/nokey-core/src/policy.rs`) validates every rule on load:
 
-- A rule needs at least one host and one header.
-- At least one header must reference a secret as `$NAME`. `$$` is a literal dollar sign.
-- Ports must be between 1 and 65535.
-- `approval: always` is rejected, both per rule and globally, because the proxy cannot prompt. Only `never` or an empty value is accepted.
+- `hosts` and `headers` must be non-empty.
+- At least one header value must reference a secret via `$SECRET_NAME` (`$$` escapes a literal `$`).
+- Explicit `ports` must be in `1..=65535`.
+- `approval: always` is rejected both globally and per rule because the proxy cannot prompt; only `never` or omitted is accepted.
 
-The secret names referenced by a rule are computed into `rule.Secrets`. Host patterns use the same glob matching as command and secret patterns in the policy, and a malformed pattern matches nothing. `AllowsPort` accepts only 443 when a rule lists no ports, so a rule doesn't hand its secret to whatever else listens on the host. Rules come only from the **approved** policy (`loadApprovedPolicy`). See [Policy file](../security/policies.md).
+Referenced secret names are populated into `rule.secrets`. `ProxyRule::allows_port` permits only port `443` when `ports` is empty, preventing injection into unrelated services on the same host. Rules are loaded only from the **approved** policy (`load_approved_policy`). See [Policy file](../security/policies.md).
 
 ## Starting it
 
-**`nokey proxy start [--addr 127.0.0.1:0]`** runs these steps:
+**`nokey proxy start [--addr 127.0.0.1:0]`** (`crates/nokey-cli/src/commands/proxy.rs`):
 
-1. Validate that the listen address is loopback. This happens *before* the keyring is touched.
-2. Load the approved policy. Fail if it has no proxy rules.
-3. Load or create the CA.
-4. Ask for human confirmation (`confirmHuman`), naming the secrets that will be injected for as long as the proxy runs.
-5. Read those secrets once, start the proxy, and print the proxy URL.
-6. Run until SIGINT or SIGTERM.
+1. Validates that `--addr` is a loopback address (`validate_listen_addr`) *before* opening the keyring so a rejected address never triggers a Touch ID prompt or loads secrets.
+2. Loads the approved policy and fails if `proxy_rules()` is empty.
+3. Loads or creates the local CA (`load_or_create_ca`) covering `rule_hosts(rules)`.
+4. Prompts for human confirmation (`confirm_human`) naming all secrets collected by `collect_secret_names(rules)`.
+5. Reads those secrets once into `Zeroizing<String>` entries, starts `ProxyServer`, prints the proxy URL (including its per-run Basic auth password), and serves until `SIGINT`/`SIGTERM`.
 
-**`nokey exec --isolate`** starts the same server on `127.0.0.1:0` with `SetBlockUnmatched(true)` and points the child at it with environment variables:
+**`nokey exec --isolate`** (`crates/nokey-cli/src/commands/exec.rs`) starts `ProxyServer` on `127.0.0.1:0` with `set_block_unmatched(true)` on a dedicated thread and passes proxy and CA environment variables to the child:
 
-- `http(s)_proxy` and `all_proxy`, in both lower and upper case;
-- empty `no_proxy`/`NO_PROXY`, so an inherited bypass list can't skip the filter;
-- `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and `REQUESTS_CA_BUNDLE`, set to the CA certificate.
+- `http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, `all_proxy`, `ALL_PROXY`;
+- empty `no_proxy` and `NO_PROXY` so inherited bypass lists cannot skip the egress filter;
+- `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, and `REQUESTS_CA_BUNDLE` pointing to `<config>/ca/ca-cert.pem`.
 
-The proxy only works on clients that honour proxy environment variables.
+**`nokey proxy init-ca`** creates or verifies the CA for the approved proxy rules. **`nokey proxy trust-ca`** prints per-process environment variable instructions, and `--system` adds OS trust-store commands (discouraged because the CA is rotated when rule hosts change and every 90 days).
 
-**`proxy init-ca`** creates the CA. **`proxy trust-ca`** prints instructions for trusting it. `--system` adds the system trust-store commands, which are not recommended.
-
-## Request handling (`internal/proxy/server.go`)
+## Request handling (`crates/nokey-proxy/src/server.rs`)
 
 ### Access control
 
-The server listens only on loopback. `ValidateListenAddr` runs before binding, and the listener is checked again after.
+The server listens only on loopback (`validate_listen_addr` before bind and `verify_loopback_addr` after bind).
 
-Every proxy URL carries a fresh random credential (`rand.Text()`) as the Basic auth password. A request without it gets `407`, which is audited. The `Proxy-Authorization` header is removed before anything goes upstream. As a result, another local process can't use a running proxy to get secrets injected into its own requests.
+`ProxyServer::new` generates a fresh 24-byte random URL-safe base64 credential (`Zeroizing<String>`) embedded in `srv.url()` as `http://nokey:<credential>@<addr>`. Requests without a matching `Proxy-Authorization` Basic password (compared in constant time) are rejected with `407 Proxy Authentication Required` and audited under `proxy:unauthorized`. `Proxy-Authorization` is stripped before forwarding upstream.
 
-### Plain HTTP
+### Plain HTTP (`handle_http`)
 
-The proxy **never injects into plain HTTP**:
+The proxy **never injects secrets into plain HTTP**:
 
-- A request to a host that has a rule gets `403`, because the secret would cross the network unencrypted.
-- With egress blocking on, a request to any other host also gets `403`.
-- Otherwise the request is forwarded without injection.
+- Requests to any host covered by a proxy rule are refused with `403` (`proxy:http:blocked`) so credentials never traverse cleartext HTTP.
+- With `block_unmatched` enabled, requests to any other host also return `403`.
+- Otherwise, plain HTTP requests are forwarded without injection.
 
-### CONNECT (HTTPS)
+### CONNECT / HTTPS (`handle_connect`, `run_mitm_tunnel`, `handle_mitm_request`)
 
-1. With egress blocking on, refuse with `403` if no rule matches the host and port.
-2. If **no rule names the host**, tunnel the raw bytes without decrypting. The CA couldn't sign for that host anyway.
-3. Otherwise, terminate TLS with a leaf certificate for the host (TLS 1.2 or later, HTTP/1.1 forced). For a DNS host, **require the TLS SNI to equal the CONNECT host**; missing SNI is refused too.
-4. For each request inside the tunnel, **require the `Host` header to match the CONNECT host**; otherwise answer `421`. Then resolve the headers of every matching rule and set them. If a referenced secret is missing, answer `502` and do *not* send the request without its header.
-5. Forward with a transport whose `Proxy` is nil. nokey's own `HTTP(S)_PROXY` is ignored, so injected headers go only to the host the rule names.
-
-Every outcome is audited through the injected `AuditFunc` with an operation such as `proxy:https`, `proxy:https:blocked` or `proxy:unauthorized`, plus the host and secret names (see [Audit log](../security/audit-log.md)).
+1. If `block_unmatched` is enabled and `match_rules(host, port, &rules)` is empty, refuse with `403` (`proxy:https:blocked`).
+2. If no rule names the host (`!has_host_rule`), dial upstream first and tunnel raw TCP bytes bidirectionally without decrypting (`proxy:https:tunnel`).
+3. Otherwise, terminate TLS (`tokio_rustls::TlsAcceptor`, TLS 1.2/1.3, ALPN `http/1.1`) using a cached or freshly signed leaf cert. For DNS hosts, require the TLS SNI to match the CONNECT host case-insensitively (missing or mismatched SNI is audited and dropped).
+4. Inside the tunnel, reject multiple `Host` headers (`400`) and require the inner `Host` header (port stripped) to match the CONNECT host case-insensitively, returning `421 Misdirected Request` with `Connection: close` otherwise.
+5. Resolve headers for every matching rule via `resolve_headers`. If a referenced secret is missing or resolution fails, return `502 Bad Gateway` and do not forward the request without its header.
+6. Forward upstream through `DefaultUpstreamTransport`, which connects directly via `HttpConnector` / `TcpStream` + `TlsConnector` (ignoring nokey's own `HTTP(S)_PROXY` environment variables and never following redirects) so injected headers go only to the ruled host.
 
 ### Limits and shutdown
 
-- Tunnel handshake timeout: 10s.
-- Idle timeout: 120s.
-- Leaf certificates are cached, up to 1024 entries, and renewed an hour before they expire.
+- `CONNECT_HANDSHAKE_TIMEOUT`: 10 seconds.
+- `CONNECT_IDLE_TIMEOUT`: 120 seconds between HTTP/1.1 requests.
+- Leaf cert cache: up to `MAX_CACHED_CERTS` (1024), renewed `LEAF_RENEW_BEFORE` (1 hour) before expiry.
+- `ProxyServer::stop` cancels in-flight connections, waits for `InflightTracker::wait_idle`, and zeroizes secrets held in memory.
 
-`Stop` cancels upstream calls, closes the connections still open, and waits for them to finish before clearing the secrets held in memory.
+## Local CA (`crates/nokey-proxy/src/ca.rs`)
 
-## Local CA (`internal/proxy/ca.go`)
-
-- The certificate is stored at `<config>/ca/ca-cert.pem`. The **private key is kept in the keyring** as the internal entry `__nokey_proxy_ca_key__`, through `caKeys` in `cmd/proxy.go`, not in a file. Any program running as the user can read a file.
-- The CA carries **X.509 name constraints** limited to the rule hosts, so a stolen key can't sign for any other name. A CA for IP-only rules permits only the DNS name `nokey.invalid`, because a CA with no permitted DNS names could sign any.
-- The CA is valid for 90 days and is replaced 7 days before it expires.
-- It is also replaced when a rule host isn't covered, the key is lost, or a legacy file key `ca-key.pem` exists. The legacy key file is then deleted and stderr says to re-trust. Writes are key first, then certificate, written atomically under a directory lock so concurrent `--isolate` runs end up with one CA.
-- Leaf certificates are ECDSA P-256, valid for 24h, never written to disk, and have SANs for exactly one host.
+- The certificate lives at `<config>/ca/ca-cert.pem`; the **private key is stored in the keyring** under `__nokey_proxy_ca_key__` (`StoreCaKeyStore` in `crates/nokey-cli/src/commands/proxy.rs`), never as a file on disk.
+- The CA carries **X.509 Name Constraints** limited to the proxy rule hosts (`name_constraints`). Wildcard patterns must end in a fixed domain (e.g., `*.example.com`). An IP-only CA sets permitted DNS domain `nokey.invalid` (`NO_DNS_NAME`) so it cannot sign arbitrary DNS names.
+- `CA_LIFETIME` is 90 days with renewal `CA_RENEW_BEFORE` (7 days) before expiry.
+- `load_or_create_ca` acquires an exclusive lock on `<config>/ca/ca.lock` (directory mode `0o700`), regenerates the CA if missing, expired, missing hosts, or if a legacy `ca-key.pem` file exists (writing the key to the keyring first, atomically writing `ca-cert.pem`, and deleting `ca-key.pem`).
+- Leaf certificates (`ProxyCa::generate_host_cert`) are ECDSA P-256 (`PKCS_ECDSA_P256_SHA256`), valid for 24 hours (`LEAF_LIFETIME`), scoped to a single host SAN, and kept only in memory (`Zeroizing<Vec<u8>>`).
 
 ## Tests
 
-- `internal/proxy/server_test.go` and `server_fuzz_test.go`: auth, SNI and Host mismatches, egress blocking, and the HTTP refusal.
-- `ca_test.go`: name constraints, renewal and legacy-key migration.
-- `rules_test.go` and `rules_fuzz_test.go`: template resolution.
-- `internal/policy/proxy_test.go`: rule validation.
-- `cmd/proxy_test.go`: the commands.
+- `crates/nokey-proxy/tests/proxy_integration.rs` and `proptest_server.rs`: auth, SNI/Host mismatches, egress blocking, plain HTTP refusal, and header injection.
+- `crates/nokey-proxy/tests/compat_proxy_ca.rs`: CA name constraints, renewal, and legacy key migration.
+- `crates/nokey-proxy/tests/proptest_rules.rs`: template resolution and rule matching.
+- `crates/nokey-cli/tests/cli_integration.rs`: `nokey proxy` and `nokey exec --isolate` flows.
 
-Related: [Policy file](../security/policies.md), [Threat model](../security/threat-model.md), [Command execution and output redaction](exec-and-redaction.md).
+Related: [Policy file](../security/policies.md), [Command execution and output redaction](exec-and-redaction.md), [Architecture overview](overview.md), [CLI command reference](../reference/cli-commands.md).
