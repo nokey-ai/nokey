@@ -587,8 +587,12 @@ fn load_or_create_encryption_key(
             key.copy_from_slice(&decoded);
             return Ok(Some(key));
         }
-        Err(_) if !create => return Ok(None),
-        Err(_) => {}
+        // Only a key that isn't there may be created. Any other read failure,
+        // such as a denied keychain prompt, leaves the stored key in place:
+        // writing a new one over it would make the existing log unreadable.
+        Err(crate::error::StoreError::NotFound(_)) if !create => return Ok(None),
+        Err(crate::error::StoreError::NotFound(_)) => {}
+        Err(e) => return Err(format!("failed to read encryption key: {e}")),
     }
 
     let mut key = Zeroizing::new([0u8; 32]);
@@ -1176,7 +1180,11 @@ mod tests {
             );
         }
         let stored = store.0.get_internal(AUDIT_ENCRYPTION_KEY_KEY).unwrap();
-        assert_eq!(stored, STANDARD.encode([7u8; 32]), "stored key was replaced");
+        assert_eq!(
+            stored,
+            STANDARD.encode([7u8; 32]),
+            "stored key was replaced"
+        );
     }
 
     #[test]
