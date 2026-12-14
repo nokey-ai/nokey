@@ -959,12 +959,27 @@ mod tests {
     #[test]
     fn command_key_and_matching() {
         assert_eq!(command_key("gh"), "gh");
-        assert_eq!(command_key("/usr/local/bin/../bin/gh"), "/usr/local/bin/gh");
-        assert_eq!(
-            command_key("/nonexistent/./dir/../bin/gh"),
-            "/nonexistent/bin/gh"
-        );
-        assert_eq!(command_key("/.."), "/");
+        #[cfg(unix)]
+        {
+            assert_eq!(command_key("/usr/local/bin/../bin/gh"), "/usr/local/bin/gh");
+            assert_eq!(
+                command_key("/nonexistent/./dir/../bin/gh"),
+                "/nonexistent/bin/gh"
+            );
+            assert_eq!(command_key("/.."), "/");
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                command_key(r"C:\usr\local\bin\..\bin\gh"),
+                r"C:\usr\local\bin\gh"
+            );
+            assert_eq!(
+                command_key(r"C:\nonexistent\.\dir\..\bin\gh"),
+                r"C:\nonexistent\bin\gh"
+            );
+            assert_eq!(command_key(r"C:\.."), r"C:\");
+        }
 
         assert!(match_command("*", "gh"));
         assert!(match_command("*", "/usr/bin/gh"));
