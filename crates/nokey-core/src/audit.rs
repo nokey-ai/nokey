@@ -1143,6 +1143,42 @@ mod tests {
         }
     }
 
+    /// Fails every read the way a denied keychain prompt does; writes succeed.
+    struct UnreadableKv(MemKv);
+
+    impl InternalKvStore for UnreadableKv {
+        fn delete_internal(&self, key: &str) -> Result<(), StoreError> {
+            self.0.delete_internal(key)
+        }
+
+        fn get_internal_bytes(&self, _key: &str) -> Result<Vec<u8>, StoreError> {
+            Err(StoreError::Backend("the user denied access".to_string()))
+        }
+
+        fn set_internal_bytes(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+            self.0.set_internal_bytes(key, value)
+        }
+    }
+
+    #[test]
+    fn read_failure_keeps_stored_encryption_key() {
+        let ctx = AuditContext::new();
+        let inner = MemKv::new();
+        inner
+            .set_internal(AUDIT_ENCRYPTION_KEY_KEY, &STANDARD.encode([7u8; 32]))
+            .unwrap();
+        let store = UnreadableKv(inner);
+
+        for create in [false, true] {
+            assert!(
+                ctx.encryption_key(&store, create).is_err(),
+                "create={create}: succeeded although the key could not be read"
+            );
+        }
+        let stored = store.0.get_internal(AUDIT_ENCRYPTION_KEY_KEY).unwrap();
+        assert_eq!(stored, STANDARD.encode([7u8; 32]), "stored key was replaced");
+    }
+
     #[test]
     fn record_load_clear_and_concurrent_appends() {
         let dir = TempDir::new().unwrap();
