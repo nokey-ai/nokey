@@ -19,7 +19,7 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http1", "server-auto"] }
-p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pem", "pkcs8"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "pkcs8"] }
 pkcs8 = { version = "0.10", features = ["pem"] }
 rand = "0.8"
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
