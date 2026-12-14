@@ -173,12 +173,17 @@ fn compat_policies_match_go_manifest() {
     assert!(full_pol.check("gh", &["GITHUB_TOKEN".into()]).is_ok());
     assert!(!full_pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
     assert!(full_pol.requires_token("gh", &["GITHUB_TOKEN".into()]));
-    assert!(
-        full_pol
-            .check("/usr/local/bin/aws", &["AWS_SECRET_ACCESS_KEY".into()])
-            .is_ok()
-    );
-    assert!(full_pol.requires_approval("/usr/local/bin/aws", &["AWS_SECRET_ACCESS_KEY".into()]));
+    #[cfg(unix)]
+    {
+        assert!(
+            full_pol
+                .check("/usr/local/bin/aws", &["AWS_SECRET_ACCESS_KEY".into()])
+                .is_ok()
+        );
+        assert!(
+            full_pol.requires_approval("/usr/local/bin/aws", &["AWS_SECRET_ACCESS_KEY".into()])
+        );
+    }
 
     let mut env_secrets = BTreeMap::new();
     env_secrets.insert("GITHUB_TOKEN".to_string(), "tok".to_string());

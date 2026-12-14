@@ -425,14 +425,30 @@ async fn exec_cwd_env_stdin_and_large_stdin() {
     );
 
     // Valid cwd
-    let res = h
-        .handle_exec(
-            CancellationToken::new(),
-            no_session_requester(),
-            &obj(json!({"command": "pwd", "cwd": dir})),
-        )
-        .await;
-    assert_eq!(result_text(&res), format!("{}\n", dir.display()));
+    #[cfg(unix)]
+    {
+        let res = h
+            .handle_exec(
+                CancellationToken::new(),
+                no_session_requester(),
+                &obj(json!({"command": "pwd", "cwd": dir})),
+            )
+            .await;
+        assert_eq!(result_text(&res), format!("{}\n", dir.display()));
+    }
+    #[cfg(windows)]
+    {
+        std::fs::write(dir.join("cwd-marker.txt"), b"cwd-ok").unwrap();
+        let res = h
+            .handle_exec(
+                CancellationToken::new(),
+                no_session_requester(),
+                &obj(json!({"command": "cat", "args": ["cwd-marker.txt"], "cwd": dir})),
+            )
+            .await;
+        assert!(!is_error(&res), "unexpected error: {}", result_text(&res));
+        assert_eq!(result_text(&res), "cwd-ok");
+    }
 
     // Rejected cwd
     let file = dir.join("file.txt");
