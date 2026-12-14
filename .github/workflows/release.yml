@@ -102,7 +102,7 @@ jobs:
             ext: tar.gz
             bin: nokey
           - target: aarch64-unknown-linux-musl
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             goos: linux
             goarch: arm64
             ext: tar.gz
@@ -154,64 +154,17 @@ jobs:
         shell: bash
         run: rustup target add "${{ matrix.target }}"
 
-      - name: Install musl-tools for x86_64-unknown-linux-musl
-        if: matrix.target == 'x86_64-unknown-linux-musl'
+      - name: Install musl-tools for static Linux musl builds
+        if: matrix.goos == 'linux'
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools
-          echo "CC_x86_64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
-
-      - name: Install pinned Zig cross-toolchain for aarch64-unknown-linux-musl
-        if: matrix.target == 'aarch64-unknown-linux-musl'
-        shell: bash
-        run: |
-          ZIG_VERSION="0.17.1"
-          ZIG_SHA256="3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
-          ZIG_TARBALL="zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
-          ZIG_DIR="$RUNNER_TEMP/zig"
-          mkdir -p "$ZIG_DIR/bin"
-
-          for attempt in 1 2 3; do
-            curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/${ZIG_TARBALL}" -o "$RUNNER_TEMP/${ZIG_TARBALL}" && break
-            if [ "$attempt" -eq 3 ]; then
-              echo "::error::Failed to download ${ZIG_TARBALL}"
-              exit 1
-            fi
-            echo "attempt $attempt failed, retrying in 15s"
-            sleep 15
-          done
-
-          echo "${ZIG_SHA256}  $RUNNER_TEMP/${ZIG_TARBALL}" | sha256sum -c -
-          tar -xJf "$RUNNER_TEMP/${ZIG_TARBALL}" -C "$ZIG_DIR" --strip-components=1
-
-          cat > "$ZIG_DIR/bin/aarch64-linux-musl-cc" <<EOF
-          #!/usr/bin/env bash
-          args=()
-          skip_next=0
-          for arg in "\$@"; do
-            if [ "\$skip_next" -eq 1 ]; then
-              skip_next=0
-              continue
-            fi
-            case "\$arg" in
-              --target=*) continue ;;
-              -target|--target) skip_next=1; continue ;;
-              --fix-cortex-a53-843419|-Wl,--fix-cortex-a53-843419) continue ;;
-              *) args+=("\$arg") ;;
-            esac
-          done
-          exec "$ZIG_DIR/zig" cc -target aarch64-linux-musl "\${args[@]}"
-          EOF
-          cat > "$ZIG_DIR/bin/aarch64-linux-musl-ar" <<EOF
-          #!/usr/bin/env bash
-          exec "$ZIG_DIR/zig" ar "\$@"
-          EOF
-          chmod +x "$ZIG_DIR/bin/aarch64-linux-musl-cc" "$ZIG_DIR/bin/aarch64-linux-musl-ar"
-
-          echo "CC_aarch64_unknown_linux_musl=$ZIG_DIR/bin/aarch64-linux-musl-cc" >> "$GITHUB_ENV"
-          echo "AR_aarch64_unknown_linux_musl=$ZIG_DIR/bin/aarch64-linux-musl-ar" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=$ZIG_DIR/bin/aarch64-linux-musl-cc" >> "$GITHUB_ENV"
+          if [ "${{ matrix.target }}" = "x86_64-unknown-linux-musl" ]; then
+            echo "CC_x86_64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
+          elif [ "${{ matrix.target }}" = "aarch64-unknown-linux-musl" ]; then
+            echo "CC_aarch64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
+          fi
 
       - name: Configure MSVC ARM64 environment for aarch64-pc-windows-msvc
         if: matrix.target == 'aarch64-pc-windows-msvc'
