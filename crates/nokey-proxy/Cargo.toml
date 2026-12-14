@@ -21,7 +21,7 @@ hyper = { version = "1", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http1", "server-auto"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pem", "pkcs8"] }
 pkcs8 = { version = "0.10", features = ["pem"] }
-rand = "0.8"
+rand = "0.10"
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"
