@@ -308,8 +308,10 @@ async fn exec_filters_and_no_secrets_and_reserved_secret_refusal() {
         )
         .await;
     assert!(!is_error(&res));
-    assert!(result_text(&res).contains("A=[REDACTED:A]"));
-    assert!(!result_text(&res).contains("B="));
+    let out = result_text(&res);
+    assert!(out.contains("A=[REDACTED:A]"));
+    assert!(!out.lines().any(|line| line.starts_with("B=")));
+    assert!(!out.contains("val-b"));
 
     let res = h
         .handle_exec(

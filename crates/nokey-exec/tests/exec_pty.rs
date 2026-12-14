@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
+#[cfg(unix)]
 use nokey_core::sensitive::Zeroizing;
 use nokey_exec::{ExecError, run, run_redacted, run_unredacted};
 
+#[cfg(unix)]
 fn map_from(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
