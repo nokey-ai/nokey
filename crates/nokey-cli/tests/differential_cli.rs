@@ -1,15 +1,25 @@
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{Read, Write};
+#[cfg(unix)]
+use std::io::Read;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Arc, OnceLock};
+#[cfg(unix)]
+use std::sync::Arc;
+use std::sync::OnceLock;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use chrono::Utc;
+#[cfg(unix)]
 use nokey_core::backup::{self, CURRENT_VERSION, Payload};
+#[cfg(unix)]
 use nokey_core::policy::{self, DIGEST_KEY};
+#[cfg(unix)]
 use nokey_provider::file::{FileProvider, StaticPasswordPrompt};
+#[cfg(unix)]
 use nokey_provider::store::KeyringStore;
 use serde_json::Value;
 use tempfile::TempDir;
