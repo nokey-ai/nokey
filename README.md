@@ -1,7 +1,7 @@
 # nokey
 
 [![CI](https://github.com/nokey-ai/nokey/actions/workflows/ci.yml/badge.svg)](https://github.com/nokey-ai/nokey/actions/workflows/ci.yml)
-[![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go)](https://go.dev)
+[![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange?logo=rust)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **Zero-trust secret management for AI coding assistants**
@@ -30,26 +30,34 @@ When you use AI coding assistants, you often need to provide API keys, tokens, a
 
 ## Installation
 
-### Using Go
-
-```bash
-go install github.com/nokey-ai/nokey@latest
-```
-
-### From Source
-
-```bash
-git clone https://github.com/nokey-ai/nokey.git
-cd nokey
-go build -o nokey
-sudo mv nokey /usr/local/bin/
-```
-
 ### Homebrew
 
 ```bash
 brew install nokey-ai/tap/nokey
 ```
+
+### Prebuilt Binaries
+
+Download the latest release archive for macOS (`darwin`), Linux (`linux`), or Windows (`windows`) from [GitHub Releases](https://github.com/nokey-ai/nokey/releases), verify against `checksums.txt`, and place `nokey` (or `nokey.exe`) on your `PATH`.
+
+### From Source
+
+Requires Rust 1.89+ (`rust-toolchain.toml` pins `1.100.1`).
+
+```bash
+git clone https://github.com/nokey-ai/nokey.git
+cd nokey
+make build
+sudo mv nokey /usr/local/bin/
+```
+
+Or install directly with Cargo:
+
+```bash
+cargo install --locked --path crates/nokey-cli
+```
+
+(On macOS, `make install` also signs the installed binary with `--identifier com.nokey-ai.nokey` for Touch ID keychain access.)
 
 ### Updating
 
@@ -61,7 +69,7 @@ nokey update --check  # only report whether one is available
 `nokey update` downloads the release archive for your platform from GitHub,
 checks it against the release's `checksums.txt`, and replaces the running
 binary. A Homebrew install is upgraded with `brew upgrade --cask
-nokey-ai/tap/nokey` instead. Development builds (`go install`, `make build`)
+nokey-ai/tap/nokey` instead. Development builds (`cargo install`, `make build`)
 are left alone unless you pass `--force`.
 
 ---
@@ -477,12 +485,13 @@ require_auth: false  # Deprecated, kept for backward compatibility
 ### Keyring Backend Options
 
 Available backends:
-- **(empty)** - System default (recommended)
+- **(empty)** / **`auto`** - System default (recommended)
 - **`keychain`** - macOS Keychain
 - **`wincred`** - Windows Credential Manager
-- **`kwallet`** - KDE Wallet
 - **`secret-service`** - freedesktop.org Secret Service (GNOME Keyring)
-- **`file`** - Encrypted file (requires password)
+- **`keyctl`** - Linux kernel keyring (`keyutils`)
+- **`file`** - JWE-encrypted local file (requires password)
+- **`memory`** - In-memory store (ephemeral, for testing)
 
 ```bash
 # Via flag
@@ -499,8 +508,9 @@ The macOS login keychain trusts a binary by its code-signing identity.
 Every `make build` produces a fresh ad-hoc-signed nokey, so the previous
 ACL entry no longer matches and macOS falls back to prompting for the
 login-keychain password on every access. `auth.use_biometrics: true` is
-a silent no-op here — byteness/keyring only wires Touch ID for named
-keychain files, not the login keychain.
+a silent no-op here — `nokey`'s macOS keychain backend only wires Touch ID
+(`LocalAuthentication`) for dedicated `.keychain-db` files, not the login
+keychain.
 
 A dedicated keychain file fixes both problems. Touch ID gates the
 keychain once per nokey process; rebuilds no longer break the ACL.
@@ -535,11 +545,6 @@ auto-unlock at OS login — Touch ID handles unlock on first nokey use
 per process. The keychain locks after 5 minutes idle and on sleep
 (applied automatically at creation). Login-keychain entries are left
 in place after migration.
-
-Heads-up on the first-time Touch ID setup prompt: the underlying
-byteness/keyring library hardcodes the string "aws-vault" into its
-setup prompt (the library originated in that tool). nokey prints a
-short banner just before the prompt to clarify. You only see it once.
 
 Full release notes: [CHANGELOG v0.5.0](CHANGELOG.md#050---2026-05-25).
 
@@ -911,15 +916,15 @@ $ nokey list --json
 ```bash
 # Short version
 $ nokey version
-nokey v0.2.0
+nokey 0.11.5
 
 # Detailed build info
 $ nokey version --long
-nokey v0.2.0
-  commit:   abc1234
-  built:    2025-01-15T10:30:00Z
-  go:       go1.24
-  platform: darwin/arm64
+nokey 0.11.5
+  commit: abc1234
+  built:  2026-01-15T10:30:00Z
+  rust:   rustc 1.100.1
+  os:     darwin/arm64
 ```
 
 ### `nokey update`
@@ -1113,12 +1118,12 @@ Vault is enterprise-grade secret management:
 
 ### 1. Secret Storage
 
-Uses [`99designs/keyring`](https://github.com/99designs/keyring) library to interact with OS-native secure storage:
+Uses OS-native Rust backends to interact with platform secure storage:
 
-- **macOS**: Keychain (protected by FileVault, Touch ID, or password)
-- **Windows**: Credential Manager (protected by Windows security)
-- **Linux**: freedesktop.org Secret Service (GNOME Keyring, KWallet)
-- **Fallback**: Encrypted file with password
+- **macOS**: Keychain via `Security.framework` / `LocalAuthentication` (protected by FileVault, Touch ID, or password)
+- **Windows**: Credential Manager via `windows-sys` (protected by Windows security)
+- **Linux**: freedesktop.org Secret Service via `oo7` / `zbus` (e.g., GNOME Keyring) and Linux kernel `keyctl` via `linux-keyutils`
+- **Fallback**: JWE-encrypted local `file` backend (`~/.config/nokey/keyring`) with password
 
 ### 2. Authentication
 
@@ -1222,14 +1227,11 @@ All audit data is encrypted before storage, so even system administrators cannot
 git clone https://github.com/nokey-ai/nokey.git
 cd nokey
 
-# Install dependencies
-go mod download
+# Run formatting check, Clippy lints, and workspace tests
+make check
 
-# Run tests
-go test ./...
-
-# Build
-go build -o nokey
+# Build release binary (with version metadata and macOS ad-hoc codesign)
+make build
 
 # Run
 ./nokey --help
@@ -1239,46 +1241,23 @@ go build -o nokey
 
 ```
 nokey/
-├── main.go                    # Entry point
-├── cmd/                       # Cobra commands
-│   ├── root.go               # Root command setup
-│   ├── auth.go               # PIN authentication commands
-│   ├── audit.go              # Audit log commands
-│   ├── set.go                # Store secrets
-│   ├── delete.go             # Delete secrets
-│   ├── list.go               # List secret names
-│   ├── exec.go               # Execute with secrets
-│   ├── import.go             # Import from .env
-│   ├── export.go             # Export to shell
-│   ├── mcp.go                # MCP server and tool handlers
-│   ├── proxy.go              # HTTP/HTTPS proxy commands
-│   ├── status.go             # Health check (status) command
-│   ├── update.go             # Self-update command
-│   └── config_cmd.go         # Config validation command
-├── internal/
-│   ├── auth/
-│   │   ├── auth.go           # PIN authentication logic
-│   │   └── backoff.go        # Brute-force rate limiting
-│   ├── audit/
-│   │   └── audit.go          # Audit logging, encryption, filtering
-│   ├── config/
-│   │   └── config.go         # Configuration file handling
-│   ├── keyring/
-│   │   └── keyring.go        # OS keyring wrapper, name validation
-│   ├── exec/
-│   │   └── exec.go           # Subprocess execution
-│   ├── redact/
-│   │   └── redact.go         # Output redaction with PTY
-│   ├── policy/
-│   │   └── policy.go         # Policy rules, approval, proxy rules
-│   ├── proxy/                # HTTP/HTTPS proxy server and CA
-│   ├── token/                # Session token store
-│   ├── mcpserver/            # MCP tool handlers (served by cmd/mcp.go)
-│   ├── placeholder/          # ${{NOKEY:...}} resolution
-│   └── update/               # Release download, checksum check, binary swap
+├── Cargo.toml                  # Workspace manifest
+├── Cargo.lock                  # Locked dependency versions
+├── rust-toolchain.toml         # Pinned Rust toolchain (1.100.1)
+├── deny.toml                   # cargo-deny advisories, licenses, bans, sources
+├── Makefile                    # Developer build, lint, test, and install targets
+├── crates/
+│   ├── nokey-core/             # Config, policy, auth/PIN, audit, backup, placeholders
+│   ├── nokey-macos-sys/        # C/ObjC FFI bindings to Security & LocalAuthentication
+│   ├── nokey-provider/         # OS keyring backends (macOS, Linux, Windows, JWE file, memory)
+│   ├── nokey-exec/             # Subprocess execution, env injection, PTY output redaction
+│   ├── nokey-proxy/            # HTTP/HTTPS MITM proxy, local CA, egress isolation
+│   ├── nokey-mcp/              # Model Context Protocol server, tools, approval gating
+│   ├── nokey-update/           # Self-update archive download, checksum verify, swap
+│   └── nokey-cli/              # CLI binary entry point and clap subcommands
+├── testdata/                   # Golden compatibility fixtures
 ├── README.md
-├── LICENSE
-└── go.mod
+└── LICENSE
 ```
 
 ---
@@ -1311,11 +1290,11 @@ If you discover a security vulnerability, please email security@nokey.ai instead
 ## Credits
 
 Built with:
-- [spf13/cobra](https://github.com/spf13/cobra) - CLI framework
-- [99designs/keyring](https://github.com/99designs/keyring) - Cross-platform keyring access
-- [mark3labs/mcp-go](https://github.com/mark3labs/mcp-go) - Model Context Protocol server
-- [creack/pty](https://github.com/creack/pty) - PTY interface for output redaction
-- [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) - Cryptography (NaCl secretbox)
+- [clap](https://crates.io/crates/clap) - CLI framework and shell completions
+- [oo7](https://crates.io/crates/oo7) / [linux-keyutils](https://crates.io/crates/linux-keyutils) / [windows-sys](https://crates.io/crates/windows-sys) - Cross-platform OS keyring access
+- [rmcp](https://crates.io/crates/rmcp) - Model Context Protocol server
+- [portable-pty](https://crates.io/crates/portable-pty) - PTY interface for output redaction
+- [rustls](https://crates.io/crates/rustls) / [argon2](https://crates.io/crates/argon2) / [crypto_secretbox](https://crates.io/crates/crypto_secretbox) - TLS, PIN hashing, and NaCl secretbox encryption
 
 Inspired by the need to safely use AI coding assistants without exposing credentials.
 
@@ -1382,7 +1361,7 @@ For secrets inside containers, use Docker secrets or inject them at runtime.
 **Ready to secure your secrets? Get started with `nokey` today!**
 
 ```bash
-go install github.com/nokey-ai/nokey@latest
+brew install nokey-ai/tap/nokey   # or: cargo install --locked --path crates/nokey-cli
 nokey auth setup
 nokey set YOUR_API_KEY
 nokey exec -- your-ai-assistant

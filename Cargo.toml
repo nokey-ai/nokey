@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/nokey-core",
+    "crates/nokey-macos-sys",
+    "crates/nokey-provider",
+    "crates/nokey-exec",
+    "crates/nokey-proxy",
+    "crates/nokey-mcp",
+    "crates/nokey-update",
+    "crates/nokey-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/nokey-ai/nokey"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

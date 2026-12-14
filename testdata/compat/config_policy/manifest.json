@@ -1,0 +1,81 @@
+{
+  "configs": [
+    {
+      "file": "config_unknown_field.yaml",
+      "load_ok": true,
+      "load_strict_ok": false,
+      "service_name": "nokey",
+      "max_entries": 1000,
+      "retention_days": 90
+    },
+    {
+      "file": "config_oauth_removed.yaml",
+      "load_ok": true,
+      "load_strict_ok": false,
+      "service_name": "nokey",
+      "max_entries": 1000,
+      "retention_days": 90
+    },
+    {
+      "file": "config_dedicated_false.yaml",
+      "load_ok": true,
+      "load_strict_ok": true,
+      "service_name": "nokey",
+      "max_entries": 1000,
+      "retention_days": 90,
+      "dedicated": false
+    },
+    {
+      "file": "config_full.yaml",
+      "load_ok": true,
+      "load_strict_ok": true,
+      "service_name": "custom-nokey",
+      "default_backend": "file",
+      "max_entries": 500,
+      "retention_days": 30,
+      "dedicated": true
+    },
+    {
+      "file": "config_minimal.yaml",
+      "load_ok": true,
+      "load_strict_ok": true,
+      "service_name": "nokey-min",
+      "max_entries": 1000,
+      "retention_days": 90
+    }
+  ],
+  "policies": [
+    {
+      "file": "policies_proxy.yaml",
+      "digest_sha256": "6a0754a9d75f039a863cb2e63a016b91b6e071c1a9fcb1a6327db32e4de657d4",
+      "load_ok": true,
+      "load_strict_ok": true,
+      "rule_count": 0,
+      "proxy_rule_count": 2
+    },
+    {
+      "file": "policies_invalid_proxy_always.yaml",
+      "digest_sha256": "0c5ec4e478c422b36bea461a298aa61c8719e72ed652046f9b441d69adb35e4d",
+      "load_ok": false,
+      "load_strict_ok": false,
+      "rule_count": 0,
+      "proxy_rule_count": 0
+    },
+    {
+      "file": "policies_unknown_field.yaml",
+      "digest_sha256": "09387a9616f8e5518a4159bb2bc7e0a17a0a9e7ca992133e5b8a3d70cbbdec88",
+      "load_ok": true,
+      "load_strict_ok": false,
+      "rule_count": 1,
+      "proxy_rule_count": 0
+    },
+    {
+      "file": "policies_full.yaml",
+      "digest_sha256": "c122b5e1c29afb8429233ccc3353ec7e2fe6de432c405a87a05e57e0e9208652",
+      "load_ok": true,
+      "load_strict_ok": true,
+      "rule_count": 2,
+      "proxy_rule_count": 1
+    }
+  ]
+}

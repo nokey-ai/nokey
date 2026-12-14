@@ -4,99 +4,257 @@ on:
   push:
     tags:
       - "v*"
-  # Dry run: builds every target and exercises the whole pipeline without
+  # Dry run: builds every target and exercises packaging/verification without
   # publishing, so the release path can be verified before a tag is spent.
-  # Tags are immutable here, so a release that fails after the tag is pushed
-  # costs a version number.
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  # The same gate as CI, so a tag cut from a commit CI never saw is still
-  # race-checked on Linux and macOS and scanned for reachable vulnerabilities.
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.26.11"
-
-      - name: Test
-        run: go test ./... -race
-
-      - name: Vet
-        run: go vet ./...
-
-  vulncheck:
+  fmt:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.26.11"
+      - name: Check formatting
+        run: cargo fmt --all -- --check
 
-      - name: Install govulncheck
+  test-and-lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache Cargo dependencies and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.os }}-
+
+      - name: Lint with clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test workspace
+        run: cargo test --workspace --locked
+
+  security:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_DENY_VERSION: "0.22.3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache cargo-deny binary
+        id: cache-cargo-deny
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: ${{ runner.os }}-cargo-deny-${{ env.CARGO_DENY_VERSION }}
+
+      - name: Install cargo-deny
+        if: steps.cache-cargo-deny.outputs.cache-hit != 'true'
         run: |
           for attempt in 1 2 3; do
-            go install golang.org/x/vuln/cmd/govulncheck@v1.7.0 && exit 0
+            cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION" && exit 0
             echo "attempt $attempt failed, retrying in 15s"
             sleep 15
           done
           exit 1
 
-      - name: govulncheck
-        run: govulncheck ./...
+      - name: Check advisories, licenses, bans, and sources
+        run: cargo deny check
 
-  release:
-    needs: [test, vulncheck]
-    runs-on: macos-latest
-    # Only this job publishes: GoReleaser creates the GitHub release and
-    # uploads its assets.
-    permissions:
-      contents: write
+  build:
+    needs: [fmt, test-and-lint, security]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            goos: darwin
+            goarch: arm64
+            ext: tar.gz
+            bin: nokey
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            goos: darwin
+            goarch: amd64
+            ext: tar.gz
+            bin: nokey
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            ext: tar.gz
+            bin: nokey
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            ext: tar.gz
+            bin: nokey
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            goos: windows
+            goarch: amd64
+            ext: zip
+            bin: nokey.exe
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+            goos: windows
+            goarch: arm64
+            ext: zip
+            bin: nokey.exe
+    runs-on: ${{ matrix.os }}
+    # The signing certificate and notarization key live in the "release"
+    # environment, which needs the maintainer's approval and only accepts v*
+    # tags. A dry run starts from a branch, so it does not use the
+    # environment, cannot read those secrets and signs ad-hoc.
+    environment: ${{ github.event_name == 'push' && matrix.goos == 'darwin' && 'release' || null }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.26.11"
-
-      # The indirect dependency on github.com/1password/onepassword-sdk-go
-      # (pulled in via byteness/keyring's opdesktop.go) fails to cross-compile
-      # darwin/linux without CGO. We build darwin natively with Apple clang
-      # (no osxcross needed) and install real Linux cross-toolchains from
-      # messense/macos-cross-toolchains so the Linux targets can also link
-      # with CGO. Windows stays CGO-free.
-      # Homebrew now refuses to load formulae from a third-party tap until it
-      # is explicitly trusted, which stopped the v0.5.1 release before
-      # GoReleaser ran. Trusting the tap restores the behaviour this workflow
-      # already relied on rather than granting anything new.
-      - name: Install Linux cross-toolchains
+      - name: Resolve release build metadata
+        shell: bash
         run: |
-          brew tap messense/macos-cross-toolchains
-          brew trust messense/macos-cross-toolchains
-          brew install x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+          if [ "${{ github.event_name }}" = "push" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0-snapshot"
+          fi
+          commit=$(git rev-parse --short HEAD)
+          build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "NOKEY_VERSION=$version" >> "$GITHUB_ENV"
+          echo "NOKEY_COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "NOKEY_DATE=$build_date" >> "$GITHUB_ENV"
+          echo "Build metadata: version=$version commit=$commit date=$build_date"
 
-      # A stable signing identity keeps the keychain trusting nokey across
-      # upgrades (see the darwin build hook in .goreleaser.yaml). The
-      # certificate can be self-signed: codesign doesn't need it trusted,
-      # only the same certificate every release. Without the secret the
-      # build falls back to ad-hoc signing.
-      - name: Import code-signing certificate
+      - name: Cache Cargo dependencies and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-
+
+      - name: Add Rust target
+        shell: bash
+        run: rustup target add "${{ matrix.target }}"
+
+      - name: Install musl-tools for static Linux musl builds
+        if: matrix.goos == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          if [ "${{ matrix.target }}" = "x86_64-unknown-linux-musl" ]; then
+            echo "CC_x86_64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
+          elif [ "${{ matrix.target }}" = "aarch64-unknown-linux-musl" ]; then
+            echo "CC_aarch64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure MSVC ARM64 environment for aarch64-pc-windows-msvc
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe not found at $vswhere"
+          }
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
+          if (-not $vsPath) {
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          }
+          if (-not $vsPath) {
+            throw "Visual Studio installation not found"
+          }
+          $vcvarsall = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+          if (-not (Test-Path $vcvarsall)) {
+            throw "vcvarsall.bat not found at $vcvarsall"
+          }
+          $beforePath = @{}
+          foreach ($entry in ($env:PATH -split ';')) {
+            if ($entry) { $beforePath[$entry.TrimEnd('\')] = $true }
+          }
+          $envOutput = cmd /c "`"$vcvarsall`" amd64_arm64 > nul && set"
+          if ($LASTEXITCODE -ne 0) {
+            throw "vcvarsall.bat amd64_arm64 failed with exit code $LASTEXITCODE"
+          }
+          $vcToolsInstallDir = $null
+          foreach ($line in $envOutput) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              $name = $matches[1]
+              $value = $matches[2]
+              if ($name -ieq 'VCToolsInstallDir') {
+                $vcToolsInstallDir = $value
+              }
+              if ($name -ieq 'PATH') {
+                foreach ($entry in ($value -split ';')) {
+                  if ($entry -and -not $beforePath.ContainsKey($entry.TrimEnd('\'))) {
+                    $entry | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                  }
+                }
+              } elseif ($name -notmatch '^(PROMPT|__.*)$' -and $value -notmatch '[\r\n]') {
+                "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+              }
+            }
+          }
+          if (-not $vcToolsInstallDir) {
+            throw "VCToolsInstallDir was not set by vcvarsall.bat"
+          }
+          $linker = Join-Path $vcToolsInstallDir "bin\Hostx64\arm64\link.exe"
+          if (-not (Test-Path $linker)) {
+            throw "MSVC ARM64 linker not found at $linker"
+          }
+          "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=$linker" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      # A tag release must never fall back to ad-hoc signing or skip
+      # notarization silently: that would publish binaries macOS blocks and
+      # reset keychain trust for every user. Fail before building instead.
+      - name: Require signing credentials for a tag release
+        if: matrix.goos == 'darwin' && github.event_name == 'push'
+        shell: bash
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          missing=""
+          for name in MACOS_SIGN_P12 MACOS_SIGN_P12_PASSWORD MACOS_NOTARY_KEY MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER_ID; do
+            eval "value=\${$name:-}"
+            [ -n "$value" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::missing release secrets:$missing"
+            exit 1
+          fi
+
+      # The Developer ID certificate keeps the macOS keychain trusting nokey
+      # across upgrades (see scripts/sign-darwin.sh). Without MACOS_SIGN_P12,
+      # as in a dry run, fall back to ad-hoc signing.
+      - name: Import macOS code-signing certificate
+        if: matrix.goos == 'darwin'
+        shell: bash
         env:
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
           MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
@@ -105,32 +263,267 @@ jobs:
             echo "::warning::MACOS_SIGN_P12 is not set; darwin binaries will be ad-hoc signed"
             exit 0
           fi
-          kc="$RUNNER_TEMP/signing.keychain-db"
+          kc="$RUNNER_TEMP/signing-${{ matrix.target }}.keychain-db"
           kcpw=$(openssl rand -hex 16)
-          p12="$RUNNER_TEMP/signing.p12"
+          p12="$RUNNER_TEMP/signing-${{ matrix.target }}.p12"
           printf '%s' "$MACOS_SIGN_P12" | base64 --decode > "$p12"
           security create-keychain -p "$kcpw" "$kc"
           security set-keychain-settings -lut 21600 "$kc"
           security unlock-keychain -p "$kcpw" "$kc"
           security import "$p12" -k "$kc" -P "$MACOS_SIGN_P12_PASSWORD" -T /usr/bin/codesign
           rm -f "$p12"
-          # Let codesign use the key without a GUI prompt.
           security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
-          # codesign only finds identities in the search list.
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           identity=$(security find-identity -p codesigning "$kc" | awk '$1 == "1)" { print $2; exit }')
           if [ -z "$identity" ]; then
             echo "::error::no code-signing identity found in MACOS_SIGN_P12"
             exit 1
           fi
-          echo "Signing darwin binaries with $identity"
+          echo "Signing darwin binary with $identity"
           echo "NOKEY_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "NOKEY_SIGNING_KEYCHAIN=$kc" >> "$GITHUB_ENV"
 
-      # The action deprecated app-id for client-id. It reads both into the
-      # same value, and GitHub accepts the App ID as well as the Client ID
-      # when issuing the token, so the existing secret still works here.
+      # notarytool reads the App Store Connect API key from a file. It is
+      # written readable by this user only and removed after the build.
+      - name: Stage notarization credentials
+        if: matrix.goos == 'darwin'
+        shell: bash
+        env:
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$MACOS_NOTARY_KEY" ]; then
+            echo "::warning::MACOS_NOTARY_KEY is not set; darwin binaries will not be notarized"
+            exit 0
+          fi
+          key="$RUNNER_TEMP/notary-${{ matrix.target }}.p8"
+          (umask 077 && printf '%s' "$MACOS_NOTARY_KEY" > "$key")
+          {
+            echo "NOKEY_NOTARY_KEY_PATH=$key"
+            echo "NOKEY_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"
+            echo "NOKEY_NOTARY_ISSUER_ID=$MACOS_NOTARY_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release binary
+        shell: bash
+        run: cargo build --release --locked --target "${{ matrix.target }}" -p nokey-cli
+
+      - name: Verify static Linux binary
+        if: matrix.goos == 'linux'
+        shell: bash
+        run: |
+          bin_path="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          file_out=$(file "$bin_path")
+          echo "$file_out"
+          if ! echo "$file_out" | grep -qE 'statically linked|static-pie linked'; then
+            echo "::error::Expected statically linked binary for ${{ matrix.target }}, got: $file_out"
+            exit 1
+          fi
+
+      - name: Sign and verify macOS binary
+        if: matrix.goos == 'darwin'
+        shell: bash
+        run: |
+          bin_path="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          sh scripts/sign-darwin.sh "${{ matrix.target }}" "$bin_path"
+          verify_out=$(codesign -dv --verbose=2 "$bin_path" 2>&1)
+          echo "$verify_out"
+          echo "$verify_out" | grep -q "^Identifier=com.nokey-ai.nokey$"
+
+      - name: Clean up temporary macOS keychain and notarization key
+        if: always() && matrix.goos == 'darwin'
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/notary-${{ matrix.target }}.p8"
+          if [ -n "${NOKEY_SIGNING_KEYCHAIN:-}" ] && [ -f "$NOKEY_SIGNING_KEYCHAIN" ]; then
+            security delete-keychain "$NOKEY_SIGNING_KEYCHAIN" || rm -f "$NOKEY_SIGNING_KEYCHAIN"
+          fi
+
+      - name: Package tar.gz archive
+        if: matrix.ext == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p dist stage
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "stage/${{ matrix.bin }}"
+          chmod 0755 "stage/${{ matrix.bin }}"
+          cp LICENSE README.md stage/
+          archive="nokey_${NOKEY_VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz"
+          tar -C stage -czf "dist/${archive}" "${{ matrix.bin }}" LICENSE README.md
+          tar -tzvf "dist/${archive}"
+
+      - name: Package zip archive
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist, stage | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" "stage/${{ matrix.bin }}"
+          Copy-Item LICENSE, README.md stage/
+          $archive = "nokey_${env:NOKEY_VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
+          Compress-Archive -Path "stage/*" -DestinationPath "dist/$archive" -Force
+
+      - name: Upload release archive artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/nokey_*
+          if-no-files-found: error
+
+  release:
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate and verify checksums
+        id: checksums
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            version="${GITHUB_REF_NAME#v}"
+            if [[ "$GITHUB_REF_NAME" == v*-* ]]; then
+              prerelease=true
+            else
+              prerelease=false
+            fi
+          else
+            version="0.0.0-snapshot"
+            prerelease=true
+          fi
+
+          echo "NOKEY_VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+          (
+            cd dist
+            for f in \
+              "nokey_${version}_darwin_amd64.tar.gz" \
+              "nokey_${version}_darwin_arm64.tar.gz" \
+              "nokey_${version}_linux_amd64.tar.gz" \
+              "nokey_${version}_linux_arm64.tar.gz" \
+              "nokey_${version}_windows_amd64.zip" \
+              "nokey_${version}_windows_arm64.zip"; do
+              if [ ! -f "$f" ]; then
+                echo "::error::Missing expected archive dist/$f"
+                exit 1
+              fi
+            done
+            LC_ALL=C sha256sum nokey_* | sort -k2 > checksums.txt
+            cat checksums.txt
+            sha256sum -c checksums.txt
+          )
+
+      - name: Render Homebrew cask
+        run: |
+          version="${NOKEY_VERSION}"
+          sha_for() {
+            awk -v f="$1" '$2 == f { print $1; exit }' dist/checksums.txt
+          }
+          sha_darwin_amd64=$(sha_for "nokey_${version}_darwin_amd64.tar.gz")
+          sha_darwin_arm64=$(sha_for "nokey_${version}_darwin_arm64.tar.gz")
+          sha_linux_amd64=$(sha_for "nokey_${version}_linux_amd64.tar.gz")
+          sha_linux_arm64=$(sha_for "nokey_${version}_linux_arm64.tar.gz")
+
+          for s in "$sha_darwin_amd64" "$sha_darwin_arm64" "$sha_linux_amd64" "$sha_linux_arm64"; do
+            if [ -z "$s" ]; then
+              echo "::error::Missing SHA-256 digest in dist/checksums.txt"
+              exit 1
+            fi
+          done
+
+          mkdir -p cask
+          cat > cask/nokey.rb <<EOF
+          # This file was generated by release.yml. DO NOT EDIT.
+          cask "nokey" do
+            version "${version}"
+
+            on_macos do
+              on_intel do
+                url "https://github.com/nokey-ai/nokey/releases/download/v#{version}/nokey_#{version}_darwin_amd64.tar.gz"
+                sha256 "${sha_darwin_amd64}"
+              end
+              on_arm do
+                url "https://github.com/nokey-ai/nokey/releases/download/v#{version}/nokey_#{version}_darwin_arm64.tar.gz"
+                sha256 "${sha_darwin_arm64}"
+              end
+            end
+
+            on_linux do
+              on_intel do
+                url "https://github.com/nokey-ai/nokey/releases/download/v#{version}/nokey_#{version}_linux_amd64.tar.gz"
+                sha256 "${sha_linux_amd64}"
+              end
+              on_arm do
+                url "https://github.com/nokey-ai/nokey/releases/download/v#{version}/nokey_#{version}_linux_arm64.tar.gz"
+                sha256 "${sha_linux_arm64}"
+              end
+            end
+
+            name "nokey"
+            desc "Zero-trust secret management for AI coding assistants"
+            homepage "https://github.com/nokey-ai/nokey"
+
+            binary "nokey"
+
+            postflight_steps do
+              on_macos do
+                run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{staged_path}}/nokey"]
+              end
+            end
+          end
+          EOF
+          ruby -c cask/nokey.rb
+
+      - name: Dry-run summary
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          echo "Dry run complete; skipping GitHub Release creation and Homebrew tap update."
+          echo "version=${NOKEY_VERSION} prerelease=${{ steps.checksums.outputs.prerelease }}"
+          ls -la dist
+          echo "--- checksums.txt ---"
+          cat dist/checksums.txt
+          echo "--- Casks/nokey.rb ---"
+          cat cask/nokey.rb
+
+      - name: Upload dry-run artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dry-run
+          path: |
+            dist/
+            cask/nokey.rb
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          args=(
+            release create "$GITHUB_REF_NAME"
+            --repo "$GITHUB_REPOSITORY"
+            dist/nokey_*
+            dist/checksums.txt
+            --generate-notes
+          )
+          if [ "${{ steps.checksums.outputs.prerelease }}" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}"
+
+      # The tap only accepts signed commits. With a GitHub App token, omitting
+      # committer and author lets GitHub sign the commit as the App.
       - name: Generate tap token
         id: tap-token
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.checksums.outputs.prerelease == 'false'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.TAP_APP_ID }}
@@ -138,38 +531,34 @@ jobs:
           owner: nokey-ai
           repositories: homebrew-tap
 
-      # Installed directly rather than through goreleaser/goreleaser-action,
-      # for the same reason as golangci-lint in ci.yml: only GitHub-owned and
-      # Marketplace-verified actions are permitted here, and a rejected action
-      # fails the run at startup — which on a tag means a release that
-      # publishes nothing. Pinned rather than tracking latest so a release is
-      # reproducible.
-      # GOTOOLCHAIN=auto only for this step: GoReleaser itself needs a newer Go
-      # than nokey builds with, and setup-go pins GOTOOLCHAIN=local, which
-      # makes the install fail rather than fetch it. Building nokey stays on
-      # the toolchain go.mod names.
-      - name: Install GoReleaser
+      - name: Update Homebrew tap cask
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.checksums.outputs.prerelease == 'false'
         env:
-          GOTOOLCHAIN: auto
+          GH_TOKEN: ${{ steps.tap-token.outputs.token }}
         run: |
-          for attempt in 1 2 3; do
-            go install github.com/goreleaser/goreleaser/v2@v2.18.0 && exit 0
-            echo "attempt $attempt failed, retrying in 15s"
-            sleep 15
-          done
-          exit 1
-
-      - name: Confirm the build toolchain
-        run: go version
-
-      - name: Run GoReleaser
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "Dry run: building every target, publishing nothing."
-            goreleaser release --clean --snapshot
+          err_file=$(mktemp)
+          if resp=$(gh api /repos/nokey-ai/homebrew-tap/contents/Casks/nokey.rb 2>"$err_file"); then
+            existing_sha=$(printf '%s' "$resp" | jq -r '.sha // empty')
+          elif grep -q 'HTTP 404' "$err_file"; then
+            existing_sha=""
           else
-            goreleaser release --clean
+            cat "$err_file" >&2
+            printf '%s\n' "$resp" >&2
+            rm -f "$err_file"
+            exit 1
           fi
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_TOKEN: ${{ steps.tap-token.outputs.token }}
+          rm -f "$err_file"
+          content_b64=$(base64 -w0 cask/nokey.rb)
+          if [ -n "$existing_sha" ]; then
+            payload=$(jq -n \
+              --arg msg "Update nokey to ${NOKEY_VERSION}" \
+              --arg content "$content_b64" \
+              --arg sha "$existing_sha" \
+              '{message: $msg, content: $content, sha: $sha}')
+          else
+            payload=$(jq -n \
+              --arg msg "Update nokey to ${NOKEY_VERSION}" \
+              --arg content "$content_b64" \
+              '{message: $msg, content: $content}')
+          fi
+          printf '%s' "$payload" | gh api --method PUT /repos/nokey-ai/homebrew-tap/contents/Casks/nokey.rb --input -

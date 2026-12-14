@@ -1,0 +1,1168 @@
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::time::SystemTime;
+
+use regex::Regex;
+use serde::{Deserialize, Deserializer, Serialize};
+use sha2::{Digest as _, Sha256};
+use thiserror::Error;
+
+/// Reserved keyring key storing the approved SHA-256 hex digest of `policies.yaml`.
+pub const DIGEST_KEY: &str = "__nokey_policy_digest__";
+
+static SECRET_REF_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\$\$|\$([A-Za-z_][A-Za-z0-9_]*)").expect("valid secret ref regex")
+});
+
+/// Syntax error in a `path_match` glob pattern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("syntax error in pattern")]
+pub struct BadPatternError;
+
+/// Denial returned when a command is not permitted to access a secret.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("policy denied: command {command:?} is not allowed to access secret {secret:?}")]
+pub struct Denial {
+    pub command: String,
+    pub secret: String,
+}
+
+impl Denial {
+    /// Returns an actionable hint telling the user how to allow this command+secret pair.
+    #[must_use]
+    pub fn hint(&self, policy_path: &str) -> String {
+        let path_display = if policy_path.is_empty() {
+            "policies.yaml in the nokey config directory"
+        } else {
+            policy_path
+        };
+        format!(
+            "To allow it, the user can add a rule to {path_display}:\n  rules:\n    - commands: [{:?}]\n      secrets: [{:?}]\nand then approve the change with 'nokey policy approve' in a terminal.",
+            self.command, self.secret
+        )
+    }
+}
+
+/// Errors returned when loading, validating, or enforcing `policies.yaml`.
+#[derive(Debug, Error)]
+pub enum PolicyError {
+    /// Failed to read or stat the policy file.
+    #[error("failed to read policy file: {0}")]
+    Io(#[from] std::io::Error),
+
+    /// Failed to parse the YAML policy file.
+    #[error("failed to parse policy file: {0}")]
+    Parse(String),
+
+    /// Strict policy parsing encountered unknown YAML keys.
+    #[error("failed to parse policy file: unknown field(s): {0}")]
+    UnknownField(String),
+
+    /// Semantic validation failed on policy rules or proxy rules.
+    #[error("{0}")]
+    Validation(String),
+
+    /// Policy digest does not match the approved digest in the trust store.
+    #[error("{}", not_approved_message(.path, *.removed))]
+    NotApproved { path: PathBuf, removed: bool },
+
+    /// Command is denied access to a requested secret.
+    #[error(transparent)]
+    Denied(#[from] Denial),
+
+    /// Failed to obtain the approved digest from the trust store.
+    #[error("failed to read the approved policy digest: {0}")]
+    ApprovedDigest(String),
+}
+
+fn not_approved_message(path: &Path, removed: bool) -> String {
+    if removed {
+        format!(
+            "{} was removed after it was approved; restore it, or run 'nokey policy approve' in a terminal to approve running without one",
+            path.display()
+        )
+    } else {
+        format!(
+            "{} has not been approved in its current form; review it and run 'nokey policy approve' in a terminal",
+            path.display()
+        )
+    }
+}
+
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// Controls whether user approval is required before secret injection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ApprovalMode {
+    #[default]
+    Unset,
+    Always,
+    Never,
+}
+
+impl ApprovalMode {
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Unset => "",
+            Self::Always => "always",
+            Self::Never => "never",
+        }
+    }
+}
+
+impl fmt::Display for ApprovalMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for ApprovalMode {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ApprovalMode {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let opt = Option::<String>::deserialize(deserializer)?;
+        match opt.as_deref() {
+            None | Some("") => Ok(Self::Unset),
+            Some("always") => Ok(Self::Always),
+            Some("never") => Ok(Self::Never),
+            Some(other) => Err(serde::de::Error::custom(format!(
+                "invalid approval mode {other:?} (must be \"always\", \"never\", or omitted)"
+            ))),
+        }
+    }
+}
+
+/// Maps a set of command patterns to the secret patterns they may access.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rule {
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub commands: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub secrets: Vec<String>,
+    #[serde(default)]
+    pub approval: ApprovalMode,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub token_required: bool,
+}
+
+/// Configures the HTTP/HTTPS intercept proxy rules.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProxyPolicy {
+    #[serde(default)]
+    pub approval: ApprovalMode,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub rules: Vec<ProxyRule>,
+}
+
+/// Maps host patterns to headers injected by the intercept proxy.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProxyRule {
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub hosts: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub headers: BTreeMap<String, String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub ports: Vec<i32>,
+    #[serde(default)]
+    pub approval: ApprovalMode,
+    #[serde(skip)]
+    pub secrets: Vec<String>,
+}
+
+impl ProxyRule {
+    /// Reports whether `host` matches any of the rule's host patterns.
+    #[must_use]
+    pub fn matches_host(&self, host: &str) -> bool {
+        matches_any(host, &self.hosts)
+    }
+
+    /// Reports whether the rule injects headers on `port` (`443` if `ports` is empty).
+    #[must_use]
+    pub fn allows_port(&self, port: i32) -> bool {
+        if self.ports.is_empty() {
+            return port == 443;
+        }
+        self.ports.contains(&port)
+    }
+}
+
+/// Access-control policy loaded from `policies.yaml`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Policy {
+    #[serde(default)]
+    pub approval: ApprovalMode,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub rules: Vec<Rule>,
+    #[serde(default)]
+    pub proxy: Option<ProxyPolicy>,
+}
+
+impl Policy {
+    /// Returns `true` if any of `secret_names` requires user approval for `command`.
+    ///
+    /// Fail-closed: if a secret has no matching rule, returns `true`.
+    #[must_use]
+    pub fn requires_approval(&self, command: &str, secret_names: &[String]) -> bool {
+        if secret_names.is_empty() {
+            return false;
+        }
+        let key = command_key(command);
+        secret_names
+            .iter()
+            .any(|secret| self.secret_requires_approval(&key, secret))
+    }
+
+    fn secret_requires_approval(&self, command: &str, secret: &str) -> bool {
+        for rule in &self.rules {
+            if matches_command_list(command, &rule.commands) && matches_any(secret, &rule.secrets) {
+                let mode = if rule.approval == ApprovalMode::Unset {
+                    self.approval
+                } else {
+                    rule.approval
+                };
+                return mode == ApprovalMode::Always;
+            }
+        }
+        true
+    }
+
+    /// Returns `true` if any of `secret_names` requires a valid access token for `command`.
+    #[must_use]
+    pub fn requires_token(&self, command: &str, secret_names: &[String]) -> bool {
+        if secret_names.is_empty() {
+            return false;
+        }
+        let key = command_key(command);
+        secret_names
+            .iter()
+            .any(|secret| self.secret_requires_token(&key, secret))
+    }
+
+    fn secret_requires_token(&self, command: &str, secret: &str) -> bool {
+        for rule in &self.rules {
+            if matches_command_list(command, &rule.commands) && matches_any(secret, &rule.secrets) {
+                return rule.token_required;
+            }
+        }
+        false
+    }
+
+    /// Verifies that `command` is allowed to access all requested `secret_names`.
+    /// Empty `secret_names` are always allowed.
+    pub fn check(&self, command: &str, secret_names: &[String]) -> Result<(), PolicyError> {
+        if secret_names.is_empty() {
+            return Ok(());
+        }
+        let key = command_key(command);
+        for secret in secret_names {
+            if !self.allowed(&key, secret) {
+                return Err(PolicyError::Denied(Denial {
+                    command: key,
+                    secret: secret.clone(),
+                }));
+            }
+        }
+        Ok(())
+    }
+
+    fn allowed(&self, command: &str, secret: &str) -> bool {
+        self.rules.iter().any(|rule| {
+            matches_command_list(command, &rule.commands) && matches_any(secret, &rule.secrets)
+        })
+    }
+
+    /// Returns the proxy rules slice if configured.
+    #[must_use]
+    pub fn proxy_rules(&self) -> &[ProxyRule] {
+        self.proxy.as_ref().map_or(&[], |p| p.rules.as_slice())
+    }
+}
+
+/// Computes the lowercase hex SHA-256 digest of policy file contents.
+#[must_use]
+pub fn digest(data: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    hex::encode(hasher.finalize())
+}
+
+/// Returns the `policies.yaml` path inside `config_dir`.
+#[must_use]
+pub fn path(config_dir: &Path) -> PathBuf {
+    config_dir.join("policies.yaml")
+}
+
+/// Reads `config_dir/policies.yaml` without checking approval.
+///
+/// Returns `Ok(None)` if the file does not exist (allow-all).
+/// Returns `Ok(Some(Policy::default()))` if the file exists and is empty/whitespace.
+pub fn load(config_dir: &Path) -> Result<Option<Policy>, PolicyError> {
+    let p = path(config_dir);
+    let data = match std::fs::read(&p) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(PolicyError::Io(e)),
+    };
+    parse(&data).map(Some)
+}
+
+/// Reads `config_dir/policies.yaml` only if its SHA-256 digest matches `approved_digest`.
+///
+/// If the file does not exist and `approved_digest` is empty, returns `Ok(None)`.
+/// If the file does not exist and `approved_digest` is non-empty, returns
+/// `Err(PolicyError::NotApproved { path, removed: true })`.
+pub fn load_approved(
+    config_dir: &Path,
+    approved_digest: &str,
+) -> Result<Option<Policy>, PolicyError> {
+    let p = path(config_dir);
+    let data = match std::fs::read(&p) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if !approved_digest.is_empty() {
+                return Err(PolicyError::NotApproved {
+                    path: p,
+                    removed: true,
+                });
+            }
+            return Ok(None);
+        }
+        Err(e) => return Err(PolicyError::Io(e)),
+    };
+    if digest(&data) != approved_digest {
+        return Err(PolicyError::NotApproved {
+            path: p,
+            removed: false,
+        });
+    }
+    parse(&data).map(Some)
+}
+
+/// Parses and validates policy file bytes. Empty/whitespace/null YAML yields `Policy::default()`.
+pub fn parse(data: &[u8]) -> Result<Policy, PolicyError> {
+    let text =
+        std::str::from_utf8(data).map_err(|e| PolicyError::Parse(format!("invalid UTF-8: {e}")))?;
+    let pol: Option<Policy> =
+        serde_yaml_ng::from_str(text).map_err(|e| PolicyError::Parse(e.to_string()))?;
+    let mut pol = pol.unwrap_or_default();
+    validate_policy(&mut pol)?;
+    Ok(pol)
+}
+
+/// Reads `config_dir/policies.yaml` with strict validation, rejecting unknown YAML keys.
+///
+/// Returns `Ok(None)` if the file does not exist.
+pub fn load_strict(config_dir: &Path) -> Result<Option<Policy>, PolicyError> {
+    let p = path(config_dir);
+    let data = match std::fs::read(&p) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(PolicyError::Io(e)),
+    };
+    parse_strict(&data).map(Some)
+}
+
+/// Strictly parses and validates policy bytes, rejecting empty input and unknown YAML keys.
+pub fn parse_strict(data: &[u8]) -> Result<Policy, PolicyError> {
+    let text =
+        std::str::from_utf8(data).map_err(|e| PolicyError::Parse(format!("invalid UTF-8: {e}")))?;
+    let val: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(text).map_err(|e| PolicyError::Parse(e.to_string()))?;
+    if val.is_null() {
+        return Err(PolicyError::Parse("EOF".to_string()));
+    }
+    let deserializer = serde_yaml_ng::Deserializer::from_str(text);
+    let mut unknown_fields = Vec::new();
+    let mut pol: Policy = serde_ignored::deserialize(deserializer, |p| {
+        unknown_fields.push(p.to_string());
+    })
+    .map_err(|e| PolicyError::Parse(e.to_string()))?;
+
+    if !unknown_fields.is_empty() {
+        return Err(PolicyError::UnknownField(unknown_fields.join(", ")));
+    }
+
+    validate_policy(&mut pol)?;
+    Ok(pol)
+}
+
+fn validate_policy(pol: &mut Policy) -> Result<(), PolicyError> {
+    for (i, rule) in pol.rules.iter().enumerate() {
+        if rule.commands.is_empty() {
+            return Err(PolicyError::Validation(format!(
+                "policy rule {i}: commands must not be empty"
+            )));
+        }
+        if rule.secrets.is_empty() {
+            return Err(PolicyError::Validation(format!(
+                "policy rule {i}: secrets must not be empty"
+            )));
+        }
+    }
+
+    if let Some(proxy) = pol.proxy.as_mut() {
+        validate_proxy_rules(proxy)?;
+    }
+
+    Ok(())
+}
+
+/// Validates all proxy rules and populates each rule's `secrets` field from `$SECRET_NAME`
+/// header references (ignoring `$$` literal dollar escapes).
+pub fn validate_proxy_rules(pp: &mut ProxyPolicy) -> Result<(), PolicyError> {
+    if pp.approval == ApprovalMode::Always {
+        return Err(PolicyError::Validation(
+            "proxy global: approval: always is not supported — the proxy cannot prompt, so use approval: never or omit it".to_string(),
+        ));
+    }
+
+    for (i, rule) in pp.rules.iter_mut().enumerate() {
+        if rule.hosts.is_empty() {
+            return Err(PolicyError::Validation(format!(
+                "proxy rule {i}: hosts must not be empty"
+            )));
+        }
+        if rule.headers.is_empty() {
+            return Err(PolicyError::Validation(format!(
+                "proxy rule {i}: headers must not be empty"
+            )));
+        }
+        if rule.approval == ApprovalMode::Always {
+            return Err(PolicyError::Validation(format!(
+                "proxy rule {i}: approval: always is not supported — the proxy cannot prompt, so use approval: never or omit it"
+            )));
+        }
+        for &port in &rule.ports {
+            if !(1..=65535).contains(&port) {
+                return Err(PolicyError::Validation(format!(
+                    "proxy rule {i}: port {port} is out of range (1-65535)"
+                )));
+            }
+        }
+
+        rule.secrets.clear();
+        let mut seen = HashSet::new();
+        for val in rule.headers.values() {
+            for caps in SECRET_REF_RE.captures_iter(val) {
+                if let Some(m) = caps.get(1) {
+                    let name = m.as_str();
+                    if !name.is_empty() && seen.insert(name.to_string()) {
+                        rule.secrets.push(name.to_string());
+                    }
+                }
+            }
+        }
+        if rule.secrets.is_empty() {
+            return Err(PolicyError::Validation(format!(
+                "proxy rule {i}: headers must reference at least one secret ($SECRET_NAME)"
+            )));
+        }
+    }
+
+    Ok(())
+}
+
+/// Normalizes a command into its policy key: bare names stay as-is, while paths
+/// (containing `/` or `std::path::MAIN_SEPARATOR`) are made lexically absolute
+/// and `.` / `..` segments are collapsed without resolving symlinks or checking disk.
+#[must_use]
+pub fn command_key(command: &str) -> String {
+    if !is_path(command) {
+        return command.to_string();
+    }
+    let abs = std::path::absolute(command).unwrap_or_else(|_| PathBuf::from(command));
+    clean_lexical_path(&abs).to_string_lossy().into_owned()
+}
+
+fn clean_lexical_path(path: &Path) -> PathBuf {
+    let mut stack: Vec<Component<'_>> = Vec::new();
+    let mut has_root = false;
+
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(_) => stack.push(comp),
+            Component::RootDir => {
+                has_root = true;
+                stack.push(comp);
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if let Some(Component::Normal(_)) = stack.last() {
+                    stack.pop();
+                } else if !has_root {
+                    stack.push(comp);
+                }
+            }
+            Component::Normal(_) => stack.push(comp),
+        }
+    }
+
+    if stack.is_empty() {
+        PathBuf::from(".")
+    } else {
+        stack.into_iter().collect()
+    }
+}
+
+fn is_path(s: &str) -> bool {
+    s.contains('/') || s.contains(std::path::MAIN_SEPARATOR)
+}
+
+fn to_slash(s: &str) -> String {
+    if std::path::MAIN_SEPARATOR == '/' {
+        s.to_string()
+    } else {
+        s.replace(std::path::MAIN_SEPARATOR, "/")
+    }
+}
+
+/// Reports whether `pattern` covers `key` (produced by [`command_key`]).
+///
+/// `"*"` matches every command. Otherwise bare patterns only match bare keys,
+/// path patterns only match path keys, and glob matching uses Go `path.Match`.
+#[must_use]
+pub fn match_command(pattern: &str, key: &str) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    if is_path(pattern) != is_path(key) {
+        return false;
+    }
+    let p = to_slash(pattern);
+    let k = to_slash(key);
+    path_match(&p, &k).unwrap_or(false)
+}
+
+fn matches_command_list(key: &str, patterns: &[String]) -> bool {
+    patterns.iter().any(|pattern| match_command(pattern, key))
+}
+
+fn matches_any(value: &str, patterns: &[String]) -> bool {
+    patterns
+        .iter()
+        .any(|pattern| path_match(pattern, value).unwrap_or(false))
+}
+
+/// Pure-Rust implementation of Go's `path.Match` glob matching.
+///
+/// Supports `*` (any sequence of non-`/` characters), `?` (any single non-`/` character),
+/// `[...]` character classes (with optional leading `^` negation and `lo-hi` ranges),
+/// and `\` character escapes. Malformed patterns return `Err(BadPatternError)`.
+pub fn path_match(pattern: &str, name: &str) -> Result<bool, BadPatternError> {
+    let mut pattern = pattern.as_bytes();
+    let mut name = name.as_bytes();
+
+    'outer: while !pattern.is_empty() {
+        let (star, chunk, rest_pattern) = scan_chunk(pattern);
+        pattern = rest_pattern;
+        if star && chunk.is_empty() {
+            return Ok(!name.contains(&b'/'));
+        }
+        if let Some(t) = match_chunk(chunk, name)?
+            && (t.is_empty() || !pattern.is_empty())
+        {
+            name = t;
+            continue;
+        }
+        if star {
+            let mut i = 0;
+            while i < name.len() && name[i] != b'/' {
+                let step = decode_char(&name[i..]).map_or(1, |(_, n)| n);
+                if let Some(t) = match_chunk(chunk, &name[i + step..])? {
+                    if pattern.is_empty() && !t.is_empty() {
+                        i += step;
+                        continue;
+                    }
+                    name = t;
+                    continue 'outer;
+                }
+                i += step;
+            }
+        }
+        while !pattern.is_empty() {
+            let (_, chunk, rest) = scan_chunk(pattern);
+            pattern = rest;
+            match_chunk(chunk, &[])?;
+        }
+        return Ok(false);
+    }
+
+    Ok(name.is_empty())
+}
+
+fn scan_chunk(mut pattern: &[u8]) -> (bool, &[u8], &[u8]) {
+    let mut star = false;
+    while pattern.first() == Some(&b'*') {
+        pattern = &pattern[1..];
+        star = true;
+    }
+    let mut inrange = false;
+    let mut i = 0;
+    while i < pattern.len() {
+        match pattern[i] {
+            b'\\' => {
+                if i + 1 < pattern.len() {
+                    i += 1;
+                }
+            }
+            b'[' => inrange = true,
+            b']' => inrange = false,
+            b'*' if !inrange => {
+                return (star, &pattern[..i], &pattern[i..]);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    (star, pattern, &[])
+}
+
+fn match_chunk<'a>(mut chunk: &[u8], mut s: &'a [u8]) -> Result<Option<&'a [u8]>, BadPatternError> {
+    let mut failed = false;
+    while !chunk.is_empty() {
+        failed = failed || s.is_empty();
+        match chunk[0] {
+            b'[' => {
+                let mut r = '\0';
+                if !failed {
+                    let (ch, n) = decode_char(s).ok_or(BadPatternError)?;
+                    r = ch;
+                    s = &s[n..];
+                }
+                chunk = &chunk[1..];
+                let mut negated = false;
+                if chunk.first() == Some(&b'^') {
+                    negated = true;
+                    chunk = &chunk[1..];
+                }
+                let mut matched = false;
+                let mut nrange = 0usize;
+                loop {
+                    if chunk.first() == Some(&b']') && nrange > 0 {
+                        chunk = &chunk[1..];
+                        break;
+                    }
+                    let (lo, next_chunk) = get_esc(chunk)?;
+                    chunk = next_chunk;
+                    let mut hi = lo;
+                    if chunk.first() == Some(&b'-') {
+                        let (hi_val, next_chunk) = get_esc(&chunk[1..])?;
+                        hi = hi_val;
+                        chunk = next_chunk;
+                    }
+                    matched = matched || (lo <= r && r <= hi);
+                    nrange += 1;
+                }
+                failed = failed || (matched == negated);
+            }
+            b'?' => {
+                if !failed {
+                    failed = s[0] == b'/';
+                    let (_, n) = decode_char(s).unwrap_or(('\0', 1));
+                    s = &s[n..];
+                }
+                chunk = &chunk[1..];
+            }
+            b'\\' => {
+                chunk = &chunk[1..];
+                if chunk.is_empty() {
+                    return Err(BadPatternError);
+                }
+                if !failed {
+                    failed = chunk[0] != s[0];
+                    s = &s[1..];
+                }
+                chunk = &chunk[1..];
+            }
+            c => {
+                if !failed {
+                    failed = c != s[0];
+                    s = &s[1..];
+                }
+                chunk = &chunk[1..];
+            }
+        }
+    }
+    if failed { Ok(None) } else { Ok(Some(s)) }
+}
+
+fn get_esc(mut chunk: &[u8]) -> Result<(char, &[u8]), BadPatternError> {
+    if chunk.is_empty() || chunk[0] == b'-' || chunk[0] == b']' {
+        return Err(BadPatternError);
+    }
+    if chunk[0] == b'\\' {
+        chunk = &chunk[1..];
+        if chunk.is_empty() {
+            return Err(BadPatternError);
+        }
+    }
+    let (ch, n) = decode_char(chunk).ok_or(BadPatternError)?;
+    let nchunk = &chunk[n..];
+    if nchunk.is_empty() {
+        return Err(BadPatternError);
+    }
+    Ok((ch, nchunk))
+}
+
+fn decode_char(b: &[u8]) -> Option<(char, usize)> {
+    let first = *b.first()?;
+    if first < 0x80 {
+        return Some((first as char, 1));
+    }
+    let width = if first & 0xE0 == 0xC0 {
+        2
+    } else if first & 0xF0 == 0xE0 {
+        3
+    } else if first & 0xF8 == 0xF0 {
+        4
+    } else {
+        return None;
+    };
+    let slice = b.get(..width)?;
+    let s = std::str::from_utf8(slice).ok()?;
+    let ch = s.chars().next()?;
+    Some((ch, width))
+}
+
+type ApprovedDigestFn = Box<dyn Fn() -> Result<String, String> + Send + Sync>;
+
+#[derive(Debug, Default)]
+struct ReloadState {
+    last_mod: Option<SystemTime>,
+    last_size: u64,
+    exists: bool,
+    pending: bool,
+}
+
+/// Thread-safe hot-reloading store holding the currently approved [`Policy`].
+///
+/// Only applies `policies.yaml` edits whose SHA-256 digest matches the value
+/// returned by `approved_fn`. On reload failure or unapproved changes, keeps the
+/// previously applied policy.
+pub struct PolicyStore {
+    config_dir: PathBuf,
+    approved: ApprovedDigestFn,
+    current: RwLock<Option<Arc<Policy>>>,
+    state: Mutex<ReloadState>,
+}
+
+impl PolicyStore {
+    /// Constructs a `PolicyStore` for `config_dir/policies.yaml` and performs an initial load.
+    ///
+    /// An unapproved file is not fatal: logs a warning to stderr and starts with `None`.
+    pub fn new<F, E>(config_dir: impl Into<PathBuf>, approved: F) -> Result<Self, PolicyError>
+    where
+        F: Fn() -> Result<String, E> + Send + Sync + 'static,
+        E: fmt::Display,
+    {
+        let store = Self {
+            config_dir: config_dir.into(),
+            approved: Box::new(move || approved().map_err(|e| e.to_string())),
+            current: RwLock::new(None),
+            state: Mutex::new(ReloadState::default()),
+        };
+
+        {
+            let mut st = store
+                .state
+                .lock()
+                .expect("policy store state lock poisoned");
+            if let Err(err) = store.load_locked(&mut st) {
+                match err {
+                    PolicyError::NotApproved { .. } => {
+                        eprintln!(
+                            "Warning: {err}. Until then no policy is applied, so every secret access asks for approval."
+                        );
+                    }
+                    other => return Err(other),
+                }
+            }
+        }
+
+        Ok(store)
+    }
+
+    /// Returns the most recently applied [`Policy`] without touching the filesystem.
+    #[must_use]
+    pub fn get(&self) -> Option<Arc<Policy>> {
+        self.current
+            .read()
+            .expect("policy store current lock poisoned")
+            .clone()
+    }
+
+    /// Checks for policy file / approval changes and returns the currently applied [`Policy`].
+    ///
+    /// Reload errors are logged to stderr while preserving the previous policy.
+    #[must_use]
+    pub fn current(&self) -> Option<Arc<Policy>> {
+        if let Err(err) = self.maybe_reload() {
+            eprintln!("Warning: policy not reloaded: {err}");
+        }
+        self.get()
+    }
+
+    /// Stats `policies.yaml` and reloads if existence/mtime/size changed or approval was pending.
+    ///
+    /// Unapproved changes are reported once until the file or approval changes.
+    pub fn maybe_reload(&self) -> Result<(), PolicyError> {
+        let mut st = self.state.lock().expect("policy store state lock poisoned");
+        let p = path(&self.config_dir);
+        let (exists, mod_time, size) = match std::fs::metadata(&p) {
+            Ok(meta) => (true, meta.modified().ok(), meta.len()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (false, None, 0),
+            Err(e) => return Err(PolicyError::Io(e)),
+        };
+
+        let changed =
+            exists != st.exists || (exists && (mod_time != st.last_mod || size != st.last_size));
+        if !changed && !st.pending {
+            return Ok(());
+        }
+        let was_pending = st.pending && !changed;
+
+        match self.load_locked(&mut st) {
+            Err(PolicyError::NotApproved { .. }) if was_pending => Ok(()),
+            other => other,
+        }
+    }
+
+    fn load_locked(&self, st: &mut ReloadState) -> Result<(), PolicyError> {
+        let p = path(&self.config_dir);
+        match std::fs::metadata(&p) {
+            Ok(meta) => {
+                st.exists = true;
+                st.last_mod = meta.modified().ok();
+                st.last_size = meta.len();
+            }
+            Err(_) => {
+                st.exists = false;
+                st.last_mod = None;
+                st.last_size = 0;
+            }
+        }
+
+        let approved_digest = match (self.approved)() {
+            Ok(d) => d,
+            Err(err) => {
+                st.pending = true;
+                return Err(PolicyError::ApprovedDigest(err));
+            }
+        };
+
+        match load_approved(&self.config_dir, &approved_digest) {
+            Ok(pol) => {
+                st.pending = false;
+                *self
+                    .current
+                    .write()
+                    .expect("policy store current lock poisoned") = pol.map(Arc::new);
+                Ok(())
+            }
+            Err(err) => {
+                st.pending = matches!(err, PolicyError::NotApproved { .. });
+                Err(err)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn path_match_semantics_match_go() {
+        let cases = [
+            ("abc", "abc", Ok(true)),
+            ("*", "abc", Ok(true)),
+            ("*c", "abc", Ok(true)),
+            ("a*", "a", Ok(true)),
+            ("a*", "abc", Ok(true)),
+            ("a*", "ab/c", Ok(false)),
+            ("a*/b", "abc/b", Ok(true)),
+            ("a*/b", "a/c/b", Ok(false)),
+            ("a*b*c*d*e*/f", "axbxcxdxe/f", Ok(true)),
+            ("a*b*c*d*e*/f", "axbxcxdxexxx/f", Ok(true)),
+            ("a*b*c*d*e*/f", "axbxcxdxe/xxx/f", Ok(false)),
+            ("a*b*c*d*e*/f", "axbxcxdxexxx/fff", Ok(false)),
+            ("a*b?c*x", "abxbbxdbxebxczzx", Ok(true)),
+            ("a*b?c*x", "abxbbxdbxebxczzy", Ok(false)),
+            ("ab[c]", "abc", Ok(true)),
+            ("ab[b-d]", "abc", Ok(true)),
+            ("ab[e-g]", "abc", Ok(false)),
+            ("ab[^c]", "abc", Ok(false)),
+            ("ab[^b-d]", "abc", Ok(false)),
+            ("ab[^e-g]", "abc", Ok(true)),
+            ("a\\*b", "a*b", Ok(true)),
+            ("a\\*b", "axb", Ok(false)),
+            ("a?b", "a/b", Ok(false)),
+            ("a?b", "axb", Ok(true)),
+            ("a[\\]a]", "a]", Ok(true)),
+            ("a[\\-]", "a-", Ok(true)),
+            ("a[x\\-]", "a-", Ok(true)),
+            ("a[x\\-]", "ax", Ok(true)),
+            ("a[\\-x]", "a-", Ok(true)),
+            ("[]a]", "]", Err(BadPatternError)),
+            ("[-]", "-", Err(BadPatternError)),
+            ("[x-]", "x", Err(BadPatternError)),
+            ("[-x]", "x", Err(BadPatternError)),
+            ("\\", "a", Err(BadPatternError)),
+            ("[a-b-c]", "a", Err(BadPatternError)),
+            ("[", "a", Err(BadPatternError)),
+            ("[^", "a", Err(BadPatternError)),
+            ("[^bc", "a", Err(BadPatternError)),
+            ("a[", "b", Err(BadPatternError)),
+            ("a*[", "b", Err(BadPatternError)),
+            ("*[", "", Err(BadPatternError)),
+            ("*\\*\\*", "***", Ok(true)),
+            ("a\\*b\\?", "a*b?", Ok(true)),
+            ("*.example.com", "api.example.com", Ok(true)),
+            ("*.example.com", "a.b.example.com", Ok(true)),
+            ("*.example.com", "example.com", Ok(false)),
+            ("AWS_*", "AWS_ACCESS_KEY_ID", Ok(true)),
+            ("?", "é", Ok(true)),
+            ("*a", "éa", Ok(true)),
+        ];
+
+        for (pat, name, expected) in cases {
+            assert_eq!(
+                path_match(pat, name),
+                expected,
+                "path_match({pat:?}, {name:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn command_key_and_matching() {
+        assert_eq!(command_key("gh"), "gh");
+        #[cfg(unix)]
+        {
+            assert_eq!(command_key("/usr/local/bin/../bin/gh"), "/usr/local/bin/gh");
+            assert_eq!(
+                command_key("/nonexistent/./dir/../bin/gh"),
+                "/nonexistent/bin/gh"
+            );
+            assert_eq!(command_key("/.."), "/");
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                command_key(r"C:\usr\local\bin\..\bin\gh"),
+                r"C:\usr\local\bin\gh"
+            );
+            assert_eq!(
+                command_key(r"C:\nonexistent\.\dir\..\bin\gh"),
+                r"C:\nonexistent\bin\gh"
+            );
+            assert_eq!(command_key(r"C:\.."), r"C:\");
+        }
+
+        assert!(match_command("*", "gh"));
+        assert!(match_command("*", "/usr/bin/gh"));
+        assert!(match_command("gh", "gh"));
+        assert!(!match_command("gh", "/tmp/evil/gh"));
+        assert!(!match_command("/usr/bin/gh", "gh"));
+        assert!(match_command("/usr/local/bin/*", "/usr/local/bin/gh"));
+        assert!(!match_command("/usr/local/bin/*", "/usr/local/bin/sub/gh"));
+    }
+
+    #[test]
+    fn load_empty_vs_missing_vs_strict() {
+        let dir = TempDir::new().unwrap();
+        assert!(load(dir.path()).unwrap().is_none());
+        assert!(load_strict(dir.path()).unwrap().is_none());
+
+        // Empty existing policies.yaml -> Some(Policy::default()) (deny-all), NOT None.
+        std::fs::write(path(dir.path()), "").unwrap();
+        let pol = load(dir.path()).unwrap().expect("empty file returns Some");
+        assert!(pol.rules.is_empty());
+        assert!(pol.check("gh", &["TOKEN".to_string()]).is_err());
+
+        // parse_strict rejects empty input.
+        assert!(load_strict(dir.path()).is_err());
+        assert!(parse_strict(b"").is_err());
+    }
+
+    #[test]
+    fn check_approval_and_token_semantics() {
+        let pol = parse(
+            br#"
+approval: always
+rules:
+  - commands: ["gh"]
+    secrets: ["GITHUB_TOKEN"]
+    approval: never
+    token_required: true
+  - commands: ["aws"]
+    secrets: ["AWS_*"]
+"#,
+        )
+        .unwrap();
+
+        assert!(pol.check("gh", &["GITHUB_TOKEN".into()]).is_ok());
+        assert!(pol.check("gh", &[]).is_ok());
+        let err = pol.check("gh", &["AWS_KEY".into()]).unwrap_err();
+        assert!(matches!(err, PolicyError::Denied(_)));
+        assert!(err.to_string().contains("policy denied"));
+
+        assert!(!pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
+        assert!(pol.requires_approval("aws", &["AWS_KEY".into()]));
+        // Unmatched -> fail-closed true
+        assert!(pol.requires_approval("curl", &["ANY".into()]));
+        assert!(!pol.requires_approval("curl", &[]));
+
+        assert!(pol.requires_token("gh", &["GITHUB_TOKEN".into()]));
+        assert!(!pol.requires_token("aws", &["AWS_KEY".into()]));
+        assert!(!pol.requires_token("curl", &["ANY".into()]));
+    }
+
+    #[test]
+    fn proxy_validation_and_helpers() {
+        let pol = parse(
+            br#"
+proxy:
+  approval: never
+  rules:
+    - hosts: ["api.openai.com"]
+      headers:
+        Authorization: "Bearer $OPENAI_API_KEY"
+        X-Price: "$$100"
+      ports: [443, 8443]
+"#,
+        )
+        .unwrap();
+        let rules = pol.proxy_rules();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].secrets, vec!["OPENAI_API_KEY"]);
+        assert!(rules[0].matches_host("api.openai.com"));
+        assert!(!rules[0].matches_host("other.com"));
+        assert!(rules[0].allows_port(443));
+        assert!(rules[0].allows_port(8443));
+        assert!(!rules[0].allows_port(80));
+
+        // Reject $$ only (no secret ref)
+        assert!(
+            parse(
+                br#"
+proxy:
+  rules:
+    - hosts: ["api.example.com"]
+      headers:
+        X-Price: "$$100"
+"#,
+            )
+            .is_err()
+        );
+
+        // Reject out-of-range port
+        assert!(
+            parse(
+                br#"
+proxy:
+  rules:
+    - hosts: ["api.example.com"]
+      headers:
+        Authorization: "Bearer $KEY"
+      ports: [70000]
+"#,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn policy_store_approval_and_hot_reload() {
+        let dir = TempDir::new().unwrap();
+        let gh_policy = "rules:\n  - commands: [\"gh\"]\n    secrets: [\"GITHUB_TOKEN\"]\n";
+        let open_policy = "approval: never\nrules:\n  - commands: [\"*\"]\n    secrets: [\"*\"]\n";
+
+        std::fs::write(path(dir.path()), gh_policy).unwrap();
+        let approved = Arc::new(Mutex::new(digest(gh_policy.as_bytes())));
+        let approved_clone = Arc::clone(&approved);
+
+        let store = PolicyStore::new(dir.path(), move || {
+            Ok::<_, std::io::Error>(approved_clone.lock().unwrap().clone())
+        })
+        .unwrap();
+
+        assert_eq!(store.get().unwrap().rules[0].commands, vec!["gh"]);
+
+        // Write unapproved edit with bumped mtime/size
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(path(dir.path()), open_policy).unwrap();
+
+        // Keeps previous approved policy; second call suppresses duplicate NotApproved error
+        assert!(store.maybe_reload().is_err());
+        assert!(store.maybe_reload().is_ok());
+        assert_eq!(store.current().unwrap().rules[0].commands, vec!["gh"]);
+
+        // Once approved, reload picks it up without rewriting the file
+        *approved.lock().unwrap() = digest(open_policy.as_bytes());
+        let updated = store.current().unwrap();
+        assert_eq!(updated.rules[0].commands, vec!["*"]);
+
+        // Deleting an approved file keeps the policy until approved digest is cleared
+        std::fs::remove_file(path(dir.path())).unwrap();
+        assert!(store.current().is_some());
+        *approved.lock().unwrap() = String::new();
+        assert!(store.current().is_none());
+    }
+
+    #[test]
+    fn policy_store_retries_after_digest_read_error() {
+        let dir = TempDir::new().unwrap();
+        let gh_policy = "rules:\n  - commands: [\"gh\"]\n    secrets: [\"GITHUB_TOKEN\"]\n";
+        std::fs::write(path(dir.path()), gh_policy).unwrap();
+
+        let failing = Arc::new(AtomicBool::new(false));
+        let failing_clone = Arc::clone(&failing);
+        let approved_digest = Arc::new(Mutex::new(digest(gh_policy.as_bytes())));
+        let approved_clone = Arc::clone(&approved_digest);
+
+        let store = PolicyStore::new(dir.path(), move || {
+            if failing_clone.load(Ordering::SeqCst) {
+                Err("keyring locked")
+            } else {
+                Ok(approved_clone.lock().unwrap().clone())
+            }
+        })
+        .unwrap();
+
+        assert_eq!(store.get().unwrap().rules[0].commands, vec!["gh"]);
+
+        let open_policy = "approval: never\nrules:\n  - commands: [\"*\"]\n    secrets: [\"*\"]\n";
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(path(dir.path()), open_policy).unwrap();
+        *approved_digest.lock().unwrap() = digest(open_policy.as_bytes());
+
+        failing.store(true, Ordering::SeqCst);
+        assert!(store.maybe_reload().is_err());
+
+        failing.store(false, Ordering::SeqCst);
+        assert_eq!(store.current().unwrap().rules[0].commands, vec!["*"]);
+    }
+}

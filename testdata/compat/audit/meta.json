@@ -1,0 +1,62 @@
+{
+  "encryption_key_b64": "mgoQ7o6WO2zW0BcpdcOBcxlfwwaKJJywpvsvgdirZ5s=",
+  "expected_entries": [
+    {
+      "timestamp": "2026-05-24T01:00:00Z",
+      "secret_names": [
+        "OPENAI_API_KEY"
+      ],
+      "command": "curl https://api.openai.com",
+      "auth_method": "pin",
+      "success": true,
+      "user": "alice",
+      "hostname": "devbox",
+      "pid": 1234,
+      "operation": "exec"
+    },
+    {
+      "timestamp": "2026-05-24T01:01:00Z",
+      "secret_names": [],
+      "command": "nokey set DB_URL",
+      "auth_method": "none",
+      "success": true,
+      "user": "alice",
+      "hostname": "devbox",
+      "pid": 1235,
+      "operation": "set"
+    },
+    {
+      "timestamp": "2026-05-24T01:02:00Z",
+      "secret_names": [
+        "OLD_KEY",
+        "NEW_KEY"
+      ],
+      "command": "nokey rename OLD_KEY NEW_KEY",
+      "auth_method": "pin",
+      "success": false,
+      "user": "alice",
+      "hostname": "devbox",
+      "pid": 1236,
+      "error": "destination already exists",
+      "operation": "rename"
+    },
+    {
+      "timestamp": "2026-05-24T01:03:00Z",
+      "secret_names": [
+        "GITHUB_TOKEN",
+        "NPM_TOKEN"
+      ],
+      "command": "gh pr list",
+      "auth_method": "pin",
+      "success": true,
+      "user": "alice",
+      "hostname": "devbox",
+      "pid": 1237,
+      "operation": "mcp:exec"
+    }
+  ],
+  "expected_head": {
+    "hmac": "4178afd367b18f5d8d83fc7c467b31eae3fdbf4f417e298413ba31ee22a82826",
+    "count": 4
+  }
+}

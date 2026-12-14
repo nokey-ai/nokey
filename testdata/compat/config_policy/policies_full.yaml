@@ -1,0 +1,14 @@
+approval: always
+rules:
+  - commands: ["gh", "git"]
+    secrets: ["GITHUB_TOKEN"]
+    approval: never
+    token_required: true
+  - commands: ["/usr/local/bin/*"]
+    secrets: ["AWS_*"]
+proxy:
+  approval: never
+  rules:
+    - hosts: ["api.openai.com"]
+      headers:
+        Authorization: "Bearer $OPENAI_API_KEY"
