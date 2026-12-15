@@ -24,6 +24,25 @@ make lint
 make check
 ```
 
+## Code Coverage
+
+Coverage uses [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), which pairs with
+`rustfmt`/`clippy` as the toolchain's own source-based coverage instrumentation (no separate
+runtime required).
+
+```bash
+# Install once (requires the llvm-tools-preview rustup component)
+rustup component add llvm-tools-preview
+cargo install cargo-llvm-cov --locked
+
+# Run workspace tests with coverage and write a Cobertura XML report
+make coverage
+```
+
+This writes `coverage/cobertura.xml`, which most editors and IDE coverage plugins (e.g. Coverage
+Gutters) can consume directly. Run `cargo llvm-cov --workspace --locked --open` for an HTML report
+to browse locally.
+
 ## Code Style
 
 - Run `make fmt` (`cargo fmt --all`) before committing

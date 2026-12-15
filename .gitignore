@@ -59,3 +59,7 @@ target/
 # Keep Phase 0 golden compatibility fixtures tracked
 !testdata/compat/
 !testdata/compat/**
+
+# Code coverage output
+/coverage/
+*.profraw
