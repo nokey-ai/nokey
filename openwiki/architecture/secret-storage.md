@@ -1,113 +1,123 @@
 ---
 type: architecture
-title: Secret storage and keyring backends
-description: How nokey stores secrets through its keyring.Store wrapper over byteness/keyring. Covers backend selection per OS and via --backend/NOKEY_BACKEND, secret-name validation and the reserved __nokey_ namespace for nokey's own state, caching, the verified rename, and migration of the encrypted file backend's directory.
+title: Secret storage
+description: How nokey stores secrets through KeyringStore, SecretProvider, and LocalTrustStore in nokey-provider. Covers backend selection per OS and via --backend/NOKEY_BACKEND, secret-name validation and the reserved __nokey_ namespace for nokey's own trust anchors, in-memory caching, verified rename, and migration of the JWE file backend's directory.
 tags: [keyring, storage, backends, secrets, validation]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
-  - id: openwiki-source-d88dd56dbc4620bda4c35f1c
-    resource: repo://cmd/root.go
-  - id: openwiki-source-f42f58941c9d73aeae96953f
-    resource: repo://internal/audit/audit.go
-  - id: openwiki-source-b12cba1b5936a1da8739d39c
-    resource: repo://internal/auth/auth.go
-  - id: openwiki-source-a8910515ddd14810ad43f5c1
-    resource: repo://internal/config/config.go
-  - id: openwiki-source-ac1afc23925ae59919b2f8be
-    resource: repo://internal/keyring/keyring.go
-  - id: openwiki-source-fd56d3d8ab88a5981d331175
-    resource: repo://internal/keyring/migrate_filedir.go
-  - id: openwiki-source-182018713d640f72e4f6c64f
-    resource: repo://internal/policy/policy.go
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+  - id: openwiki-source-8feb3adf22028cfb9f6c3a2a
+    resource: repo://crates/nokey-cli/src/app.rs
+  - id: openwiki-source-cfac6aa0d16c4b6baea5a202
+    resource: repo://crates/nokey-cli/src/keyring.rs
+  - id: openwiki-source-b352a8bff92479114391b4f3
+    resource: repo://crates/nokey-core/src/config.rs
+  - id: openwiki-source-aadddba68590e89994959322
+    resource: repo://crates/nokey-core/src/trust.rs
+  - id: openwiki-source-9c243a85e09b99424054b864
+    resource: repo://crates/nokey-provider/src/file/migrate.rs
+  - id: openwiki-source-042949ed74bc5d34f019d9a2
+    resource: repo://crates/nokey-provider/src/store.rs
+  - id: openwiki-source-7571d6e2c57448f313daab00
+    resource: repo://crates/nokey-provider/src/traits.rs
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
-# Secret storage and keyring backends
+# Secret storage
 
-Every secret nokey holds, and all of its own sensitive state, lives in an OS keyring that `internal/keyring` accesses. `keyring.Store` wraps `github.com/byteness/keyring`, a fork that adds Touch ID. Commands get a store from `getKeyring()` in `cmd/root.go`.
+Every user secret and every piece of nokey's own sensitive state (PIN hash, auth failure counter, approved policy digest, audit keys, proxy CA key, migration sentinels) is managed by `KeyringStore` in `crates/nokey-provider/src/store.rs`.
+
+`KeyringStore` separates two traits (`crates/nokey-provider/src/traits.rs`):
+
+- **`SecretProvider`** (async): user-facing secrets (`get_raw`, `get_many_raw`, `set_raw`, `delete_raw`, `list_keys`).
+- **`LocalTrustStore`** (sync, extending `nokey_core::trust::InternalKvStore`): strictly local `__nokey_*` trust anchors, keeping `nokey-core` synchronous with no Tokio dependency.
+
+Commands obtain a `(KeyringStore, KeyringHandle)` pair from `open_keyring` in `crates/nokey-cli/src/keyring.rs`.
 
 ## Backends
 
-`keyring.New(backend, serviceName, useBiometrics, dedicated, keychainName)`:
+`BackendKind` (`crates/nokey-provider/src/traits.rs`) and `open_keyring` (`crates/nokey-cli/src/keyring.rs`) select the backend:
 
-- The service name defaults to `nokey`.
-- An **empty backend** allows every backend the library supports and lets it pick the platform default.
-- A named backend restricts the library to that one.
+- `service_name` defaults to `"nokey"`.
+- An empty string or `"auto"` selects `BackendKind::Auto`, which picks the OS-native backend: macOS Keychain on macOS, `LinuxProvider::auto` (Secret Service / keyctl) on Linux, Windows Credential Manager on Windows, and the JWE `file` backend on other platforms.
+- A named backend restricts nokey to that specific provider.
 
-| Backend | Platform |
+| Backend | Platform / Implementation |
 |---|---|
-| *(empty)* | system default (recommended) |
-| `keychain` | macOS Keychain (login keychain, or a dedicated file; see [macOS dedicated keychain](macos-keychain.md)) |
+| `""` / `auto` | Platform default (recommended) |
+| `keychain` | macOS Security.framework keychain (login or dedicated `.keychain-db`; see [macOS dedicated keychain](macos-keychain.md)) |
+| `secret-service` | Linux freedesktop Secret Service over pure-Rust D-Bus (`oo7` / `zbus`) |
+| `keyctl` | Linux kernel `keyctl` keyring (`linux-keyutils`, user scope) |
 | `wincred` | Windows Credential Manager |
-| `kwallet` / `secret-service` | Linux (KDE Wallet / GNOME Keyring via freedesktop Secret Service) |
-| `file` | encrypted files, password prompted on the terminal (`filePasswordPrompt`) |
+| `file` | JWE-encrypted files in `~/.config/nokey/keyring`, password prompted on the terminal |
+| `memory` | In-memory provider (primarily for tests) |
 
-Selection order (`cmd/root.go` `initConfig`), highest first:
+Previously supported Go backends (`pass`, `passage`, `kwallet`, `1password`, `op`, `op-connect`, `op-desktop`) are explicitly rejected by `BackendKind::from_str` with an error explaining how to back up and restore into a supported backend.
 
-1. the `--backend` flag;
+Selection precedence (`AppContext::load` in `crates/nokey-cli/src/app.rs`), highest first:
+
+1. the global `--backend` flag;
 2. the `NOKEY_BACKEND` environment variable;
 3. `default_backend` in `config.yaml`.
 
-On macOS the library is configured with `KeychainTrustApplication: true` and nokey's Touch ID account and service.
-
 ## Names and the reserved namespace
 
-`ValidateSecretName` accepts names matching `[A-Za-z0-9_][A-Za-z0-9_.-]*`, at most 128 characters. It rejects:
+`nokey_core::trust::validate_secret_name` (`crates/nokey-core/src/trust.rs`) enforces that user secret names:
 
-- names with the `__nokey_` prefix;
-- names that `env.ReservedSecretName` reports, i.e. a name that, injected as an environment variable, would change which code a command runs or where it connects. See [Command execution and output redaction](exec-and-redaction.md#reserved-variable-names).
+- are non-empty and at most 128 bytes;
+- match `^[A-Za-z0-9_][A-Za-z0-9_.-]*$`;
+- do not start with `__nokey_` (`RESERVED_PREFIX`);
+- are not rejected by `env::reserved_secret_name` (see [Command execution and output redaction](exec-and-redaction.md#reserved-variable-names)).
 
-nokey keeps **its own state in the same keyring under `__nokey_`**:
+nokey stores its own state in `LocalTrustStore` under the `__nokey_` prefix:
 
-- the PIN hash and the failure counter;
-- the audit log keys;
-- the approved policy digest;
-- the proxy CA private key;
-- the migration sentinels.
+- `__nokey_pin_hash__` and `__nokey_auth_failures__` (PIN hash and backoff state);
+- `__nokey_audit_key__` and audit chain keys;
+- `__nokey_policy_digest__` (approved `policies.yaml` SHA-256);
+- `__nokey_proxy_ca_key__` (proxy CA private key);
+- `__nokey_keychain_migrated__` and `__nokey_migrated_to_dedicated__` (migration sentinels).
 
-The public methods `Set`, `Get` and `Delete` refuse that prefix. `List` hides it, so `nokey list` and MCP `list_secrets` never show it. nokey's own code uses `SetInternal`, `GetInternal` and `DeleteInternal`, which *require* the prefix.
+`KeyringStore` enforces strict isolation:
 
-As a result, anything that can run `nokey` can't replace or delete the PIN hash, for example to turn the PIN off.
+- User methods (`set`, `get`, `get_bytes`, `get_many`, `get_all`, `delete`, `rename`) reject any `__nokey_*` key (`check_user_key_readable` / `validate_secret_name`) and never touch `trust`.
+- `list()` filters out `__nokey_*` keys, sorts, and deduplicates so `nokey list` and MCP `list_secrets` never expose internal state.
+- Internal methods (`get_internal`, `set_internal`, `delete_internal`, `get_internal_bytes`, `set_internal_bytes`) require the `__nokey_` prefix (`check_internal_key`) and route exclusively to `LocalTrustStore`.
 
-## Reads, caching and access prompts
+## Reads, caching, and access prompts
 
-- `get` caches items in memory for the life of the `Store`.
-- On a store using a dedicated keychain, the first uncached read runs the one-time build-trust hook.
-- A missing key becomes the error `secret not found: NAME`, which `IsNotFound` checks for.
-- `GetMany(names)` reads only the requested values. That matters because each read can raise an OS access prompt.
-- `GetAll` is `GetMany(List())`.
-- `AuthenticatedGetAll` and `AuthenticatedGetMany` add PIN verification first. See [Human presence, PIN and sessions](../security/human-presence-and-pin.md).
+- `KeyringStore` caches retrieved secret bytes (`Zeroizing<Vec<u8>>`) in an `RwLock<BTreeMap<...>>` for the lifetime of the store.
+- On a macOS dedicated-keychain store, the first uncached read runs the one-time `trust_build_hook` (`std::sync::Once`). `list()` never invokes it.
+- `get_many(keys)` serves cached hits and fetches only the remaining requested keys from the provider, avoiding unnecessary OS access prompts for unrelated items.
+- `get_all()` calls `list()` followed by `get_many(&keys)`.
+- `has_pin()` fails closed: any error other than `NotFound` is returned as an error rather than treated as "no PIN configured".
 
 ## Rename
 
-The keyring has no native rename, so `Rename(old, new)`:
+Because keyrings lack an atomic rename, `KeyringStore::rename(old_key, new_key)` (`crates/nokey-provider/src/store.rs`):
 
-1. validates `new` and refuses `__nokey_` sources;
-2. checks that `new` doesn't already exist by **listing keys rather than reading a value**, so no prompt appears;
-3. copies the value to `new` and reads it back to compare;
-4. only then removes `old`.
+1. Validates `old_key` (not `__nokey_*`), `new_key` (`validate_secret_name`), and rejects `old_key == new_key`.
+2. Checks whether `new_key` already exists via `list_keys` rather than reading values, avoiding an access prompt.
+3. Reads `old_key`, writes `new_key`, and reads `new_key` back to verify constant-time byte equality (`subtle::ConstantTimeEq`).
+4. Only then deletes `old_key`. If verification or deletion of `old_key` fails, `new_key` is deleted to roll back so a failed rename never leaves both names behind.
 
-If the comparison or the removal fails, the copy is removed again, so a failed rename never leaves the value under both names.
+Because policy rules match secret names, renaming can change which commands may read a secret; MCP `rename_secret` therefore always requires human approval ([MCP server](mcp-server.md)).
 
-Policy rules match secret names, so a rename can change what a command may read. The MCP `rename_secret` tool therefore always asks the user ([MCP server](mcp-server.md)).
+## File backend directory and migration
 
-## File backend directory
+The JWE `file` backend (`crates/nokey-provider/src/file/`) treats every file in its directory as an encrypted secret, so it stores entries in `<home>/.config/nokey/keyring` rather than `<home>/.config/nokey`.
 
-The file backend treats *every file* in its directory as a secret. Its directory is therefore `~/.config/nokey/keyring`, separate from `config.yaml`, `policies.yaml`, the audit log and session files.
+On every `open_keyring` call (`crates/nokey-cli/src/keyring.rs`), `migrate_file_backend_dir` (`crates/nokey-provider/src/file/migrate.rs`) runs a one-time idempotent migration from `<home>/.config/nokey` to `<home>/.config/nokey/keyring`:
 
-Older releases used `~/.config/nokey` itself. On every `keyring.New`, whatever the backend, `migrateFileBackendDir` moves the old entries:
-
-- It does nothing if the new directory already exists or there is nothing to move.
-- It skips reserved config, audit and session files, dot-files and subdirectories.
-- Each file is copied to a temp file, fsynced, checked by size and renamed into place, and only then is the original removed. A failure aborts with the originals untouched.
-
-Both paths come from `os.UserHomeDir()` plus `/.config/nokey`, not from `config.ConfigDir()`. On Windows they differ from `%APPDATA%\nokey`. See [Configuration](../reference/configuration.md).
+- No-ops if `new_dir` already exists, `old_dir` is absent, or there are no candidate files.
+- Skips `RESERVED_CONFIG_FILES` (`config.yaml`, `policies.yaml`, `audit.log`, `audit.lock`, `chain_head.json`, `session_ticket`), dotfiles, and subdirectories.
+- Moves each candidate via `safe_move_file`: copy to `<dst>.tmp`, `sync_all()`, verify exact byte length, atomic rename, and only then remove the source file. Any failure leaves the original intact.
 
 ## Tests
 
-- `internal/keyring/keyring_test.go` uses `NewWithRing` with in-memory rings to cover names, the reserved prefix, rename rollback and caching.
-- `migrate_filedir_test.go` covers the directory migration.
+- `crates/nokey-provider/src/store.rs` and `crates/nokey-provider/tests/platform_tests.rs`: `KeyringStore` isolation, caching, `get_many`, and rename rollback using `MemoryProvider`.
+- `crates/nokey-provider/tests/compat_file_keyring.rs`: JWE wire-format compatibility with Go `byteness/keyring` file entries.
+- `crates/nokey-provider/src/file/migrate.rs` (unit tests): directory migration and `safe_move_file`.
+- `crates/nokey-core/src/trust.rs` (unit tests): `validate_secret_name` and `InternalKvStore`.
 
-Related: [macOS dedicated keychain and Touch ID](macos-keychain.md), [Configuration](../reference/configuration.md), [Threat model](../security/threat-model.md).
+Related: [macOS dedicated keychain](macos-keychain.md), [Architecture overview](overview.md), [Configuration](../reference/configuration.md), [Threat model](../security/threat-model.md).

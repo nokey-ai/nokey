@@ -587,8 +587,12 @@ fn load_or_create_encryption_key(
             key.copy_from_slice(&decoded);
             return Ok(Some(key));
         }
-        Err(_) if !create => return Ok(None),
-        Err(_) => {}
+        // Only a key that isn't there may be created. Any other read failure,
+        // such as a denied keychain prompt, leaves the stored key in place:
+        // writing a new one over it would make the existing log unreadable.
+        Err(crate::error::StoreError::NotFound(_)) if !create => return Ok(None),
+        Err(crate::error::StoreError::NotFound(_)) => {}
+        Err(e) => return Err(format!("failed to read encryption key: {e}")),
     }
 
     let mut key = Zeroizing::new([0u8; 32]);
@@ -1141,6 +1145,46 @@ mod tests {
                 .insert(key.to_string(), value.to_vec());
             Ok(())
         }
+    }
+
+    /// Fails every read the way a denied keychain prompt does; writes succeed.
+    struct UnreadableKv(MemKv);
+
+    impl InternalKvStore for UnreadableKv {
+        fn delete_internal(&self, key: &str) -> Result<(), StoreError> {
+            self.0.delete_internal(key)
+        }
+
+        fn get_internal_bytes(&self, _key: &str) -> Result<Vec<u8>, StoreError> {
+            Err(StoreError::Backend("the user denied access".to_string()))
+        }
+
+        fn set_internal_bytes(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+            self.0.set_internal_bytes(key, value)
+        }
+    }
+
+    #[test]
+    fn read_failure_keeps_stored_encryption_key() {
+        let ctx = AuditContext::new();
+        let inner = MemKv::new();
+        inner
+            .set_internal(AUDIT_ENCRYPTION_KEY_KEY, &STANDARD.encode([7u8; 32]))
+            .unwrap();
+        let store = UnreadableKv(inner);
+
+        for create in [false, true] {
+            assert!(
+                ctx.encryption_key(&store, create).is_err(),
+                "create={create}: succeeded although the key could not be read"
+            );
+        }
+        let stored = store.0.get_internal(AUDIT_ENCRYPTION_KEY_KEY).unwrap();
+        assert_eq!(
+            stored,
+            STANDARD.encode([7u8; 32]),
+            "stored key was replaced"
+        );
     }
 
     #[test]

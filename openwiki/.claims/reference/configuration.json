@@ -1,28 +1,28 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6fb1b107f5077517f996dfc781cb5f485ba243e13b0acb6a0ec5ecc445558e4f",
+  "pageVersion": "sha256:c4e3aaa135e5da56825cf58f9276151d65af8dd60421de357531023117f000c4",
   "claims": [
     {
       "id": "claim_32c8c17d6f9d4ce183745dedc781692d",
-      "statement": "The config directory is %APPDATA%\\nokey on Windows when APPDATA is set and ~/.config/nokey otherwise, with config.yaml inside it.",
+      "statement": "config::config_dir returns %APPDATA%\\nokey on Windows when APPDATA is non-empty and ~/.config/nokey otherwise, with config.yaml inside it.",
       "evidence": [
         {
-          "resource": "repo://internal/config/config.go#L94-L118",
-          "version": "repo-lines-v1:sha256:6d943327adfd6c8233682d1b4c234c654129b65095105a9b37238ba945ec12a3:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2NTlhNTc2MTRlOTU3ZTZiNjM1MGQ4YjZkMzc2YzBmMTM5MjhjZDU5MjM0ODJmMDkwNDQ2YjdjNjRmMTc5MGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzOWUyM2NhNDZhMDQzYTNkNjM2OWI1OGRmYTQyZTEzZTQ3NzA3OWFlYjViNzQ0ODI2MTY1NWIyZDYyZTVkYzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMzNTJhZDA1OTZlOThhNGFiMGVmYTg4NmFlOTFlYWJlMDJlNTg3ODQ2YzdmNmJmZmM0MzVjYzc5MWM4MzQ3YjIifQ"
+          "resource": "repo://crates/nokey-core/src/config.rs#L184-L204",
+          "version": "repo-lines-v1:sha256:8d9a46f95485e799ec3ebe6850670de97f5132c709fb3942090944c2b237710d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4OGM0MGQwYWFjMDY3YTcwOWI3YjM5Y2ZkYThmN2ZhZGQ4MzRkN2U4OTNjZmQ1ZDY5MTk5ODdmNGE5ZjU1ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJjZGRjYjRmNzg0ODQ1YjFjZjdiNDUxODE0OGU2NjVhZGU3YTYxNWE4OGVmZDY3NGJiOGYxOGJmZjcxMjc1YzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE2YTg4MDk5OGFmZmU5NDE2Y2M2YzFiM2Y4YTY1ZTAyNjdiNTUyZjYxMWFkMTg1MGU2OTAyOTk5MTIxNmNhMDUifQ"
         }
       ]
     },
     {
       "id": "claim_4381e5eb5add433e878aeac68e887cb2",
-      "statement": "The PIN session ticket and the file-backend keyring directory are derived from the home directory plus .config/nokey rather than ConfigDir, so on Windows they do not live under %APPDATA%.",
+      "statement": "The PIN session ticket directory and the file-backend keyring directory are derived from the home directory plus .config/nokey rather than config_dir(), so on Windows they do not live under %APPDATA%.",
       "evidence": [
         {
-          "resource": "repo://internal/keyring/keyring.go#L397-L408",
-          "version": "repo-lines-v1:sha256:e078400566fdaeb19c9fdd8602d98dc44371f30fe7364f283fd272587f0225e6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0Y2RhN2JjYjM4NmQ3ZjJkM2YzN2UzN2RiMWVjMzM3OGE5ZTgyMzM0NzcxNjZmODNhNmNlYWU3NjRkYjExNjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc0ZjkzNDZkZDU1NTcwZDUxZjZiMDZmNmJmMjE1NWQ2Njc0ZDdhMjI3ZDEyMDA4YmI2MTdmMTc3YTdkNzJhOGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljODVjODFjNGNmOWZmODYyOGMxMjFmYjMyZTU5MTdjYzJmNjU2N2FkZWVhOTIwOWI1NTliMzNlZDljMDMyYTIifQ"
+          "resource": "repo://crates/nokey-core/src/session.rs#L87-L97",
+          "version": "repo-lines-v1:sha256:01672f74dbc695ad8b8fa86f8646f997e9e9c15ae2812836b223ef99d011103d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3ZTExZjg4NTZhZDcxZjg3NDk5OGI1YzYwMTZlYTY1MDE1ZWY2MTE1MDZlODA4ZTA1OTlkZGJjOGZiYjk4ZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwMjI2YzQ3YWZkMjA3NTYwMDlhZmQwNDc2ZWM4ZTZjM2ZkZjZjMzc2ZWQxZjA2NmYyNzJjZmFlNDkzOWY3OTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUwYWU0NjdlNjE1YjQ1MWUxMDFjMTRjMzg0MGM2YzBkZTFmZDI0M2M1MWI1YzdmYjMyOTA1ZWNmMGZiYjlhMzAifQ"
         },
         {
-          "resource": "repo://internal/session/session.go#L34-L54",
-          "version": "repo-lines-v1:sha256:c5316693794e4ebecfd558b9e959fab5eaad55adc252e3dc6c4fe95a016202dc:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE5ZTk2YmY1N2E1N2I5MmJkMjJmMGNhNTJiMTBkZTE1ZmU0MWNlZjNmYTMyMzE2Y2M1ZTcyYTZkMDY4NThjZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQxNGFjY2I1OTU2NDUyZGU2MTRjZGU4NTBhNjUxOTQ3M2Q1NDZkMjVjOWYxYmM2ODM2ZTk3NGQ4YjBmMTQ1MDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkMTZlMzlhNGRmNWZjZjAxM2VhNDdhNzE3YThlNmY5NzM0NTM3NDljNmIxZDZmNGE3MmRhMTc1MTIxMTZmY2EifQ"
+          "resource": "repo://crates/nokey-provider/src/file/migrate.rs#L35-L44",
+          "version": "repo-lines-v1:sha256:86879b6791b94eeb0f016aae90b5c7cfa381c32663eb1df7e64716a90a546941:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiN2I5MWMwYjQyMDI3YjJhZWMyY2I3OGZkYmZmNTU3ZjBjYjBkMjhkZjBkYWFiMjFmYzVjMGEwYTBkOWU5NTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliOTYzODZjZmEzOTY5NmZhZmE5MWFmN2M1ZmEyNTFiYmI2NzNlZmE0Mjk5MThiZDdmZDI5ZTU1NjA4ZjBjNWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiN2FjYTVhZDYzODM5MjAwMTVmMWIxM2FkZGRiYzVkZjc2ZjNmOTFjZTIwZDgxNTRjMzkwOThlYzJhNGYxNzMifQ"
         }
       ]
     },
@@ -31,66 +31,74 @@
       "statement": "The audit log directory defaults to the config directory, holding audit.log and chain_head.json.",
       "evidence": [
         {
-          "resource": "repo://internal/audit/audit.go#L35-L45",
-          "version": "repo-lines-v1:sha256:2f3dcfd4d360c8307c60165fa289928a8d332dfeb1a5a9091edb1a890cd537a2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2Njk4ZWQ2OTJiMDQ4ZWQ2NjJkMDI1MjA5ZjY5MDA2Y2UxNGE1MTViZjBkNzZlYjQwN2FiMzE4MTE1N2ZmZDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU5M2QwNGJiMTBlYTVhYzgwZDA4NTVkYTNmNTM3ZmQ2MDVjNzJlMmI4ZGI3Mjg0NGIzMDNkZDFmZGIxMDYzNDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlhYTU0ZjE4ZmQ0NjE5NzdkZGVhOTA2MjA3YzFmN2Q3YzhmMWRiM2YwMzQzN2E4YjQ1ZmU1MTFjMjViOTBhNGEifQ"
+          "resource": "repo://crates/nokey-cli/src/app.rs#L164-L185",
+          "version": "repo-lines-v1:sha256:a5ea6f975041fef65855610cb0b307ca3affcb59ea777e5519e8a5c2502042af:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFhMWM2OGE3MmQzNTg4Zjk3NTI3OTEwMjYzZGQwYTdkYzA1NTgxMTIwN2JhMzFmY2U4YTBmMWVlM2QzZWRjOGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhMjBhMzkzNmY3ZDgxMmU1OWQ3OTIxZWE4ZTVhNDQ0MjI1Y2ZiM2E3ZTVhN2ExMjg2M2M4NDg4ZTU0NTEzMGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc5YzU5NWM2MjI0YjI4YzMxNjcxMzcwMzQ4Yzk4MGZiMzBmOWZkOGU1Yzk3ZTU1ODZhMGY1OGVkYTBkODFjZmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlZThkMDRhZTlkN2FhMjE0ZjBmN2VlYjRlZTJkNDY3Y2M0MTQyNjMyODM5NDFmYTEzMzI3YTgwN2YzZGJmMzcifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/audit.rs#L44-L45",
+          "version": "repo-lines-v1:sha256:ae7af8669080bf54e0dfadc6a394310c17cf39ffad8ae611b0eca0fa94972791:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmY4ZGMxNjE5OWRjNTg4YTdlN2NiMTM3ZTBmMDk5ZmQ2N2RkODkyYzlkN2Y3MTc1YzAyMTdjYzFlMDI4MGQ1ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDZkNjY4ODMxOWE2NDViMWQxZmFhOGIzNDE0YzBhZDVkMThlNmUxNGVhZGIwMjI3M2YyZGM2N2JmNzg5YTg4NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjhiMmI4ZTU1MzA5ZTRmMGYzZmExZjRjNjY2YmU0YWQ2OGUyZDA3YWU2YTA0MzE5ZGJkODExYmY3OTQwNTA5MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmI2ZTFkMTRjOGI5MGE5NGM1NDNmMmI3OGQ2NDJkNDZjNjE4M2U2OWE2YmEzN2M0ZmRlYTQxN2VmMjM3NDI1ZiJ9"
         }
       ]
     },
     {
       "id": "claim_965f2cca85f845c484ac90863bdb8416",
-      "statement": "Default config uses the platform keyring, service name nokey, redaction off, audit disabled with 1000 max entries and 90 days retention, and an auto-detected auth method.",
+      "statement": "Config::default() uses the platform keyring (empty default_backend), service name nokey, redaction off, audit disabled with 1000 max entries and 90 days retention, and an empty auto-detected auth.default_method.",
       "evidence": [
         {
-          "resource": "repo://internal/config/config.go#L72-L88",
-          "version": "repo-lines-v1:sha256:534f7528b61e109b76f36771c34d1d03f1561c78992909b0e47167315af7ae93:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4ZDYwMTg0MjhiN2YyMTU4MzQ3NGFiNDAwZTg0NDg4OGE3MjYyZjEzYTc4OWM4YWU2OTgwNmMwZTRlNWJlMzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgxMGE0ZTE1MzA3ZGY2MmUzODc5ZjY2MDQ5NWVjY2QxOTEwYzI1NGIxYmZlYWZmNjMxNjIyMDEyYjg2ZGI2ZTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwNzU0YTE4MzU4OGM4YzA5YmIzZTNkNDAxY2FmODhkNTU2YzRjN2YyODUyMjk0YzViZDU2NmVkYzU3ODBmZTQifQ"
+          "resource": "repo://crates/nokey-core/src/config.rs#L149-L161",
+          "version": "repo-lines-v1:sha256:2a0f3f3a630df3728bc8bdf6530efd15fbdee12df3b7d16f086af3b637c90728:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzMWViMWY3NWU3NjZiYzA3OWNjMDk3Yzk5MTM1ZGZhYzdmNjhhNzBjMWJlYTQyNzY5NzA5NmFmMjQyYWNhMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRmNjk5MjgwNDY3YzMyZTQzMzE4NTk3ZjYzYTJlZTgzY2NiMjNiODVlNmE3MGI1ZmZmMTg0OGQ1NjA1MWQyNjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1YmI2MGM1NzdlNTQwYmIwZjc4YzMzNDkzMWJiMGM2YjFkZTBmMDczN2EzYTAxMjkzNjRiOGM1YTliMTc1MTIifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/config.rs#L59-L97",
+          "version": "repo-lines-v1:sha256:0ea3301eb8d7852dac32fcf3f1c5817fa1e5a0e272fd75eb9bdd7fc83c20445d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyMWQzYmRhY2Y2MjBjMzlmZDgzMDZmNmE1MWRjMzczNmE1NjZkYjM5ZjBjYmRjMTM4MzdiN2UxN2IwOTFiYzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkNTg2OTBkZjM2ZjNiN2Y0OGY3ODY4NzgyNThiYzU0ZWE0ZjUzMDgyZmZlZjk2NzFiMTc1MTUzMDdkM2M3ZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE1ZjFiZTk1MjgwZDI4MDg3N2I1ZmQ0YTYyYTMxMjFjMDcwMjQxNzdmMWU2YTE5ZGMyZDE0NWVkZmFjNTQ1ZWIifQ"
         }
       ]
     },
     {
       "id": "claim_d02606aa0a264c95ad13e8792ca4aa4e",
-      "statement": "config.Load ignores unknown keys and returns defaults for a missing file, while LoadStrict (used by config validate) rejects unknown keys and invalid or removed auth.default_method values such as oauth and both.",
+      "statement": "config::load ignores unknown keys and returns Config::default() for a missing file, while load_strict/parse_strict (used by nokey config validate) reject unknown keys via serde_ignored and reject invalid or removed auth.default_method values such as oauth and both.",
       "evidence": [
         {
-          "resource": "repo://cmd/config_cmd.go#L45-L60",
-          "version": "repo-lines-v1:sha256:ec84073efa456a05092d90e946764e2838d654a7756837c060c8f2a6f90d3c75:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2N2ZkNmUwY2Q2ZWNmZjA2ODNjMmQzMDk0NGRlNmRjNTQxNjFjNzZjYTUwZDc4NTJjZmEwMDM4MjEwN2VjYzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiYzRjNzQ4NmIzYThlZWNjZjRiY2YzN2FmNjYxZTdlNjU0YzM2ZWU2NWM4NThkZGNmMzM1MzhlYjJmMDRiYjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNiMGU0NjVhY2NiYzc3YmQ0YzMwYjkyMjFiNjQ2NTMzNTkxZGI4OWUwMjVhMzJkMTAxZDc5MjhmOWU0ODhkMzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0MjRiMTI3ZjU5MTYwZDBlZTUxMzcxYTUwM2FjOTI4YTBiODI1MTEzZGU1NTk3ZGI3MDVmNTE4N2FjMzA3NWEifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/config.rs#L47-L71",
+          "version": "repo-lines-v1:sha256:8810377ea049704feeea921ffa28baad0794c9b0553ee6da53d65022d894993f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1Y2UxNmZkMTc4ZjE1MGNmOTc0N2NmODNjZmU0MGEzMjcyYTFkYzBlMzZjMmI4MjA4ZTg2ZmE2YWI0YjQxMzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZhM2UzOTg1ZjhmNjIxYmUyNDMzNWRjN2IyMGMzYWQzZTBiZjZmMTE1NTdmNmU1ZThhMTQ5OWY0ODQ3MzE0ZDkifQ"
         },
         {
-          "resource": "repo://internal/config/config.go#L120-L177",
-          "version": "repo-lines-v1:sha256:d54edef3d5eb369d462c6213abdff601b638836a9626222a8be5f285328ac607:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwZDFkMTljNmMxODM4MDc1Yjc1ZDZhMjc5MTFhZWRhOTA0YjUzZDEyOTIwYTZjNWZhYzgyNjljODI1OTg5OTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRlODllNzM5OWI5MWEyOGU2OGY1Nzk0MzMwY2E2NDJmM2Y1OWY1N2M3ZDQ5NGU2MGU0NTU5YTZjNGMzYWYwMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://crates/nokey-core/src/config.rs#L214-L294",
+          "version": "repo-lines-v1:sha256:7c8ebc322c05e6fe991fc6efe9c66842c796ba37c5fc8c71c8b1350e7d570185:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjOTQyZDVhNGYyMmUzY2ViNDhmYjkyZTM4YTFiMTViYjAwYjdhNzE1OGM3MmE2ZWJjY2RiODg1MTJjYjYxZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNzk2MWRlZThmMmQzMjdlYjBkMWRhYmQ0NTc0OTQxNTdmNTlhM2Y5OTJmYjVjNDMwNmQzOWM5NjcxZDlmZGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
         }
       ]
     },
     {
       "id": "claim_96442e438f764c62b707c180dbef03ba",
-      "statement": "auth.cli_enforce_policy is ignored and retained only so older configs still load; nokey exec always applies policies.yaml.",
+      "statement": "auth.cli_enforce_policy is ignored and retained only so older configs still deserialize; nokey exec always enforces the approved policies.yaml.",
       "evidence": [
         {
-          "resource": "repo://cmd/exec.go#L138-L149",
-          "version": "repo-lines-v1:sha256:582c53928a44af75962cebb2be59227e3631e6ea2b2c322b0ac77332437acfde:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzNmIxZTBlZWI2OWQ4ZjkxMDFjNDZiMmYxNDhmODU5YmQ5NWMxNTQyOTNmMmZlNmY1YjEwN2U2NmU1MGZlOGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1ZWZlNWMzN2E2NGRjYTI3NjU1ZjYyODM0ODkyNGI3NTViMGEwZmI4NjQ1MWRmMzg2ZjE3NTI5Y2QxODJjYWEifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L145-L171",
+          "version": "repo-lines-v1:sha256:cf9de5ff310ae6853434a2026e235f13742295cc13ac5638a4908fc32c3e0a97:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmNzUyOWRlNDM4MmE1OGY4ZWJkNWUzNWZhNDQ4M2U0NGM3NjE3ZmI3OWQ3MDQ0Mzg2NzNkMmFiYjAwNDRiZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1MmY3NGJhODdlZWRlZGMyYzAzMGEzOGNhMTUwNTQ3ODY4OTc1YjUxZDVhYWUyZDRhOTg5NDA3YTdkMTJmN2EifQ"
         },
         {
-          "resource": "repo://internal/config/config.go#L38-L41",
-          "version": "repo-lines-v1:sha256:4065e930df669f28e0f83ad7ad367ac99ab6022c7b0ce7477b9794fbd2128e6f:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTIzNjkxNTVhMzliZTYzYTRlYzc5MjRiZmRkYTkyNTQyY2IyNTJiYTA2ZjdmMTQ2YWM2OTFiOGNhMDllMTNjNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGMxMTQ5YmE2ZjlmOTZjYTJjY2QxNjBhYjY5YzE1N2VhMTJmNTk4MjgyYTViNGRlZWZiNTVhOWNhMDk0ZmQ2MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTIxMDIxMjc4ZmMwZjM2YmNkNzE3ZmVjYzJjMWY2YzBjNWM1ZGM4NmNlOGEzYWE2MTJlNTI5YmQ2MDE0YTNkMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmYxZDYxMTgxZTRhN2ZhNmIwYzMyMmI4MGJhZThiMjBmYWEzMmUxOGIwMTcyMmUzZTU0YTE5MGVlYTc4YmRhOCJ9"
+          "resource": "repo://crates/nokey-core/src/config.rs#L123-L124",
+          "version": "repo-lines-v1:sha256:9aa17b07db1582e1072ffa401a91763e56c194b0607b9325105d6e5e884b1193:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjQ5YTRiZTQ3MzI0YTZiYTdmYTMwMTgwODg2NTYwMTAzN2Y4NzIyMzRlNDc2ZDU1YzA3ZTk1YTNiYjRlMGM4OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDI2ZmZjZDNjNjI5ZTViNDIxYTY3NjY4YzZlODQ3ODVmNzlmMGZiOWM5MDgxYjQ0MGUzMDBjMWI1ZjIzNmVhNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWE2NWRiMTk2YjllMDhhMDJlYWUyNjE5ZDFkNDIxYjEwNDUxNWIyYjc2ZWJlOGM0OTdkYzVhMTBhOWE0ZDEzYSJ9"
         }
       ]
     },
     {
       "id": "claim_97df89dbe1524edfbe629704a786a559",
-      "statement": "auth.session_ttl defaults to 15 minutes and is capped at 8 hours.",
+      "statement": "auth.session_ttl defaults to 15 minutes (DEFAULT_TTL) and is capped at 8 hours (MAX_TTL).",
       "evidence": [
         {
-          "resource": "repo://internal/config/config.go#L31-L31",
-          "version": "repo-lines-v1:sha256:c66dee9db1db4417d0aff98de6046af854aa76f01d48b8e38eae677498febb44:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzY2ZGVlOWRiMWRiNDQxN2QwYWZmOThkZTYwNDZhZjg1NGFhNzZmMDFkNDhiOGUzOGVhZTY3NzQ5OGZlYmI0NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzY2ZGVlOWRiMWRiNDQxN2QwYWZmOThkZTYwNDZhZjg1NGFhNzZmMDFkNDhiOGUzOGVhZTY3NzQ5OGZlYmI0NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWU4YzlmZDZkMmIxN2VlMWVlOGY1MWU0NTBhMjUxYmFmZWY2NDMwNDQxZmZiZWQ5ODA0ZDJiYzNkYmNmN2JjNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmYxYzcwNDVjNmE4ZTk5MDAwOTQzMmIxNTVlZDQ4YWJhNGIzNjRjZDk3OTZhNGMyZTJlNDMwMmE3ZDVjMjBmYiJ9"
+          "resource": "repo://crates/nokey-core/src/session.rs#L27-L32",
+          "version": "repo-lines-v1:sha256:3741d58c045499111bc59e2ba5a39cce9c07f8a9c32c0a9034feea0ddfdfc7b6:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGViN2EzYjBjNGUwODE4YzVkOTg3NGI2NjkzNThhM2M2ZTdkNDNmMDJmNDYzZGQzMzE5YmViN2Y4ZWFkNThmZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2FmMGQwMDBhYWE3MjBiNjc0MDU5MjA0ZmI4ZDI2YTU2ZmU3ZWQzZWI5ZmU4ZGE0OGNjM2UzZjdhZWYxOGM1OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2RjZTUxNjA2ODk5MWVmMzkwMzc4OWEwYmM2ZTVkYWIyMjZkNWRmMTQzNDE5NWE3NzdlZDNlNWQ4ZWE4N2MwOSJ9"
         },
         {
-          "resource": "repo://internal/session/session.go#L195-L197",
-          "version": "repo-lines-v1:sha256:522a6338e75f00998a06315320009875184d698faf5a6ab7a431164c0ba51202:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTZlMjU3ZGFiMzY3YThkMGUwNTMwNWZkZmVlYzhkYzBkM2M3NjZlMTdkYWJkY2ZiM2NmMjg2MGM1ZTIxNzQzMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWRiNGRmZjUyMjZlYTEzOWI1Y2E3YzM3Y2I1YWRjZjhkNGFlODkwMzg1ZjYzY2I2NjM4NDUyODllMjJiNzMwMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTYzMWI2ZTJjYTA3ZDhiYWYwZWI0NGU3NDlkYmY0OTBiMzkyZTNhNTM0ZWY2MTAyMjc3MTE0NmNkZjlhZjFhMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2Q2NjdlYTI0NDBhNGQ2NTkxYjhmYjY4OWFlYzc1ZTQ5ZGQ2MDZjM2ZhNjBiNDRhZGNlYmQ4MzcwMmZhMDVkZSJ9"
+          "resource": "repo://crates/nokey-core/src/session.rs#L349-L380",
+          "version": "repo-lines-v1:sha256:ca5f6be89ffd38e795f19b7c198b6a855ae98a62ed4f9e7e9314d5d935b62a69:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViNmIxMWZmZDVlOTExNTFkZTA4ZTMyNWIxZjkzMzMxODZkYTIzZGE5YmM5NGEwMjMwNDkyNmM1ZmZiZWQxNWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjNTU3ZmYxODBhZTI4ODhjYThlNWJhYzJkMDJmMzhmZmRiNjA4YWQ2NzBmNTFlZTlhMzRlZTJhMzY1MDBlMzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxYjM4ZjFmN2ViZDhjZTBiZmY0NTA2NmRiNTkwZTk2ZTFjMzZmMTcyNDQxYmYwMTQyODAwNGQ2MTA4ODkyNzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFiNDAzMjQxZTliODI1ZWQ5ZjU5MzBhZTZlNGFiNWM0MWE1ZDEyMjBhZWRjY2E1ZDI1NjRjODhiYzcxMDExOGQifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-19T03:41:24.016Z"
+    "at": "2026-12-14T04:57:08.761Z"
   }
 }

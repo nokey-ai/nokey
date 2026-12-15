@@ -1,164 +1,180 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:27cb5a581de8cc9a8ea250f6a86e7e02c35884bfc3004e4263ade68e1afc9d65",
+  "pageVersion": "sha256:5e5db714d7e9f9db52014b7a63334456751e497aa5b6920a2d589a0ac3b2d1c3",
   "claims": [
     {
       "id": "claim_6fd01ddfd63d49eba5186dea304928cb",
-      "statement": "nokey mcp serve serves the MCP server over stdio with elicitation enabled and panic recovery, wiring a Handler with the keyring opener, a hot-reloading digest-approved policy store, elicitation approval functions and the audit recorder.",
+      "statement": "nokey mcp serve runs NokeyMcpServer over stdio via rmcp, wiring a Handler with a per-call keyring opener, a hot-reloading digest-approved PolicyStore, elicitation+presence approval gates, and an audit recorder.",
       "evidence": [
         {
-          "resource": "repo://cmd/mcp.go#L103-L110",
-          "version": "repo-lines-v1:sha256:1a4a09f64178630275f0904588befa44d2f30f22aad394b54877e1f4bae1388f:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGVkOGJkYjEzYjI1N2M3YTEyYjM1OGNjZjIzNjk1ODRiOGUzYzM2MDIzYjA5OTE0ZThhOTBmNGI1MTliYjU2MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2ZhYzE4YTNiNTQ5ODY5MDRjMjc3OGE0MGNmNWRlYzRmZWJjNTYyY2U1ZGE5OGU1NjcyYzFlYzY3NjlhYjYxOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmE4YTExMjEwZDE4ODYyZDdlN2MwYzY1YmE1N2FkMzBkZDExNDc3MDY4OGE4ZDNjY2VmMDkzMWQ0YjVkMjZkMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjEsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSJ9"
+          "resource": "repo://crates/nokey-cli/src/commands/mcp.rs#L143-L209",
+          "version": "repo-lines-v1:sha256:7e07fc2413c1d0269262789af14a60e97c8c577d278da88a85878121d1534028:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM5Nzk4MWVhZmE1NmI1NGJjZjU1YzdiOWU1ZDZjMTc2NmEyNmY0ODg0MWFjMDBiYzkxNzc3MTAzN2NjMGZmYzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM4MWM1ZmQ2YzhhZDRmM2VhZWJhMTRlZDhjMGRkZTJiNDc2OWIzMTUwZmZkYWI2NTBmNGI1YzU0NTE1MzZjYjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUyMjAyNjE1ZDZkZWQ2NDBiMDQwM2RlYmY1Y2U5ODFmNjVlYzhlNzZiZGFlODY2NmI3ZmZjOWU1NWI5ODg5MTcifQ"
         },
         {
-          "resource": "repo://cmd/mcp.go#L56-L87",
-          "version": "repo-lines-v1:sha256:d9683544c1fed5efc134e55f8d2bd43b127e885c04afc85e7abb70ef3cdf1345:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0NGYyNTYwZTk4ZWEwMDMzNjhjMGZkNGMwYzMxN2I5YmM1NmMxOTg0NjQ5OGJhZGNlMzgyMDVlMzg3NDk0OTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3OGFjZTk3ZmQ4OGI5YmZlNTc4NTk1ZTFhOWQzODhiNTVlYjM0M2U3YjQ3ODljYzQ3M2RhODFmOTM4ZGIyMDYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzZWVlMzgwNWJiMGE1MWVkZjE5M2Y5ZjY0N2RkODRlYjBjMmEzYThiZmY3MGVlNWI5MjljZDU5N2EzMjZmMTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlhYzIwOTFiMWYzNzFiMDQwNGFlMmQzMTZjY2IxZDY4ODExYjljYzRiMjJhMmY2OTcyOGI0NDM2MDJmZWU0ZjcifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/mcp.rs#L217-L240",
+          "version": "repo-lines-v1:sha256:037ed5720e5853236f0df4db625bc39a45364024a2b9a6ee3f5c84aa202c22d3:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzNzRlODNlZGYxMmU3ZWZhNWMyYTViNjJkMjdiNTcxMWMwZWI0MDdlYTBlNGQwMmViMTZiYTJkOGQ1MTM5MDEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-mcp/src/server.rs#L113-L140",
+          "version": "repo-lines-v1:sha256:e345bf48fe7750a826037dba6f2ea128c1130d98efe5ed39d021f6d3f7820269:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1MGIwYmU4ZmJiYWEyYWRiMWYxMDlkYWIwNGFkZjg4NGI4ZjFjN2RmNzRjNDQyNmM4MjBkNWYyZjBkMDBlZDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjExODNmMWIxMThkNWU2YzgyOWZlZDBlOTgyZDk1YmNiODgyY2RjNDkxZmExYzFjZjk2ZDY1MmQzYWZkYmY4MjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1YzZmZmMzMTZlYzM3MGRiNTU5ZjQ1ZmI3OGE3NGEyMmVlODE4YWE0ZDY2MjUyZDkwNGU0OTEyNWRlYmY1MjQifQ"
         }
       ]
     },
     {
       "id": "claim_24e382ffb3454b7192604b099905269e",
-      "statement": "The MCP server registers seven tools: list_secrets, rename_secret, exec, exec_with_secrets, mint_token, revoke_token and list_tokens.",
+      "statement": "The MCP server registers seven tools: list_secrets, rename_secret, exec, exec_with_secrets, mint_token, revoke_token, and list_tokens.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L179-L368",
-          "version": "repo-lines-v1:sha256:580d7df6b0f3ec9e8d053ccd01679c14c2e6bc682804f355a68978764a23cc0b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0MjU4OWY4Yzc5MjViZWQxMzE4N2IwN2I5MTgzOWFkN2U0MmZiYTllMGQyY2UxZDZiNDQ1MzZjZjM4NzQ4MjMzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlMGJkYzM0ZDkyM2FlMjU3MmRkOWNmZWUzNmIxMTk0OWU5MTg5YmViMGUzNjM0N2UwY2QwY2EwNDRmOGYwNjk1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhNDI1YzAwNzAxOWE2YWRlNWRjZDdiMjA0ZTkxMDRjZmRkMGI0MGFmYmQ3MTQ2ZjE3MzJmYjk4MmE4MWUxZWM0In0"
+          "resource": "repo://crates/nokey-mcp/src/server.rs#L168-L423",
+          "version": "repo-lines-v1:sha256:d8b2da07e11933559b02566df4c0d157ff19f74978aaff72646183735971e151:eyJzZWxlY3RlZExpbmVDb3VudCI6MjU2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzYmU3MzAwZWFjMWE5ZDVlOWM2OTUwNzY1YTZjZjM2NjRlMjM4M2Y3MTVmM2IwOTE3ZTczMjU2ZWQzYWYyMmI5IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2MDYzYzRkMWFmOGNkODliYjBiZGQ3NjU3ZmZjYmY2ODA2YTYxMGQ3OWQ2YzhkNGMzMDdjMjQxZGYzOTAwNTIyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         }
       ]
     },
     {
       "id": "claim_e9e484be2b2644dabacabad5cfa6b158",
-      "statement": "Exec output is redacted against every secret value the MCP server has read during its lifetime, not only the current call's secrets.",
+      "statement": "Handler::redaction_set accumulates every secret value read during the MCP server's lifetime so every exec call's output is redacted against all previously read secrets, not only the current call's.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L113-L119",
-          "version": "repo-lines-v1:sha256:60cb0f1153f92d37846020097007db10c9cfaf005cf99273d7e09d3802a2f8b2:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDM0NTJmMzA0OTZiMGY1M2NjYzRmNWQwOGI0OTVkYTNhMDdiNjdiNDYzYjkxZGM1MTA5NDQ0Y2ZjYjA3MTFhOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjQxMThlNzFlMGRmNTdkYjZiNWE2YzYxOTczNTM4MDBjYTUwODliMjMzMDI1YmEwYzBkMDczMjc0Y2NiNzg2YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGJiOGRlMmVmZTJmZGFlMjk3OWE4NmViNWEyOWI3MDA3NWU5M2Q5NTk4Y2I4Y2UyYzRlOTNmM2MyODI0MjBhZCJ9"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L1170-L1182",
+          "version": "repo-lines-v1:sha256:7e6888615653a35114e88203eee8e84937773592f66da5db6ca1daa857a864fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxZjAwYzM0NjIzYWU3OWM3OWUzNDI2M2Y5MmYxNWE4ZjAzNjMwMjM2NWU5ZjE5ZWE2NTQ4MWU1NGE0NzQ3ZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkxN2Y2NjQzZTA5YzEzMjg1NjlmNWJiZmM5OTY5MDUwZWUyNjM4NGQwY2YzNzk2MzVhYTFiNmEzZDU2ZWI2Y2MifQ"
         },
         {
-          "resource": "repo://internal/mcpserver/handler.go#L154-L164",
-          "version": "repo-lines-v1:sha256:ba030c4ce581933120cc964714fe3eb7c139f3cc70c2b9cc19345c9137ba9d96:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjNmRhNTRlNDQwOTYzYjIzNmRmMjNhNzc2ZDdhYjZhMDU5MjFlZDFlYzBlZWRhNTliNmQ5ODcwOTliNjI1ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM0MWYzODY0YmJmNDZlMDJkNjQzNmMxMDg2YjVjMjg4ZGRkZWI4NjYxMWYxNmVkOGNhZTA5ZTIzM2NhMGY4ZWYifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L165-L165",
+          "version": "repo-lines-v1:sha256:0a98bd4fd3550491113b96f55e8483547920c4bbfc33e339612fa681662c08a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGE5OGJkNGZkMzU1MDQ5MTExM2I5NmY1NWU4NDgzNTQ3OTIwYzRiYmZjMzNlMzM5NjEyZmE2ODE2NjJjMDhhNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMGE5OGJkNGZkMzU1MDQ5MTExM2I5NmY1NWU4NDgzNTQ3OTIwYzRiYmZjMzNlMzM5NjEyZmE2ODE2NjJjMDhhNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTZiYzc5ZjcwZTJhNjE2ZDllZGI4MDMwOWU0YThmZTI5OTNhNzRlNzIxMTRhNTkzMWRjNDRmZjQzNWYzMzk1YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDRkNmJkMjIyODdiMzhjMmQ0MTQxNWY0N2VjYmY2NTQ4MGRmZGE5NzkxOWM2ZGNhYjJjMjE2NTZhZmZjMzVkNiJ9"
         }
       ]
     },
     {
       "id": "claim_569462dbca164c08a2127231f9088e96",
-      "statement": "MCP exec enumerates names, filters them, enforces policy and the token/approval gateway before reading any secret value, and does not use PIN authentication.",
+      "statement": "MCP handle_exec enumerates secret names, filters them with env::filter_names, and enforces policy and the token/approval gateway before reading any secret value, without using PIN authentication.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L441-L544",
-          "version": "repo-lines-v1:sha256:eb37c0b1b91f7172108b45a3b77f39d6aaa983173eb09845b15b943aa014d194:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzYzljZDMyYjA3OTQ5ZWI3ZmM2YzRmYjk0NDFlNjQzMjYwMWFkMzMyYWNkNDNiMTE0OGUxNTUwZTg4ODc1Y2MwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0N2RjZTliNzY3YzM5NzU2ZGQwMjA0ZjAwMzMyMjE1OWI0NmQ2Y2NhMWJmMzEzODc5YTlhMzc4ZTVmY2Y0ZjVjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIwZWRhNjMyNWYyY2FmYTZjZmNjOTU3NmUxMWYxNzM5NjgxYzk3MDkzZTg4YmMyN2IzZGJkYTRjMDZmMmNjOGY0In0"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L414-L576",
+          "version": "repo-lines-v1:sha256:50b244f1003f33d0d9437928e8a41232cf6919d85c6ad5c9d0d5be962b4ca6e4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmZjUzMmE2ZTkxNjIxZTE0NzY4NmJhZTZiYmYwZTQxMzZmMDVhOTRmZjFjMmViNjBjMGEwNzVhYjJhOTBlZTI3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0ODkzZjQwZTM3ODFlYjg5NmM4MmQwNDZhMDgwNjdhMTFlMzVjZGYyZjFkZmFmMjZmZWE5MGI4ZGI2Njc2NDEzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI5ZjEwM2E5NjQxMDA4ZGE0MDI1MmI5MzFiNGU3NmE4M2NjYzA0ZDU4YjE3N2RjZjdkNjUzMDRmYTIxNjIyNDFjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4ZWViMDA3ZTg2NjNhZTM5MWEyMGNjYmEwNWI3OTRiMDUzYWFjZTQ5YjQ4MDA1YWY2YzM1ZTc1M2RkY2M0YmVlIn0"
         }
       ]
     },
     {
       "id": "claim_663a2696282c41bfb982dc27d2a9e71b",
-      "statement": "exec_with_secrets rejects placeholders in the command, derives the secret set from ${{NOKEY:NAME}} placeholders in args, checks policy before opening the keyring, resolves placeholders only after approval, and does not put secrets in the child environment.",
+      "statement": "handle_exec_with_secrets rejects placeholders in command, derives the secret set from ${{NOKEY:NAME}} placeholders in args, checks policy before opening the keyring, resolves placeholders only after approval, and does not put secrets in the child environment.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L546-L645",
-          "version": "repo-lines-v1:sha256:91bb69546f4413c6e08f669c38dc13cf6509c8ed1304f34d7478f3e90dfc2085:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiYzU2MTNjOTMwMmRhZWRjYTMxNjI4ZTIzYmQ2ZjljZDg0NzU3NTI4ZTA3ZmZkNmE0MWZhNmU2MTZhZThhYzRmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhMDUzNzhlZTMxZWJjMGExNDJlYjgyNjY3MmZhOTZiMTk1OTU4NmU1NTI0NjM2MmIzMGEwYzY5OTllYzdkMGU3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1ODgxZDcyYzQyYzQ2NzM4MWEwMTIyNjVkNTQ3ZmE4NDAzMGJjOWJiMmNjN2M1YjFiYzQ1NGVkMzJiNzg4ZWRlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3NzJlZjZkZDdhZDcwZDg1NWI3ZDQ5ZTQ4ZmRkM2NkYzI3OTVhMjBlYjFlMGNhODdkNTY1OGNkNDMyM2IxMDllIn0"
+          "resource": "repo://crates/nokey-core/src/placeholder.rs#L7-L65",
+          "version": "repo-lines-v1:sha256:e68c7b98017076ebddda41ac82906ca1af1a6075dbc4a1c9403bd59c8842ba51:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4MTEyZDAzZjNjNDhjMDAxZTM5YTQ3ODUxNTEwN2RlMzIwMTc2YTJlNjk1Yzk1NTE1ODY4MmIyYjRiYTNjN2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzYWRlYThkZGVmN2Q5NGFmZjNkY2YyOWJjMDRiMjM2ODYwMDE1MWQyYjFjMzBiZWY2YzM4MmMxZTdlN2Y5NjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
         },
         {
-          "resource": "repo://internal/placeholder/placeholder.go#L10-L58",
-          "version": "repo-lines-v1:sha256:f615154dd178481d765f083acb21f021d6fff4052f0d25d8582102d2188ba34f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExNTg2MzM3NGFhODZjMzg2YjgyOTJhNjE4N2I0NDllNGM1NmYxNzE3ODhkZTA4MDU3ODE1YjNjOThjN2IyMjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkNWRlNjczOTBjZTMyYmZmZWYwZGU5NjRjMWM3MjAwOTk1ZDY4Y2EzZWVjYWRlYjNkZDA5Yjg3MmE1NGViNzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L578-L769",
+          "version": "repo-lines-v1:sha256:2d4c36cd96dc00179d5d7ae484c4b03472ee9dbb586b2be77741ed2f31671dbe:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmZDExMTBhYzhiMGJjMjcyODc5MmI0ZjcxNzhkYTdmZDQ4NzZmZGQ1M2Y3NjJjY2NhZDE4OWNjNDJhMDI2Y2UwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0ODkzZjQwZTM3ODFlYjg5NmM4MmQwNDZhMDgwNjdhMTFlMzVjZGYyZjFkZmFmMjZmZWE5MGI4ZGI2Njc2NDEzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiMGQ4MjFkYzBiOTg2ZTdiYmViN2YzYjkzOTg4NjUyMzYwMmZmNzIyMWRlN2I4ODdmZGE1ZTVlYTdlNDI0OGQ2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyMTUzNjg4MTgxZGI0MjBlY2RlYTYzZDY3MDBhM2I4Yzk4MzEwODAwODQyMWVlMGQ2ZGM1NDc2NjE3ZGU5YzhiIn0"
         }
       ]
     },
     {
       "id": "claim_29848dc89aee434d8771bc1432e9805b",
-      "statement": "Both exec tools refuse calls that inject no secrets, since nothing would gate running an arbitrary command.",
+      "statement": "Both MCP exec tools refuse calls that would inject zero secrets so they cannot be used as an ungated arbitrary command runner.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L1018-L1018",
-          "version": "repo-lines-v1:sha256:8b6eba8b535b8cf432afb4282348ebda64758acdea4d586774321514dd641204:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGI2ZWJhOGI1MzViOGNmNDMyYWZiNDI4MjM0OGViZGE2NDc1OGFjZGVhNGQ1ODY3NzQzMjE1MTRkZDY0MTIwNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGI2ZWJhOGI1MzViOGNmNDMyYWZiNDI4MjM0OGViZGE2NDc1OGFjZGVhNGQ1ODY3NzQzMjE1MTRkZDY0MTIwNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGUwOWRjN2JlMTNhOTUyODMyMDlmMjNlMDI3NTQwYTdkYzViN2I2NWIyMjYzZmZiMTI4ZTNmM2U0NjE5M2U0YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjlhMmJiNWFhMjIyNDI5NjIzYjdiMGU2N2E0ZTE5NTE4YmM3NmM4ZjAyZjA0ZmQyNTExODQ3MmJjZjFkZDc5ZCJ9"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L44-L44",
+          "version": "repo-lines-v1:sha256:da7bf4374cc93435fd5dabbe0d88096b77245e5e8f19628f573b82354ed99ba0:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGE3YmY0Mzc0Y2M5MzQzNWZkNWRhYmJlMGQ4ODA5NmI3NzI0NWU1ZThmMTk2MjhmNTczYjgyMzU0ZWQ5OWJhMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGE3YmY0Mzc0Y2M5MzQzNWZkNWRhYmJlMGQ4ODA5NmI3NzI0NWU1ZThmMTk2MjhmNTczYjgyMzU0ZWQ5OWJhMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2Q2ZTkyMGJkMWRlOTliZGU0M2Y3YjhkMDA5MzcwZjdlOTJlODQ4MDkzNjMwOGJkNzUyZjljNjAwODA4MzE3ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjAwNmNjOTNkMDlhZGQ0ZDYzZWViNDg1ZGY1N2QyOWNlOTFhZjA4Yzg4MmJjMjM0ODIxMzA1Yzg3MThkZTI0MiJ9"
         },
         {
-          "resource": "repo://internal/mcpserver/handler.go#L492-L494",
-          "version": "repo-lines-v1:sha256:1c02adab6362307e3ccc062772f33c35fc01b5bb7f58ce7ec88d0049d5134ab0:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTY4ZTc1OTc3YmFhNGY5YWQwMzQzZDBiOGIwYzZiZmYyMWJjNjljOTMyNDNkOWViMWIyOWY1ZGYxMmQ4Yjg5OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjdjZGE4MmRhNjA2MjM4ZTA1ZTYyMzk5NTY5YzVlZTAzOTkzNDE5NjQ4YWU1ZDQzYTJiZjhjZDYzNDdmODI2MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjQ1NDMzZGY1ZTlmMDNhNjAyYzk4NTQ2NjIyNDQ3MDAyYWE2M2Q4MmI2ZWJmZDkyNjQ2MjVlYzA2ODYwMDUzNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWNlNTJkOTMzZWFmMjdkYmZiZWE3Y2Y2OTU4MWNjOTRjMDc0NTU1NDM0Y2IxZWM3YjkyN2E5ZTQyZjljN2Y5NCJ9"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L480-L482",
+          "version": "repo-lines-v1:sha256:49fe388cf9eccf2777c635a12d57abb2eb6b5d0673b57473a688cfbe4ea17cda:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDBlMGRmZTgyZWE4ZWZiOTRjNDg5MjlmN2VhNzdhOTJjMGMzMzQ1YjEyNDY5MzM3NmQ0NmFlMzk2NDBjYTI0NSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTZiMDQ0OTE0Njk3MjJlODM2M2E5NGU0MDQ0NTM4ZTAxM2EyYTIxN2UzNmIxZTU2OGJhNjBhY2I3YjRjOGYyZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjQ1YTdjZWNiZjFlYTJjN2I1MjA1OWYwM2FkOTA2NTZiZDAyZTkzZDE4MWQ1MzA2YWIwNjFkN2YxMWU0NmViZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTNlODY4ZGUwNmZkOTA5ZGIxNmRkZmFjOTE5Yjk2MTYyMTFhOTA2OGE1ZjlkYzFlY2FkZmVmZTQyMGM4MDQwZCJ9"
+        },
+        {
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L612-L614",
+          "version": "repo-lines-v1:sha256:49fe388cf9eccf2777c635a12d57abb2eb6b5d0673b57473a688cfbe4ea17cda:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDBlMGRmZTgyZWE4ZWZiOTRjNDg5MjlmN2VhNzdhOTJjMGMzMzQ1YjEyNDY5MzM3NmQ0NmFlMzk2NDBjYTI0NSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTZiMDQ0OTE0Njk3MjJlODM2M2E5NGU0MDQ0NTM4ZTAxM2EyYTIxN2UzNmIxZTU2OGJhNjBhY2I3YjRjOGYyZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmM2NWE2ZWMzNjQzMzdhYjgzNWNhZDg3MWIxYzI5ODA1YzJkMTE4M2YxMjg3ZjRmZTM1OGQ2YzkyZDYxZmRiMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTcxNGZmNTQ5YjIxNTM1M2Y2NmYxMGM3ODRlOGRmNzQ5YmFmMWM4OGFjOTFmODlkMWRkMGI0MGY0YmM5ZTljOSJ9"
         }
       ]
     },
     {
       "id": "claim_a0dd19c07ef9461393fb34e10f3a7830",
-      "statement": "The token/approval gateway checks an explicit token, then the cached session token, then token_required policy, then requires approval for any secret access when no policy exists (or per RequiresApproval), then session grants, then optional auto-mint, then a per-call prompt that can be remembered.",
+      "statement": "check_token_or_approval evaluates an explicit token, then the cached session token, then token_required policy, then requires approval for any secret access when no policy exists (or per requires_approval), then session grants, then optional auto-mint, then a per-call rememberable prompt.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L756-L828",
-          "version": "repo-lines-v1:sha256:09910d04d28a2abff02561f320b7a722416990bafc5f335ce4ebdf4adfd59d3b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjODEwZGJkMTgyMDllZjg0NmMyOWUxZDYyMjNkOGI1ZDk1NzU4NGEwMmQwNjlhZGZjZjdmM2Y4Y2MxZTRkNzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI5YTRhMWE4ZTljZmJiYTcwYzc4NDc3ZGJkOGJmNjcxNWVhMDgxNTAxMDc1MTdjMDIxNzQ0NGUxNTQ2ODJiMmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVhN2NlNmI1ZThhMDFmNmQwNzkwZjYwOGI5MDhhZmQxZTZlNTZlNzMxNWMzZDY0ZmE1ODE5MThkMzcwZjU3OTAifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L915-L995",
+          "version": "repo-lines-v1:sha256:9d0d22660d71e35ed7a5cc2591bc3be28f2a16ef81a39dc835a26ec0b3090313:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkYTZmZTkyNjE4ODYxZGFhYTA0NjkyMjQ4ZTQyZWZhMTY4YWU5NjliNmZhNWRjZjU5Y2UxOGU0MDdkNWJiOGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjYjk1MDUzZWI2YWE3ZTE3OGE2ZWNkMjk3YjlhZjJiNTRhZjNjZTFmMzg4YzkwYjA4ZmU2YjhiMzllYTg0NGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwZTI2YWY2ODY0ZDk3MDYyNjA1ZDUwNDVkOGM3YjZmMjI0MzBlNTEwZWIzNmU4YTNmYjk3ODU2MjQ4ZGVlNTgifQ"
         }
       ]
     },
     {
       "id": "claim_199ce802dc3a4f2d9fe6923aeff7a522",
-      "statement": "Auto-mint prompts once for a 1-hour unlimited-use any-command token covering all stored secrets, serialises concurrent mints, times the prompt out after 3 minutes, and a declined auto-mint still requires the per-call prompt.",
+      "statement": "Auto-mint prompts once for a 1-hour unlimited-use any-command token covering all stored secrets, serializes concurrent mints via a watch channel, times the prompt out after 3 minutes, and falls back to the per-call prompt if declined.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L35-L46",
-          "version": "repo-lines-v1:sha256:90f17aaf1a69d9ac4032e0523317ce65a984e55ee97d75e9cf03dfb080418b3d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwZDk4NmIwZGY3ZTljNDdhYTc4MmIwNjYwOTQ2OWJjOGVlY2E0NzYxMmI4MzhjZjgyOWRkYTRiY2RkZDMzMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MTk3NmM5YjhlYjRjYWU5Y2E2ZDA4MjNjZWE2MTAyMWI5YmEyMzNkMDQwY2Q3MWNiMWEyNzkwZDdhMmQyOGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI5Mzk1ZjBhNWE4NTAyN2E4ZTBjYzMwNDJlOTUzOGZlOWQ4YWIzMDdmMDg1YmZiYzhmZmZhY2NmZDdkZTBkZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwOTgxODA1ZjYyM2MyYTk3OTllNmZiZmZmOWRmNGU5N2UzMTgxMDFiZTQ2NTQwZjVmYjM4OWUwYWIwYzEzNjAifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L1020-L1151",
+          "version": "repo-lines-v1:sha256:8cfe286efd9ad8cd47308f707d0611734402a907fadd2cefbe82624122b89b69:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyZjUxZjkyN2ExZDcwMTFkYTNkMjMzZjQ5NDI2OGY5ZmU4OGYzMWE3MGQwMjhlMWYzZTcwYzllNmI0MzJjYmYzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1MDcxYzZlOTIyZDY0ZTNjMmQxMmQxYjQwMDg0YzMxY2M0ZTc4MDdmYjQyZTdmNzIyOWNjODg2MDVlN2ZjOGI1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJkMDRiYzM1Y2VhZTM3NDk5ZjgxZDIzNTcyYjJhNmUxOGZjZWU3NjgzYzUxMjFhZjgzNzM0NzE3ZTFhYTgwZmE0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2NjUzZDc1NjFlNjAzNGRlZjE2MzgzNDE2ZDYxMTIxZTM2MTVhYTE0NzQ0MDZkZjA5YTQxNmYwMTgyZDZkNDExIn0"
         },
         {
-          "resource": "repo://internal/mcpserver/handler.go#L805-L814",
-          "version": "repo-lines-v1:sha256:fadcf6b88ef5df19832f7db10501c6835339ab94905156d7d1370b308466d352:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4NTAzNjEwNTk1ODY5MmI1ZmFjYzRhY2ZlNGMxNWRlYjZhNjA2ZDc3MWZkZWEyOGU2NGJjZWM2NmIyZmYzMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3NmVmYWQwYmE4OTgyMThjNmVlNDM0ZmY0NzI4NzcwYWNjMjdhZGY3ZGVjNzRlOTMzZmE4MDBkMzZjM2VmY2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRhNWI5MDMwMmJhYmNhY2Q2YTg4ZmNkMjgwY2E3ZjA4MTY2NWM2YzMyODk4YTA0ZjFkMDY1OWY1NmE2MGI3NTcifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L39-L42",
+          "version": "repo-lines-v1:sha256:6a49f260a7012265157582381e86071c5cd6325697a87074482eaab82daa2ad6:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ1MTM5M2NmMjg2NGZhNTMzMDRhYjc3MmY4ODE4MTVlNmM4MTQyNWMzNTM3ZmI4NDRmZGYxZjEwOWFjNjkzZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDQ3OTY3YTc1NjI1NTU2NjVlYzJiODkzOTM4YzBlNGIwODAzZGUxYzliNmUyOGNkMDFjMTY0OThmOTE5Mzc3YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGZlOGM2ZjY3NjZmMzgyNmZhNjI2ZWQzNWQ4YzA5YTkyOWUzZGFiZTc5YTExNTA0ZDQ2ZWUzMjJkZjRmOTQ2ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTg3NGRlYThlMWZhNjc3ODA1ZTg1Mjg3YmQzN2E5OGFlNjI2MmI0N2ZkNWY3ZDQ2OGE1MzJhZDMwOGFlMjhiYyJ9"
         },
         {
-          "resource": "repo://internal/mcpserver/handler.go#L894-L972",
-          "version": "repo-lines-v1:sha256:2e1354bd16b9c6afb05a4f6700c8b1051834b4f6cde0b761474001aa4729c3c6:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlODllNWI4NDg2ZmY3OTgzN2YwNGE3MTM1OTM5NmJlODIyNzA5NWUwMWU3M2U5NDgzN2UxYmVjM2E0ZDk2YjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1OWRjODIzNzM4NmMwNzUzNTExOGU3Y2MyNzU2ZjY1MDZlZDVlMWE0ZDUxN2Y1NzVhZTMwOWNiMTE5ZTA2MDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1NTA2ZWY5MTQxNTYxYjY2MTlkOTkyMDk5YmFmMGVhZjliYWI0YzcxMmE2ZjQ3N2E0MjQ0NTI3ZTdkNzRkNTUifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L965-L974",
+          "version": "repo-lines-v1:sha256:03cc880c6f7e460f23a984ef3fbd74ce851c59f82c0051e3d5a88ff5f8a99871:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzNDAzMWFiZTI4ZTMxOGQ5Nzc5MDBmYTU1NWIxNWQ5ZDYyNzRlNzgzZDljOWM0ODE3NGFkNzg3NGQ4NWIxMDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyZmNiM2M4YTY2M2U5MzZjYTFiOWFmMWM4OTUzYjJjOTlkYTU0N2Q4Yjc0MDhkMmVhYjJhY2M3MWFiODFhN2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlZTJhYjMwZWUyYmFkZGM5MDRjMzNmYzlkZDA5ZWU4MTVjNDVlZWY2NWUwNjFiNzA1YTAxYjIwZDFiOTQ3NmMifQ"
         }
       ]
     },
     {
       "id": "claim_3432d424bbd04164adb8a3df35b56164",
-      "statement": "mint_token and rename_secret always require an approval prompt; revoke_token records only a fingerprint of the token ID in the audit log.",
+      "statement": "mint_token and rename_secret always require an approval prompt, and revoke_token records only a SHA-256 fingerprint of the token ID in the audit log.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L370-L419",
-          "version": "repo-lines-v1:sha256:883ebf480b59fd34f38634bc0cf64e734c7814ee11d4e4e1aeee047a22cf238a:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwMWQzOTc3Y2JkMGZhNGZlNTUwMjQ4MTk0N2RkNjk4N2JkNzgyZjllMzU2ZWI3ZmIzZWU1YzQ5MWMxMjQ4YmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBmYzVkOGVjN2Q1M2E5MTkzMzI1NjYzZGMwZTdjYmZiZDgzZTg3ZGY3N2UxYzk2NmI2NjU3ZmU2NTc4NDBlMGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhZDg2OGE2NGFkOTM3YTNlNTRiMjVkNDhjZjdlN2M3NmVkYTEwZjYwZGZkN2QwMWE0Yzc2YTRiNGRhYjVkOGYifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L370-L401",
+          "version": "repo-lines-v1:sha256:16e711cbf6d9dd2488336454138c3192e923ff4b60673a7148335d76c75e8189:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0YTcwMzY5OTQ1M2E4ZjRiZTY3ZDA3NmJlZDkxY2RhMzg2YjVkYzMyNGZjMzE3MGQ4NzljNDc5NWZkZjUzYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkM2Q3MDdmODlhZGNhYjA0NDQ5YWMwYTZlNTZjZGQ4NGRlMjM2ZjIwOGUzNWE3YWRmZGZmMmI1MzgwODM1NTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFmYzc2YzM3ZmY5NDM1OTZmMTNlNGI2MmY1YmJmYmI5N2EzNWEwNzViMzFmNDMwYTIyZjBkYTk2ZTAwZWZlZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjMzU1OWUyZDUzZWNkYWIzMWMzN2JiMDhhNDE4ZTdkNWRiMDY1NTY4YzE0YzcwMWYzY2NlZGRjZWRmOGM5NTEifQ"
         },
         {
-          "resource": "repo://internal/mcpserver/handler.go#L648-L726",
-          "version": "repo-lines-v1:sha256:835e2e31fcdde27c1fd5f30200d25ffce504a1701d9a75eefae3c4cf6a8fd1c5:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2MDdlNTYzZDNmMzAxYmUxMjQ3YWI5MTA0ZjljYmMzNzE3ZjNlMTQ1MGMyNWVhZGIzOWU3Y2EyODczZGNkYzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliMWU0NDIxZjE0NWU1YzBjNmFhYzE4NGEyNmI2NjBlN2VlYWI5YmUyMDc5NjE4OWQ1ODdlYjQ4MTkzODhiMTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUwNjUzODNiMTViYjI3ZTI3ODZhMDM0NTM0NDhhYzE1ZDA2YzUwMDY1M2IyNjZkZDY3OTI5MzYxZjNiZjQyZWQifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L815-L841",
+          "version": "repo-lines-v1:sha256:19ee232c2ce18c670259a5f027c37084854b41b56c7288cb8038986763bfa59a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0YTcwMzY5OTQ1M2E4ZjRiZTY3ZDA3NmJlZDkxY2RhMzg2YjVkYzMyNGZjMzE3MGQ4NzljNDc5NWZkZjUzYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3NmM3NjNlMmYzZmVjMDkzMTc1NmE5ZWE0ZjNiNGY4MDMwZWM0NjY5MjM3OGNkZmJiYmU1MDY3NTBmYzgwNDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3ZWIxYWM5MTRhNDBmZTQwYWJjMDM4MzMzZGYwMDcyMDEwY2JhYWM2M2UyMWM2YWVlZGQ0YWJjZjVkMWUzY2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0MTBlMzEzNWM3OTlhNTMyMjJhZjdhOGQ1MTYxNDFiODQ0MDM3N2U1NzcxYjU2NGM0NWQ5MmE1ZWY3M2ZkMWYifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L867-L882",
+          "version": "repo-lines-v1:sha256:726a55a01722d6c1b99eeb43d9f48039ebdbe5d480d350ce071422746ee1190f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0ZWYzZjkzNmU1M2MwZTI1YjA4MTVkM2U5NjY0ZmVmMDdiYzE5MDBhMjIzYzE1NmNhZDk1NDcyNTNmMmNmMjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQxNDBiZDFjODI0ZjllZDM2Nzk1M2I4OWIzNjYzMWU1Yjc1NDAzZTI3YTI4MmUzODg2NGQwMTdkYmRjYWFhMmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExYTc3YjY5YzA2YzM1YTBjYzNmYzY2MmVkOGM1MDU5NWFiMWQ4MDVlMmE5ZWVhYTRiZGFlNDkzYmE0Yzc2MWYifQ"
         }
       ]
     },
     {
       "id": "claim_79eb072d19ea4426b02bd79ceef514b0",
-      "statement": "Exec options validate cwd as an absolute existing directory without '..' and forbid it with relative command paths, reject reserved or secret-named env extras, and give the child no stdin unless supplied because server stdin is the JSON-RPC transport.",
+      "statement": "exec_options_param validates cwd as an absolute existing directory without '..' and forbids it with relative command paths, rejects reserved or secret-named env extras, and gives the child Stdio::null() stdin unless supplied because server stdin is the JSON-RPC transport.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L1026-L1109",
-          "version": "repo-lines-v1:sha256:160022970fcef4562f599842a4b4d0541d343ef8d40baa54bf88598cdb777862:eyJzZWxlY3RlZExpbmVDb3VudCI6ODQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkODhiYjJmODMzNTU2YWQ0OWJhNzI2MjY5ZWJmMDY2NGJkYTJlZTM3MWJkYTNjYTlmOTA0ZDRlOWJjZTVhNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiOWZiMDYwZGZmZjQxNDM4MTRmMDJmZjAwMGRhNDdjNDQ3MzZiZDgzODhiM2U4YThhYjlmYjgzNzczMzJhODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3MzUzZjM4N2FmZDgxMWU4OWY1NmQ0ODNlZTA1MTI1NmM2ZDhkYmI3MTg0ZmIxYzgwMGY3ZjM5YWVjMzA1N2MifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L1401-L1457",
+          "version": "repo-lines-v1:sha256:aabbc9ffea1e83a6f0eb4b09aea590492a6dc22e8a2cd285750d70b8593bfd3c:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1NTFhY2VkODQ5NzEzNDY3MjEzOGJiMmJmMWNkODczMjJkNGU5ZTE5NzM2ODlkZGY1ZTA1OTE3ZWRjOTJiN2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxOTY0MjRmMzU2MWJkYjRmZDYwMjRmZmVhN2JlNDAwZWQ1YTQ4NmViZTU3NmZkMmY4NGNlYzgzNzBhOWQ0MjYifQ"
         },
         {
-          "resource": "repo://internal/mcpserver/handler.go#L1149-L1161",
-          "version": "repo-lines-v1:sha256:83150f07077023bb739220c967f14dc66f5be624f79662835c9553563e68e2db:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyM2U3NjE0NGJlMTljZjg3NzkzNDNkMTZjNTM2YmFjODkyMTM3NTUyNGZkOTRlYjVlMDhkNDkzN2IwNWUwMDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY4YWY0N2Q0OTI4YTJlYTU0N2YwM2ZmM2NkMzQzNGI4YzgzZGQ5ODJjNDgyYjA0MTUxZGI3MmY5NzJkZmM5NGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYjVmMTVjODAxNWQwYWVhZWNmOTkwYTUyMDE0MWM0OGQxNzA1MjQxNzQyM2E1YzI1MDdmMzlhNTkxMzQ2NWEifQ"
+          "resource": "repo://crates/nokey-mcp/src/proc.rs#L220-L224",
+          "version": "repo-lines-v1:sha256:2e6111b1c887c8d71a1420a72a62c9cf568c6b23718a0a1bb07a26ca272892a1:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjI1MzU2YjdmNGY3ODZhNmQ1NWJiMjAxYTJlMTQ3NjFhM2IyMDI0M2IyMzliNzI5YWFlNmEzYmFlMGI3NWY5OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzkyOGQ5ZmE1M2U0MTgyYzYwMmNkNzUzMDIwN2M5ZTllY2E3YTk0ZmFlNjQ3N2EwMGRhZWJjZWUyNjI3ZmIwNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMThkZDUyYWFhYjg1NTIzNjBjYzYxOTA3ODZiYjU3MmZmNThmMTUzYTkzZmFhMjlhMmM3N2E5OGRhNzE4YTE3YyJ9"
         }
       ]
     },
     {
       "id": "claim_25127ea84aea48e286d3bde9078e31a8",
-      "statement": "MCP exec timeouts default to 30 seconds and are clamped to 300; on Unix the child runs in its own process group which is SIGKILLed on timeout, while on Windows only the direct child is killed and WaitDelay bounds the wait.",
+      "statement": "MCP exec timeouts default to 30 seconds and are clamped to 300; on Unix the child runs in its own process group which is SIGKILLed on timeout or cancellation, while on Windows only the direct child is killed and KILL_WAIT_DELAY (2s) bounds exit and pipe-drain waits.",
       "evidence": [
         {
-          "resource": "repo://internal/mcpserver/handler.go#L1152-L1206",
-          "version": "repo-lines-v1:sha256:2d1a94707af95ac4d26edf08c894195472f70d3947ec8e9d062655b196e8cbe0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBkYTY3NDZmMWY0NjcwYjZlZDc4MGM1YzE0MTMwYmZiYTNkN2U1NWU0Y2RhZWQ4NDEyZmNmZGUwYmU3YzAyYWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRlMTM5NjdkZTVjZTE4YWYzYjQ1YWFkYTVkNzMwMWI5OWFjZWVhMTQwOTk0ODFmNDc5ZTdiYWJiZTIyZmY3NGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyYzQwYjNjMjNiYmU5YWJjYWZjNGUxYmZiZWU3ZjFmZDM3OTM0NzBmYzQ1ZmY0MjI0YjM5YTQ0NDFkMGZkMGMifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L1387-L1399",
+          "version": "repo-lines-v1:sha256:d63455bcc0c5a1be5792e66ebb1bdfee23bd0726d0031146e69ce3b47b77f764:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyMGMwYWE2YWFiOThjZGU0ODcwOGZjYTEyOTk4YTQ0OTQ5N2MwZmVhMTI1NTUyMTBiZDE4ZmE3ZTA1OWQ5ZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI0MjI1NTExNDk5MGVkZmZkZDc0MmEwZjM0YWYwMzMxNTQ2ZTdkOWJlZmJiN2Y0ZTBkYjRhMjBlZGJiMDBlNmMifQ"
         },
         {
-          "resource": "repo://internal/mcpserver/handler.go#L995-L1004",
-          "version": "repo-lines-v1:sha256:2765227cec0d336fdd58d9ebbb24e15b7e9c3a985c43de1ca1f13b29e291f985:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzZWFjYzJkMWZlMzU0ZGNjMWExNmYzZDQxNDQ5ZDJlMzM4YjQyMjE5MWVkMTRkM2FhZDRiZDY3NmM1MDRlOTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0MzQwMTY3NDJhZjg0ZmMxOWVmOTQxY2U1N2RhMDk3MTMyZjQ4NDRlMmM3MjU0NjlhMWZmZDYyMTAzZGYwNDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNlNzk5NTA1NDBiNDRmNjNjZjg0MzI0NTcxMjczZTU5YzVhYzIwZWRmZTQyMWExNjA2YmMwYjJlMjM4YzEyODEifQ"
+          "resource": "repo://crates/nokey-mcp/src/handler.rs#L33-L36",
+          "version": "repo-lines-v1:sha256:ddc7c320d70f4bffcf3d807d5724ac4b091cf9d965bb0d7ec4aa55eeda057c64:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWNlNDlmZjQzNTllOWM3OTRkZTY1MDE1M2FjZjcyNDRmMjUyNjQzYzVhODhmYjk5ZTUwNjc0NGZiNWRmZjlkZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDViOTRlOTg5YTM5MmVhYzFjZjdlODgwOTQ2Mjc2NGU4N2FjOTU5NjBhNDk0MmMxMjA1MmRmZjdmODAyMzY4MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjlhNGFlOTE2MWI2ZTM5ZTIwMDcwZDg5MmQ2ZjE5YjAzYmFlYjE3YjFhY2IyMzY2M2MwOWE5MzM0ZDUxOTczOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTc5MTY0ZGFjNTY0NjRhNzNmNDg0ZjIzZTIzOGE3MTI2M2VjM2UwZWVmNWQ0Y2VhMTYxYjY0MjM4NWNmZTExOSJ9"
         },
         {
-          "resource": "repo://internal/mcpserver/proc_unix.go#L10-L18",
-          "version": "repo-lines-v1:sha256:35676d028e747e401c02d93b22ee78ecdd024356fc4ef40b98619b781b19caa4:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTYwNGJhMjNmYjJkYTZmNzMwMDJkZGNhOGY2MmNiZGVhMjQ0OWMyNzQzMzQzMmY5M2FhYzY3M2VjOGJiZTRhOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWZhMzNhYmQ2ZmRhNGE2MjU5ZDBmZTQ0ZmVkYjkyMWVhNGMxODc1N2YzMzhlYTM4YTYwYjQyOTE2ODAwN2IxMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+          "resource": "repo://crates/nokey-mcp/src/proc.rs#L17-L17",
+          "version": "repo-lines-v1:sha256:8371b4631595a4628978fbabda27af0f99890c8136a8ab2984207244f16d6aa0:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODM3MWI0NjMxNTk1YTQ2Mjg5NzhmYmFiZGEyN2FmMGY5OTg5MGM4MTM2YThhYjI5ODQyMDcyNDRmMTZkNmFhMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODM3MWI0NjMxNTk1YTQ2Mjg5NzhmYmFiZGEyN2FmMGY5OTg5MGM4MTM2YThhYjI5ODQyMDcyNDRmMTZkNmFhMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzZjOWJhNDczYjI5NzQzZjk0MWZjZDY4MGFlOWI2NGE2NDY4YmViNWQyYjU2MTgyNGEyYzM1NzRlZDYyZDU3YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODRkM2JjOTZkMGU1MGRiMzRiNWI5ZmU4YWFjN2ZkZWZlMTRjMGYwNTBjYmZhYWRhZjNiMWUxYzc3MjY5M2Y0NiJ9"
         },
         {
-          "resource": "repo://internal/mcpserver/proc_windows.go#L7-L9",
-          "version": "repo-lines-v1:sha256:9d62ec476ee4f3ef1706adbca60aca2c636c2ea82a4a377b9726dc265dac6df1:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDY4MGYwMjY1ZjNjZTQyZjA1MTlkYzAzNDYzMTY5NTRlZWI4YzM0OWU5Y2MyMmIzN2E0NjMyOTMzYjZjMmY4NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDNjNTkyYWY2ZTZlNjhlMWM2ZTZkOTFiOWVkOTUxMTYwMzg1NzQwZjM2MDJmODU2YWExZDY3YjIxOTEyZDQzNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGE1MTMyZGE0OTg5ZWI1OTFmZmQzZDFiOGYxZTllNDVkZDRmNWJhNTEwODNkYjdmMzU3YThmMTEzNThjN2EzOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+          "resource": "repo://crates/nokey-mcp/src/proc.rs#L183-L199",
+          "version": "repo-lines-v1:sha256:0a7ed60b01211605dc24eef122bc9af04b66ae7e70037223d0b67530f93dd300:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkM2FjMmEyYzIyYjQ0N2I4MjYzZTEzMzBiZTJkNDljZmM4NTk1NjRkYzBjYWQyYzc1OTFjYTcyMWY4MmUzZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJlNjY1OTg1OTY0Zjk3MzcwNTljZDgxOTdkNjU0YjRiODViOGFjMTRiNjczMzliNTI4MjYwYjU1Y2EzZDE2MmYifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-mcp/src/proc.rs#L228-L340",
+          "version": "repo-lines-v1:sha256:4823e93f18c9e6ed4661ce6dc9b2822bedc83dbe440fe060bcfadf0f91754b7a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyNzY4MzYwOTQ3MzRiMGVkYTRkZGEyNzA5Nzc1NmM3MGU2YzkyMzY2NjAwNGEzNDcxNzE1Y2NiZmMyZTJhYTZmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0ODkzZjQwZTM3ODFlYjg5NmM4MmQwNDZhMDgwNjdhMTFlMzVjZGYyZjFkZmFmMjZmZWE5MGI4ZGI2Njc2NDEzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOGRkNTJhYWFiODU1MjM2MGNjNjE5MDc4NmJiNTcyZmY1OGYxNTNhOTNmYWEyOWEyYzc3YTk4ZGE3MThhMTdjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyMDk2ZmNkZTk1YTBmNjE3ZmNmMjExNGUwOWM3MDRjZTZjZGI1ZGNhYzc2ZWJjM2YzNjMwOGFjZmZiYmM3YzgxIn0"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-19T03:41:24.016Z"
+    "at": "2026-12-14T04:57:08.761Z"
   }
 }

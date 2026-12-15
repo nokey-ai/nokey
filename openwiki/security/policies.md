@@ -1,125 +1,115 @@
 ---
 type: security
 title: Policy file
-description: The semantics of policies.yaml. Covers rules mapping command patterns to secret patterns, approval modes and token_required, how commands are identified (bare name versus absolute path), how a missing policy differs from a policy with rules, digest-based approval through `nokey policy approve`, and hot reload in the MCP server.
+description: The semantics of policies.yaml in nokey-core::policy. Covers rules mapping command patterns to secret patterns, approval modes and token_required, command-key matching (bare name versus absolute path), fail-closed behavior with or without a policy, keyring-anchored digest approval via nokey policy approve, and hot reload in PolicyStore.
 tags: [security, policy, approval, rules, digest]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
-  - id: openwiki-source-964e771d97b07ae87895d623
-    resource: repo://cmd/exec.go
-  - id: openwiki-source-31ea7e709d44c5057c633918
-    resource: repo://cmd/mcp.go
-  - id: openwiki-source-e9128ad481b0314f89a5b104
-    resource: repo://cmd/policy.go
-  - id: openwiki-source-8dceeaab570f47a79d558efd
-    resource: repo://internal/mcpserver/handler.go
-  - id: openwiki-source-182018713d640f72e4f6c64f
-    resource: repo://internal/policy/policy.go
-  - id: openwiki-source-f2de8c67e6c7d35204796bf4
-    resource: repo://internal/policy/store.go
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+  - id: openwiki-source-a104a942dc17a8534fd0a3ca
+    resource: repo://crates/nokey-cli/src/commands/exec.rs
+  - id: openwiki-source-9625b408445509cde4538042
+    resource: repo://crates/nokey-cli/src/commands/mcp.rs
+  - id: openwiki-source-4f8e147f778323d21d398589
+    resource: repo://crates/nokey-cli/src/commands/policy.rs
+  - id: openwiki-source-77ff8364f6101bc999f66d62
+    resource: repo://crates/nokey-cli/src/commands/proxy.rs
+  - id: openwiki-source-99ea5dcab92dbbb12d979708
+    resource: repo://crates/nokey-cli/src/gate.rs
+  - id: openwiki-source-c43902835364c54ec179cde7
+    resource: repo://crates/nokey-core/src/policy.rs
+  - id: openwiki-source-0b7a13486ae93a3b0282ac7d
+    resource: repo://crates/nokey-mcp/src/handler.rs
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
 # Policy file
 
-`<ConfigDir>/policies.yaml` says **which commands may receive which secrets**, whether a human must approve each use, whether a token is required, and which hosts the proxy injects headers for. The code is in `internal/policy` (`policy.go`, `store.go`, `proxy.go`) and `cmd/policy.go`. An annotated example is in `examples/policies.yaml`.
+`<config_dir>/policies.yaml` defines **which commands may receive which secrets**, whether human approval is required, whether a session token is required, and which hosts the proxy injects headers for. The implementation lives in `crates/nokey-core/src/policy.rs` and `crates/nokey-cli/src/commands/policy.rs`. An annotated example is in `examples/policies.yaml`.
 
 ```yaml
-approval: always            # global default for rules that don't set one
+approval: always            # global default for rules that omit approval
 rules:
   - commands: ["gh"]
     secrets: ["GITHUB_TOKEN"]
     approval: never         # no prompt for this pair
   - commands: ["/usr/local/bin/terraform"]
     secrets: ["AWS_*"]
-    token_required: true    # MCP only: needs a minted token
+    token_required: true    # MCP only: requires a minted token
 proxy:
   rules:
     - hosts: ["api.openai.com"]
       headers: { Authorization: "Bearer $OPENAI_API_KEY" }
 ```
 
-Validation:
+Validation (`validate_policy` in `crates/nokey-core/src/policy.rs`):
 
-- Every rule needs non-empty `commands` and `secrets`.
-- `approval` must be `always`, `never` or omitted.
-- Proxy rules have their own checks ([Secret-injecting proxy](../architecture/proxy.md#rules-in-policiesyaml)).
-- Bad files are rejected when loaded.
-- `nokey config validate` and `policy approve` parse strictly and reject unknown keys.
+- Every `Rule` must have non-empty `commands` and `secrets`.
+- `approval` must be `always`, `never`, or omitted (`ApprovalMode::Unset`).
+- Proxy rules are validated by `validate_proxy_rules` ([Secret-injecting proxy](../architecture/proxy.md#rules-in-policiesyaml)).
+- `parse_strict` (used by `nokey config validate` and `nokey policy approve`) rejects empty files and unknown YAML keys via `serde_ignored`.
 
 ## Evaluation
 
-All three run per secret against `policy.CommandKey(command)`, and the **first matching rule** wins.
+`Policy::check`, `Policy::requires_approval`, and `Policy::requires_token` evaluate per secret against `policy::command_key(command)`, and the **first matching rule** wins:
 
-| Question | No policy (`nil`) | No matching rule | Matching rule |
+| Question | No policy (`None`) | No matching rule | Matching rule |
 |---|---|---|---|
-| `Check`: is it allowed? | allowed | **denied** (`Denial`) | allowed |
-| `RequiresApproval` | false at the policy level (but see below) | **true**, which fails closed | `rule.approval`, else the global `approval`. Only `always` means yes. |
-| `RequiresToken` | false | false | `rule.token_required` |
+| `check`: allowed? | allowed at policy layer | **denied** (`PolicyError::Denied`) | allowed |
+| `requires_approval` | handled by caller (see below) | **`true`** (fails closed) | `rule.approval`, falling back to global `policy.approval`; only `always` returns `true` |
+| `requires_token` | `false` | `false` | `rule.token_required` |
 
-A call asking for no secrets is always allowed.
+Empty `secret_names` are always allowed.
 
-**No policy still means asking a human.** Both the CLI and the MCP server treat a `nil` policy, while secrets are involved, as **needing human approval**. Without that, deleting the policy or its digest would remove every gate:
+**No policy still requires human approval.** Both `nokey exec` (`crates/nokey-cli/src/commands/exec.rs`) and the MCP gateway (`crates/nokey-mcp/src/handler.rs`) treat `pol.is_none()` with non-empty secrets as requiring human approval (`confirm_human` on CLI; elicitation + presence on MCP), so removing `policies.yaml` or its digest can never remove the human gate.
 
-- `nokey exec` requires `confirmHuman`.
-- The MCP server prompts for every access.
-
-So "no policy" means *allowed if the human approves*, and a policy with rules means *deny by default*.
-
-**Denials** carry a hint for the agent. The hint names the rule to add and says to run `nokey policy approve` in a terminal.
+`Denial::hint` tells the agent which rule to add to `policies.yaml` and to run `nokey policy approve` in a terminal.
 
 ### How commands are matched
 
-`CommandKey` leaves a bare name such as `gh` as is. A path is made absolute and cleaned, and **never reduced to its last element**, so `/tmp/evil/gh` is not `gh`.
+`policy::command_key` leaves bare command names (like `gh`) unchanged, and converts path commands (containing `/` or `MAIN_SEPARATOR`) into a lexically cleaned absolute path **without reducing to the basename** (so `/tmp/evil/gh` never matches `gh`).
 
-`MatchCommand(pattern, key)`:
+`policy::match_command(pattern, key)`:
 
-- `*` matches every command.
-- Otherwise, a pattern **without** a path separator matches only bare names, which resolve through the nokey process's PATH. A pattern **with** a separator matches only paths.
-- Matching uses `path.Match` globbing.
+- `"*"` matches every command.
+- Bare-name patterns match only bare-name keys; path patterns match only path keys (`is_path(pattern) == is_path(key)`).
+- Matching uses a pure-Rust `path_match` implementation matching Go's `path.Match` glob rules (`*`, `?`, `[...]`, `\`). Malformed patterns match nothing.
 
-Secret patterns are globs too. Malformed patterns match nothing. Tokens and "don't ask again" grants use the same `CommandKey` and `MatchCommand` ([Approvals and session tokens](approval-and-tokens.md)).
+`TokenStore` and MCP session grants reuse `command_key` and `match_command` ([Approvals and session tokens](approval-and-tokens.md)).
 
-### Where it's enforced
+### Where it is enforced
 
-| Path | Check | `token_required` | Approval |
+| Path | `check` | `token_required` | Approval |
 |---|---|---|---|
-| `nokey exec` | yes | refused outright: tokens exist only in MCP | `confirmHuman` for `always` or no policy |
-| MCP `exec`, `exec_with_secrets` | yes, before any value is read | must present a token | elicitation, then presence ([MCP server](../architecture/mcp-server.md)) |
-| proxy | rules come from the policy | — | `always` not allowed; `proxy start` itself asks for human confirmation |
+| `nokey exec` | yes | refused outright (tokens exist only in MCP) | `confirm_human` for `always` or when no policy is loaded |
+| MCP `exec`, `exec_with_secrets` | yes, before reading values | must supply a valid token | elicitation + OS presence ([MCP server](../architecture/mcp-server.md)) |
+| Proxy | rules come from approved policy | — | `approval: always` rejected; `proxy start` asks `confirm_human` once |
 
 ## Digest approval
 
-`policies.yaml` is a file any process running as the user can rewrite. **Edits therefore take no effect until a human approves them.**
+Because `policies.yaml` is a user-writable file, **edits take no effect until a human approves them**:
 
-- `nokey policy approve`:
-  1. parses the file strictly;
-  2. prints it with its SHA-256;
-  3. asks for `confirmHuman` ("approve policies.yaml (sha256 …)");
-  4. stores the digest in the keyring under `__nokey_policy_digest__`;
-  5. writes the audit entry `policy:approve`.
-- With no file but a digest still stored, it asks the human to approve running **without** a policy, then deletes the digest.
-- `LoadApproved(dir, digest)` applies the file only if its digest matches. Otherwise it returns `NotApprovedError`. There are two cases:
-  - **edited or never approved**: the file exists but its digest doesn't match;
-  - **removed**: the file is gone while a digest is still stored.
+- `nokey policy approve` (`crates/nokey-cli/src/commands/policy.rs`):
+  1. Strictly parses `policies.yaml` via `policy::parse_strict`.
+  2. Displays the file and its SHA-256 digest (`policy::digest`).
+  3. Calls `confirm_human` (`"approve policies.yaml (sha256 <prefix>)"`).
+  4. Stores the digest in `LocalTrustStore` under `__nokey_policy_digest__` (`DIGEST_KEY`).
+  5. Records audit event `policy:approve`.
+- If `policies.yaml` was deleted while a digest is still stored, `nokey policy approve` asks `confirm_human` to approve running without a policy and deletes `DIGEST_KEY`.
+- `policy::load_approved(config_dir, approved_digest)` applies the file only when `digest(&data) == approved_digest`, returning `PolicyError::NotApproved { path, removed }` for edited/unapproved files (`removed: false`) or a deleted file with a stored digest (`removed: true`).
 
-What each caller does when the file isn't approved:
+How callers handle an unapproved policy:
 
-- **CLI** (`loadApprovedPolicy`): `exec` and `proxy start` fail with "failed to load policy: … run 'nokey policy approve'".
-- **MCP** (`policy.Store`):
-  - At startup an unapproved file isn't fatal. The server warns and runs with **no policy**, so every access prompts.
-  - On each request `Current()` stats the file and reloads it when the mtime, size or existence changes, or while a file is waiting for approval. The approved digest is read from a fresh keyring each time, so an approval made in another terminal takes effect at once.
-  - A reload that fails (malformed or unapproved) **keeps the previously applied policy** and warns once.
-  - `Get` is lock-free (`atomic.Pointer`).
+- **CLI** (`gate::load_approved_policy`): `exec` and `proxy start` fail immediately with an error instructing the user to run `nokey policy approve`.
+- **MCP** (`PolicyStore` in `crates/nokey-core/src/policy.rs`, wired in `crates/nokey-cli/src/commands/mcp.rs`):
+  - On startup, `NotApproved` is non-fatal: logs a warning to stderr and runs with `None` (so every secret access prompts for approval).
+  - On each request, `PolicyStore::current()` stats `policies.yaml` and reloads when existence, mtime, or size changes or while approval is pending, reading the approved digest from a fresh keyring store each time so an approval in another terminal takes effect immediately.
+  - On a failed or unapproved reload, `PolicyStore` keeps the previously applied policy and warns once until the file or approval changes.
 
 ## Tests
 
-- `internal/policy/policy_test.go`: evaluation and command keys.
-- `store_test.go`: reload, pending approval and keep-previous.
-- `proxy_test.go`: proxy rules.
-- `policy_fuzz_test.go`: fuzzes `Load`.
-- `cmd/policy_test.go`: the approve flow.
+- `crates/nokey-core/src/policy.rs` (unit tests), `crates/nokey-core/tests/compat_config_policy.rs`, and `crates/nokey-core/tests/proptest_policy.rs`: rule evaluation, `command_key`, `path_match`, `PolicyStore` hot reload, and proxy rule validation.
+- `crates/nokey-cli/tests/cli_integration.rs`: `nokey policy approve`, `exec`, and `proxy start` enforcement.
 
 Related: [Approvals and session tokens](approval-and-tokens.md), [MCP server](../architecture/mcp-server.md), [Secret-injecting proxy](../architecture/proxy.md), [Threat model](threat-model.md).

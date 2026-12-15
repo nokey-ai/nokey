@@ -1,134 +1,118 @@
 ---
 type: architecture
 title: MCP server
-description: The nokey MCP server started by `nokey mcp serve`. Covers its seven tools, how a Handler is wired with injected dependencies, the per-call order of policy check, token/approval gateway, secret read, redacted run and audit, ${{NOKEY:NAME}} placeholders, exec options, timeouts and process-tree killing.
+description: The nokey MCP server started by `nokey mcp serve`. Covers its seven tools, rmcp stdio transport, Handler dependency wiring, per-call order of policy check, token/approval gateway, secret read, redacted run and audit, ${{NOKEY:NAME}} placeholders, exec options, timeouts, and process-group killing.
 tags: [mcp, server, exec, placeholders, approval, tokens]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-19T03:41:24.016Z
+    at: 2026-12-14T04:57:08.761Z
 sources:
-  - id: openwiki-source-31ea7e709d44c5057c633918
-    resource: repo://cmd/mcp.go
-  - id: openwiki-source-8dceeaab570f47a79d558efd
-    resource: repo://internal/mcpserver/handler.go
-  - id: openwiki-source-afb9f851c5b6b178ed06775c
-    resource: repo://internal/mcpserver/proc_unix.go
-  - id: openwiki-source-d1eb7de99d596346dd981933
-    resource: repo://internal/mcpserver/proc_windows.go
-  - id: openwiki-source-cae3c662916258456d23d17c
-    resource: repo://internal/placeholder/placeholder.go
-generated: { by: "claude-code", at: "2026-11-19T03:41:24.016Z" }
+  - id: openwiki-source-9625b408445509cde4538042
+    resource: repo://crates/nokey-cli/src/commands/mcp.rs
+  - id: openwiki-source-492eec717b55ea00f0cf77dd
+    resource: repo://crates/nokey-core/src/placeholder.rs
+  - id: openwiki-source-0b7a13486ae93a3b0282ac7d
+    resource: repo://crates/nokey-mcp/src/handler.rs
+  - id: openwiki-source-62727a5c386a4ac2e9af1202
+    resource: repo://crates/nokey-mcp/src/proc.rs
+  - id: openwiki-source-0185bffe828146c06196ea17
+    resource: repo://crates/nokey-mcp/src/server.rs
+generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 ---
 
 # MCP server
 
-`nokey mcp serve` (`cmd/mcp.go`) runs an MCP server over stdio, built on `mark3labs/mcp-go`. The server is created with:
-
-- tool capabilities;
-- **elicitation**, used for approval prompts;
-- client instructions (`mcpInstructions`);
-- `WithRecovery`, so a panic in one tool call does not kill the server.
-
-All tool logic is in `internal/mcpserver/handler.go`.
+`nokey mcp serve` (`crates/nokey-cli/src/commands/mcp.rs`) runs an MCP stdio server built on `rmcp` (`crates/nokey-mcp/src/server.rs`). `NokeyMcpServer` advertises tool capabilities (`list_changed = false`), sends `MCP_INSTRUCTIONS` during `initialize`, and routes every tool call to `nokey_mcp::Handler` (`crates/nokey-mcp/src/handler.rs`) with a per-request `RmcpRequester` for MCP elicitation and a `CancellationToken`.
 
 ## Wiring
 
-`mcpserver.New(Deps)` builds a `Handler` from injected functions. `cmd/mcp.go` supplies:
+`build_handler` (`crates/nokey-cli/src/commands/mcp.rs`) constructs a `Handler` from `nokey_mcp::Deps`:
 
 | Dep | Provided by |
 |---|---|
-| `GetStore` | `getKeyring()`, which opens a keyring store per call (see [Secret storage](secret-storage.md)) |
-| `GetPolicy` | `policy.Store.Current`, which hot-reloads and is digest-approved. It reads the approved digest from a fresh keyring each time, so an approval made in another terminal takes effect. `nil` means no policy. |
-| `ApprovalFn` / `RememberApprovalFn` | MCP elicitation prompts (see [Approvals and session tokens](../security/approval-and-tokens.md)) |
-| `AuditFn` | `recordAudit` (see [Audit log](../security/audit-log.md)) |
+| `get_store` | `open_keyring` wrapped in `KeyringSecretStore` on a blocking thread, opening a fresh `KeyringStore` per call (see [Secret storage](secret-storage.md)) |
+| `get_policy` | `PolicyStore::current`, which hot-reloads `policies.yaml` and verifies its SHA-256 digest against a fresh keyring read on each reload so approvals made in another terminal take effect immediately (`None` means no policy) |
+| `approval_fn` / `remember_approval_fn` | `mcp_approval_fn` / `mcp_remember_approval_fn`: MCP elicitation followed by OS human presence confirmation (`presence::confirm`, fail-closed, no PIN fallback; see [Approvals and session tokens](../security/approval-and-tokens.md)) |
+| `audit_fn` | `make_mcp_audit_fn`, recording encrypted audit entries under auth method `"keyring_acl"` when `audit.enabled` is true (see [Audit log](../security/audit-log.md)) |
 
-State the Handler keeps for the life of the server process, all in memory:
+State the `Handler` keeps in memory for the lifetime of the server process:
 
-- a `token.Store` of minted tokens;
-- the auto-minted session token ID;
-- "don't ask again this session" **grants**, keyed by command;
-- a `read` map of every secret value the server has read so far.
+- `token_store: TokenStore` of minted lease tokens;
+- `session_state: Mutex<SessionMintState>` holding the auto-minted session token ID and an in-flight `watch` broadcast for singleflight auto-minting;
+- `grants: Mutex<HashMap<String, HashSet<String>>>` for "don't ask again this session" grants keyed by `policy::command_key`;
+- `read_secrets: Mutex<BTreeMap<String, Zeroizing<String>>>` recording every secret value read so far during the server's lifetime.
 
-Every exec call's output is redacted for **all values read so far**, not just the current call's. A value read in one call can come back in a later one, for example from a file the first command wrote.
+`Handler::redaction_set` merges each call's secrets into `read_secrets` and returns the full accumulated map, so every exec call's output is redacted against **all secret values read during the server's lifetime**, preventing a value written to disk by an earlier call from leaking through a later one.
 
-Unlike the CLI, the MCP server never prompts for the PIN. The OS keyring ACL, the policy and elicitation approvals are what gate access.
+Unlike the CLI, the MCP server never prompts for a PIN. Access is gated by OS keyring ACLs, `policies.yaml`, and MCP elicitation + OS presence confirmation.
 
 ## Tools
+
+`build_tool_router` (`crates/nokey-mcp/src/server.rs`) registers seven tools:
 
 | Tool | Purpose | Gate |
 |---|---|---|
 | `list_secrets` | Secret names, one per line. | None (names only). Audited. |
-| `exec` | Runs a command with the selected secrets **as environment variables**. Takes `only`/`except`. | Policy, then token or approval. |
-| `exec_with_secrets` | Runs a command with `${{NOKEY:NAME}}` placeholders in `args` replaced by secret values. Secrets never enter the environment. | Policy, then token or approval. |
-| `mint_token` | Creates a lease for given secrets, `for` (command), `ttl_seconds` and `max_uses`. | **Always** an approval prompt. |
-| `revoke_token` | Revokes a token by ID. The audit log records only a fingerprint of the ID. | None. |
-| `list_tokens` | Active tokens: secrets, uses, expiry, command. | None. |
-| `rename_secret` | Renames a secret. | **Always** an approval prompt, even with a token, because policy rules match secret names. |
+| `rename_secret` | Renames a secret without overwriting an existing one. | **Always** an approval prompt (tokens cannot skip it, because policy rules match secret names). |
+| `exec` | Runs a command with selected secrets **as environment variables**. Takes `only`/`except`. | Policy, then token or approval. |
+| `exec_with_secrets` | Runs a command with `${{NOKEY:NAME}}` placeholders in `args` resolved to secret values. Secrets never enter the child environment. | Policy, then token or approval. |
+| `mint_token` | Mints a short-lived lease for given secrets, `for` (command pattern), `ttl_seconds` (max 3600), and `max_uses`. | **Always** an approval prompt. |
+| `revoke_token` | Revokes a token by ID. Audits only a 6-byte SHA-256 fingerprint (`sha256:...`). | None. |
+| `list_tokens` | Lists active tokens (ID, secrets, remaining uses, expiry, command). | None. |
 
-Both exec tools refuse a call that would inject no secrets. Without a secret, nothing would gate an arbitrary command run on the agent's behalf.
+Both `exec` and `exec_with_secrets` refuse calls that would inject zero secrets (`ERR_NO_SECRETS`), because without a secret nothing would gate running an arbitrary command on the agent's behalf. Both return structured `ExecOutput` JSON alongside text content.
 
 ## Order of checks in an exec call
 
-`HandleExec`:
+`Handler::handle_exec`:
 
-1. Reject an empty command or one containing `..`. Parse `args` (a JSON array, or a string holding one), the exec options and the timeout.
-2. List secret names, **without reading values**. Reject `env` extras that share a stored secret's name (`checkEnvNotSecret`; case-insensitive on Windows). Such extras would stand in for the secret, and they aren't redacted.
-3. Filter names with `env.FilterNames(only, except)`. Reject reserved secret names.
-4. Take **one** policy snapshot. Run `pol.Check(command, names)`, and on denial return the denial text and write an audit entry.
-5. `checkTokenOrApproval` with the same snapshot (below).
-6. Read only the surviving values. Refuse any value shorter than `redact.MinRedactableLen`.
-7. Call `runRedacted` with the environment `os.Environ()` + `env` extras + secrets, the later ones overriding.
-8. `execOutcome` writes the audit entry and formats the result.
+1. Validate `command` (non-empty, no `..`), parse `args` (JSON array or JSON-encoded string array), parse `ExecOptions` (`cwd`, `stdin`, `env`, `separate_stderr`), validate `only`/`except` filter names, and clamp `timeout_seconds`.
+2. Open the keyring and list secret names **without reading values**. Reject any caller `env` entry whose name matches a stored secret (`check_env_not_secret`, case-insensitive on Windows).
+3. Filter names via `env::filter_names(&all_names, &only, &except)`. Refuse empty sets and any reserved secret name (`env::reserved_secret_name`).
+4. Snapshot the policy once via `(self.get_policy)()`. Call `p.check(&command, &secret_names)`; on denial, audit and return the denial with a hint pointing to `policies.yaml`.
+5. Run `check_token_or_approval` with the same policy snapshot (below).
+6. Read only the surviving secret values from the store. Refuse any value shorter than `MIN_REDACTABLE_LEN` (4 bytes) via `check_redactable`.
+7. Build the child environment (`current_os_env` + `opts.env` + `secrets`, later entries overriding) and execute via `run_redacted_process` using `redaction_set(&secrets)`.
+8. Record the audit entry and return structured + text `CallToolResult` via `exec_outcome`.
 
-`HandleExecWithSecrets` differs in these ways:
+`Handler::handle_exec_with_secrets` differs in these ways:
 
-- It refuses placeholders in `command`, so a secret value can't choose the binary.
-- It takes secret names from `placeholder.Extract(args)`.
-- It checks policy **before opening the keyring**.
-- It confirms the referenced secrets exist before prompting.
-- The prompt shows the args with placeholders still unresolved.
-- After approval, `placeholder.Resolve` substitutes the values.
-- The child's environment gets no secrets.
+- Refuses placeholders in `command` (`placeholder::contains_placeholder`) so a secret value cannot select the executable.
+- Derives secret names from `placeholder::extract(&args)`.
+- Checks policy **before opening the keyring**.
+- Verifies referenced secrets exist (`require_secrets_exist`) before prompting.
+- Shows unresolved placeholders in the approval prompt detail.
+- Resolves placeholders (`placeholder::resolve`) only after approval, zeroizes temporary plain maps and resolved args after spawning, and never puts secrets in the child environment.
 
-Placeholders match `\$\{\{NOKEY:([A-Za-z0-9_.\-]+)\}\}` (`internal/placeholder`). Extracted names are unique and sorted. Resolving fails if any referenced secret is missing.
+Placeholders match `\$\{\{NOKEY:([A-Za-z0-9_.\-]+)\}\}` (`crates/nokey-core/src/placeholder.rs`). `extract` returns unique, sorted names; `resolve` fails with `PlaceholderError::SecretsNotFound` if any referenced secret is missing.
 
 ### Token / approval gateway
 
-`checkTokenOrApproval` runs these steps in order:
+`Handler::check_token_or_approval` evaluates in order:
 
-1. **An explicit `token`.** `tokenStore.UseFor(id, command, names)` either accepts the call or refuses it with a reason such as `wrong_command`.
-2. **The cached auto-minted session token**, if it covers the names.
-3. **`token_required` in the policy**, with no token: refuse, and tell the agent to call `mint_token`.
-4. **Approval check.** With **no policy, every call that touches a secret needs approval**. Otherwise `pol.RequiresApproval` decides, and a rule resolving to `approval: never` skips prompting entirely.
-5. **An existing "don't ask again" grant** for the command covering all the names.
-6. **`auth.auto_mint_token`.** One prompt mints a 1-hour, unlimited-use, any-command token covering *all* stored names. Only one mint runs at a time; concurrent calls wait for it. The prompt times out after 3 minutes. If the user declines, the per-call prompt below is still required.
-7. **Per-call prompt** with a "remember" option. Choosing it adds a grant.
+1. **Explicit `token`**: `token_store.use_for(token_id, command, secret_names)` either accepts (recording `mcp:token_use`) or rejects with a specific reason (e.g., `wrong_command`).
+2. **Cached auto-minted session token**: `use_session_token(secret_names)` reuses the session token if still valid for all requested names, clearing it if expired/revoked.
+3. **`token_required` policy**: if `p.requires_token(command, secret_names)` is true and no token was supplied, refuse and instruct the caller to call `mint_token`.
+4. **Approval requirement**: with **no policy, every call that touches a secret requires approval**; otherwise `p.requires_approval(command, secret_names)` decides (so `approval: never` skips prompting).
+5. **Session grant**: `granted(command, secret_names)` succeeds if the user previously chose "don't ask again" for that command covering all requested names.
+6. **`auth.auto_mint_token`**: `try_auto_mint` serializes concurrent callers via a `watch` channel (`FlightGuard`), prompts once (timing out after `DEFAULT_AUTO_MINT_PROMPT_TIMEOUT` = 3 minutes) to mint a 1-hour (`AUTO_MINT_TTL_SECS` = 3600), unlimited-use, any-command (`"*"`) token covering all stored secrets. If declined or timed out, it falls through to the per-call prompt.
+7. **Per-call rememberable prompt**: calls `remember_approval_fn`; if `remember` is returned `true`, stores a session grant and audits `mcp:grant`.
 
-Details of the prompts and the token store: [Approvals and session tokens](../security/approval-and-tokens.md). Policy semantics: [Policy file](../security/policies.md).
+## Exec options and process execution
 
-## Exec options and running
+`exec_options_param` (`crates/nokey-mcp/src/handler.rs`) and `run_redacted_process` (`crates/nokey-mcp/src/proc.rs`) enforce:
 
-Both exec tools accept these options:
-
-- **`cwd`**: must be absolute, an existing directory, and free of `..`. It can't be combined with a relative command path such as `./gh`, which would otherwise still match a `gh` rule.
-- **`stdin`**: given as a string. Without it the child gets no stdin, because the server's own stdin is the JSON-RPC transport.
-- **`env`**: non-secret extras. Names must be portable and must not be `env.Reserved`.
-- **`separate_stderr`**: capture stderr on its own.
-
-The prompt detail (`execDetail`) lists args, cwd, env and stdin, so the user sees exactly what will run.
-
-`runRedacted` runs the command:
-
-- **Timeout**: `timeout_seconds` defaults to 30, is capped at 300, and the result says when it was clamped.
-- **Unix kill**: the child gets its own process group, and a timeout SIGKILLs the whole group (`proc_unix.go`).
-- **Windows kill**: only the direct child is killed (`proc_windows.go`).
-- **Backstop**: `WaitDelay` of 2s limits waiting on leftover descendants. `ErrWaitDelay` after a clean exit counts as success.
-- **Output**: capped at 1 MiB (`MaxOutputBytes`), shared half and half when stderr is separate, and redacted as a whole. The cap-plus-slack scheme is described in [Command execution and output redaction](exec-and-redaction.md).
+- **`cwd`**: must be an absolute path, contain no `..` segments, and exist as a directory; cannot be paired with a relative command path containing `/` or `\`.
+- **`stdin`**: passed via a piped writer if non-empty; otherwise `Stdio::null()` because the server's own stdin is the JSON-RPC transport.
+- **`env`**: non-secret extras whose names must be valid env identifiers, not `env::reserved`, and not colliding with any stored secret name.
+- **`separate_stderr`**: splits the 1 MiB output cap into 512 KiB stdout + 512 KiB stderr and returns stderr under a `[stderr]` heading.
+- **Timeout and process-group kill**: `timeout_seconds` defaults to 30 (`DEFAULT_TIMEOUT_SECS`) and clamps to 300 (`MAX_TIMEOUT_SECS`) with a notice. On Unix, the child is placed in its own process group (`cmd.process_group(0)`) and timeout/cancellation sends `SIGKILL` to the entire process group via `kill_process_group`; on Windows only the direct child is killed. `KILL_WAIT_DELAY` (2s) bounds waiting on process exit and pipe draining if grandchildren keep pipes open.
+- **Output cap and redaction**: `CappedBuffer` (1 MiB `MAX_OUTPUT_BYTES` plus `6*longest+4` slack) and `cap_output` redact and truncate without leaking boundary fragments (see [Command execution and output redaction](exec-and-redaction.md)).
 
 ## Tests
 
-- `internal/mcpserver/handler_test.go`: the handler.
-- `cmd/mcp_server_test.go`, `cmd/mcp_integration_test.go`, `cmd/mcp_presence_test.go`: the CLI wiring and end-to-end runs.
-- `internal/placeholder/placeholder_fuzz_test.go`: fuzzes placeholder parsing.
+- `crates/nokey-mcp/tests/handler_tests.rs`: tool handlers, policy enforcement, token/approval gateway, auto-mint singleflight, and output capping.
+- `crates/nokey-mcp/tests/mcp_protocol_tests.rs`: `rmcp` protocol dispatch, tool schemas, and elicitation roundtrips.
+- `crates/nokey-core/tests/proptest_placeholder.rs`: property tests for placeholder extraction and resolution.
 
-Related: [Policy file](../security/policies.md), [Approvals and session tokens](../security/approval-and-tokens.md), [Audit log](../security/audit-log.md), [Architecture overview](overview.md).
+Related: [Command execution and output redaction](exec-and-redaction.md), [Architecture overview](overview.md), [Approvals and session tokens](../security/approval-and-tokens.md), [Policy file](../security/policies.md).

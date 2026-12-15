@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-14
+
 ### Breaking Changes
 - Dropped the legacy `pass`, `passage`, `kwallet`, and `1password` (`op`,
   `op-connect`, `op-desktop`) keyring backends. Configuring any of these
@@ -32,6 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PTY redaction, HTTP proxy, and MCP server parity across supported backends
   (`keychain` on macOS, `secret-service` and `keyctl` on Linux, `wincred` on
   Windows, and JWE-encrypted `file`).
+- macOS release binaries are now signed and notarized with the Apple Developer
+  ID certificate (`9RGYS99MSY`), completing the keychain handover prepared in
+  `v0.11.4`.
+
+### Fixed
+- Audit log encryption key reads now only create a new key when the key is
+  genuinely missing (`NotFound`). Other read failures (such as a locked
+  keychain or declined prompt) return the error instead of overwriting the
+  existing key and rendering prior audit entries unreadable.
 
 ## [0.11.5] - 2026-11-30
 
