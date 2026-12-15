@@ -8,7 +8,7 @@ else
 BIN := nokey
 endif
 
-.PHONY: build test lint fmt fmt-check deny check install clean help
+.PHONY: build test coverage lint fmt fmt-check deny check install clean help
 
 build:
 	NOKEY_VERSION="$(VERSION)" NOKEY_COMMIT="$(COMMIT)" NOKEY_DATE="$(DATE)" cargo build --release --locked -p nokey-cli
@@ -19,6 +19,10 @@ endif
 
 test:
 	cargo test --workspace --locked
+
+coverage:
+	mkdir -p coverage
+	cargo llvm-cov --workspace --locked --cobertura --output-path coverage/cobertura.xml
 
 lint:
 	cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -49,6 +53,7 @@ help: ## Show available targets
 	@echo "Targets:"
 	@echo "  build      Build the release $(BIN) binary"
 	@echo "  test       Run workspace tests"
+	@echo "  coverage   Run workspace tests with coverage (requires cargo-llvm-cov)"
 	@echo "  lint       Run clippy with warnings as errors"
 	@echo "  fmt        Format Rust source files"
 	@echo "  fmt-check  Check Rust source formatting"
