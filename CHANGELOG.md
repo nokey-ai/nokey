@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-14
+
+### Security
+- Updated `zip` to `9.9.0` (resolving all open `zip` 2.x advisories), `p256` to
+  `0.14` (`pkcs8 0.11`, `sec1 0.8`), `pbkdf2` to `0.13` (`sha2 0.11`),
+  `argon2` to `0.6`, `rand` to `0.10`, and `base64` to `0.23` prior to public
+  release (superseding unpublished `v0.12.0`).
+
 ## [0.12.0] - 2026-12-14
 
 ### Breaking Changes
