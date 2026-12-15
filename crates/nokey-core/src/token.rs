@@ -3,8 +3,8 @@ use std::fmt;
 use std::sync::RwLock;
 
 use chrono::{DateTime, Duration, Utc};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng as _;
+use rand::rngs::SysRng;
 use thiserror::Error;
 
 use crate::policy;
@@ -312,7 +312,7 @@ fn matches_command(pattern: &str, command: &str) -> bool {
 
 fn generate_id() -> String {
     let mut bytes = [0u8; TOKEN_BYTES];
-    OsRng.fill_bytes(&mut bytes);
+    SysRng.try_fill_bytes(&mut bytes).expect("OS RNG failed");
     hex::encode(bytes)
 }
 

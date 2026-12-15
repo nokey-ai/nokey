@@ -6,8 +6,8 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use chrono::{DateTime, Utc};
 use crypto_secretbox::aead::Aead as _;
 use crypto_secretbox::{KeyInit as _, XSalsa20Poly1305};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng as _;
+use rand::rngs::SysRng;
 use serde::{Deserialize, Deserializer, Serialize};
 use tempfile::Builder;
 use thiserror::Error;
@@ -100,10 +100,10 @@ pub fn encrypt(payload: &Payload, password: &str) -> Result<Vec<u8>, BackupError
     );
 
     let mut salt = [0u8; ARGON2_SALT_LEN];
-    OsRng.fill_bytes(&mut salt);
+    SysRng.try_fill_bytes(&mut salt).expect("OS RNG failed");
 
     let mut nonce = [0u8; NONCE_LEN];
-    OsRng.fill_bytes(&mut nonce);
+    SysRng.try_fill_bytes(&mut nonce).expect("OS RNG failed");
 
     let key = derive_key(password, &salt)?;
     let cipher = XSalsa20Poly1305::new((&*key).into());

@@ -21,8 +21,8 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use nokey_core::policy::ProxyRule;
 use nokey_core::sensitive::Zeroizing;
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng as _;
+use rand::rngs::SysRng;
 use rustls::ServerConfig;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use subtle::ConstantTimeEq;
@@ -499,7 +499,7 @@ impl ProxyServer {
         audit_fn: Option<AuditFn>,
     ) -> Self {
         let mut raw = [0u8; 24];
-        OsRng.fill_bytes(&mut raw);
+        SysRng.try_fill_bytes(&mut raw).expect("OS RNG failed");
         let credential =
             Zeroizing::new(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw));
 

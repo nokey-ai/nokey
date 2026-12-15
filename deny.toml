@@ -11,17 +11,6 @@ targets = [
 [advisories]
 yanked = "warn"
 ignore = [
-    # zip 2.6.1 advisories: nokey-update verifies SHA-256 against checksums.txt
-    # before opening the archive, disables aes-crypto, and only reads regular
-    # file entries in memory via ZipArchive::by_index (never extract/stream/symlink).
-    { id = "RUSTSEC-2026-0367", reason = "nokey-update reads entries in memory via by_index after SHA-256 verification; ZipArchive::extract is unused" },
-    { id = "RUSTSEC-2026-0368", reason = "nokey-update skips non-file entries and never calls ZipArchive::extract" },
-    { id = "RUSTSEC-2026-0369", reason = "nokey-update never calls ZipArchive::extract or ZipStreamReader::extract" },
-    { id = "RUSTSEC-2026-0429", reason = "nokey-update verifies SHA-256 first, skips symlinks, and never calls ZipArchive::extract" },
-    { id = "RUSTSEC-2026-0545", reason = "nokey-update builds zip without aes-crypto feature and verifies SHA-256 beforehand" },
-    { id = "RUSTSEC-2026-0548", reason = "nokey-update verifies SHA-256 first and does not use ZipStreamReader" },
-    # Transitive dependency via p256 0.13 -> elliptic-curve 0.13.8 (^0.5); no non-breaking upgrade.
-    { id = "RUSTSEC-2026-0387", reason = "Transitive via p256 0.13 / elliptic-curve 0.13.8; no compatible ^0.5 fix available" },
     # chrono 0.4.x is marked unmaintained upstream; no vulnerability, tracked for future migration to jiff/time.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice; no security vulnerability and no drop-in 0.4 replacement" },
 ]

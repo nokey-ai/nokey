@@ -4,8 +4,8 @@ use aes_kw::KekAes128;
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use pbkdf2::pbkdf2_hmac;
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng as _;
+use rand::rngs::SysRng;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -107,7 +107,7 @@ fn derive_kek(password: &str, p2s: &[u8], p2c: u32) -> Zeroizing<[u8; KEK_LEN]> 
 /// compatible with `github.com/dvsekhvalnov/jose2go` and `github.com/byteness/keyring`.
 pub fn encrypt_jwe(plaintext: &[u8], password: &str) -> Result<String, ProviderError> {
     let mut p2s = [0u8; SALT_LEN];
-    OsRng.fill_bytes(&mut p2s);
+    SysRng.try_fill_bytes(&mut p2s).expect("OS RNG failed");
 
     let header = JweHeader {
         alg: JWE_ALG.to_string(),
@@ -123,7 +123,7 @@ pub fn encrypt_jwe(plaintext: &[u8], password: &str) -> Result<String, ProviderE
 
     let kek_bytes = derive_kek(password, &p2s, DEFAULT_P2C);
     let mut cek = Zeroizing::new([0u8; CEK_LEN]);
-    OsRng.fill_bytes(cek.as_mut());
+    SysRng.try_fill_bytes(cek.as_mut()).expect("OS RNG failed");
 
     let kek = KekAes128::from(*kek_bytes);
     let enc_cek = kek
@@ -131,7 +131,7 @@ pub fn encrypt_jwe(plaintext: &[u8], password: &str) -> Result<String, ProviderE
         .map_err(|e| ProviderError::Backend(format!("JWE key wrap failed: {e}")))?;
 
     let mut iv = [0u8; IV_LEN];
-    OsRng.fill_bytes(&mut iv);
+    SysRng.try_fill_bytes(&mut iv).expect("OS RNG failed");
 
     let cipher = Aes256Gcm::new_from_slice(cek.as_ref())
         .map_err(|e| ProviderError::Backend(format!("JWE cipher init failed: {e}")))?;
