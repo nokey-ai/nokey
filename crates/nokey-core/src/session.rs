@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, Mac as _};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng as _;
+use rand::rngs::SysRng;
 use sha2::Sha256;
 use tempfile::Builder;
 use thiserror::Error;
@@ -157,7 +157,7 @@ fn write_ticket(path: &Path, pin_hash: &str, issued: SystemTime) -> Result<(), S
     use std::io::Write as _;
 
     let mut token = [0u8; 32];
-    OsRng.fill_bytes(&mut token);
+    SysRng.try_fill_bytes(&mut token).expect("OS RNG failed");
 
     let issued_secs = system_time_to_unix_secs(issued);
     let sig = sign(pin_hash, &token, issued_secs)?;

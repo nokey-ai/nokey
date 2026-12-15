@@ -8,10 +8,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use chrono::{DateTime, Utc};
 use nokey_core::filelock::FileLockGuard;
 use nokey_core::sensitive::Zeroizing;
+use p256::elliptic_curve::Generate as _;
 use p256::{NistP256, SecretKey};
 use pkcs8::{AssociatedOid, DecodePrivateKey, EncodePrivateKey};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng as _;
+use rand::rngs::SysRng;
 use rcgen::{
     BasicConstraints, CertificateParams, CidrSubnet, DistinguishedName, DnType, DnValue,
     ExtendedKeyUsagePurpose, GeneralSubtree, IsCa, Issuer, KeyIdMethod, KeyPair, KeyUsagePurpose,
@@ -674,7 +675,8 @@ fn generate_ca(
     ips: &[IpNet],
     now: SystemTime,
 ) -> Result<(ProxyCa, Zeroizing<String>), ProxyError> {
-    let secret_key = SecretKey::random(&mut OsRng);
+    let secret_key = SecretKey::try_generate_from_rng(&mut SysRng)
+        .map_err(|e| ProxyError::Ca(format!("failed to generate CA key: {e}")))?;
     let raw_bytes = Zeroizing::new(secret_key.to_bytes());
     let pub_bytes = secret_key.public_key().to_sec1_bytes();
     let ec_key = sec1::EcPrivateKey {
@@ -764,7 +766,7 @@ fn generate_ca(
 
 fn random_positive_serial() -> SerialNumber {
     let mut bytes = [0u8; 16];
-    OsRng.fill_bytes(&mut bytes);
+    SysRng.try_fill_bytes(&mut bytes).expect("OS RNG failed");
     bytes[0] &= 0x7f;
     // Ensure non-zero serial.
     if bytes.iter().all(|&b| b == 0) {
@@ -808,7 +810,9 @@ fn write_file_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
     let (mut file, tmp_path) = loop {
         let mut rand_bytes = [0u8; 8];
-        OsRng.fill_bytes(&mut rand_bytes);
+        SysRng
+            .try_fill_bytes(&mut rand_bytes)
+            .expect("OS RNG failed");
         let name = format!(".tmp-{:016x}", u64::from_le_bytes(rand_bytes));
         let candidate = dir.join(name);
 

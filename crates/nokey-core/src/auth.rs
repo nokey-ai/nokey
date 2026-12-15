@@ -4,8 +4,8 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use chrono::{DateTime, Utc};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng as _;
+use rand::rngs::SysRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
@@ -132,7 +132,7 @@ impl PinPrompter for StdioPrompter {
 /// returning `$argon2id$v=19$m=65536,t=3,p=2$<unpadded-b64-salt>$<unpadded-b64-hash>`.
 pub fn hash_pin_argon2id(pin: &str) -> Result<String, AuthError> {
     let mut salt = [0u8; ARGON2_SALT_LEN];
-    OsRng.fill_bytes(&mut salt);
+    SysRng.try_fill_bytes(&mut salt).expect("OS RNG failed");
 
     let params = Params::new(
         ARGON2_MEMORY,

@@ -263,8 +263,10 @@ fn extract_zip(archive: &[u8], bin_name: &str) -> Result<Vec<u8>, UpdateError> {
         if !file.is_file() {
             continue;
         }
-        let is_match = file
+        let name = file
             .name()
+            .map_err(|e| UpdateError::Archive(format!("read archive entry name: {e}")))?;
+        let is_match = name
             .rsplit(['/', '\\'])
             .next()
             .is_some_and(|n| n == bin_name);

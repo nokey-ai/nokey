@@ -9,8 +9,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 use crypto_secretbox::XSalsa20Poly1305;
 use crypto_secretbox::aead::{Aead as _, KeyInit as _};
 use hmac::{Hmac, Mac as _};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng as _;
+use rand::rngs::SysRng;
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::Sha256;
 use tempfile::Builder;
@@ -596,7 +596,7 @@ fn load_or_create_encryption_key(
     }
 
     let mut key = Zeroizing::new([0u8; 32]);
-    OsRng.fill_bytes(&mut *key);
+    SysRng.try_fill_bytes(&mut *key).expect("OS RNG failed");
     let encoded = Zeroizing::new(STANDARD.encode(*key));
     store
         .set_internal(AUDIT_ENCRYPTION_KEY_KEY, &encoded)
@@ -708,7 +708,7 @@ fn compute_line_hmac(hmac_key: &[u8; 32], line_bytes: &[u8]) -> String {
 
 fn encrypt_bytes(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, AuditError> {
     let mut nonce = [0u8; NONCE_LEN];
-    OsRng.fill_bytes(&mut nonce);
+    SysRng.try_fill_bytes(&mut nonce).expect("OS RNG failed");
 
     let cipher = XSalsa20Poly1305::new(key.into());
     let ct = cipher
