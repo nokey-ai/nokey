@@ -1670,7 +1670,7 @@ name = "nokey-cli"
 version = "0.12.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "clap",
  "clap_complete",
@@ -1700,7 +1700,7 @@ name = "nokey-core"
 version = "0.12.0"
 dependencies = [
  "argon2",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "crypto_secretbox",
  "hex",
@@ -1726,7 +1726,7 @@ name = "nokey-exec"
 version = "0.12.0"
 dependencies = [
  "aho-corasick",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ctrlc",
  "hex",
  "nokey-core",
@@ -1772,7 +1772,7 @@ dependencies = [
  "aes-gcm",
  "aes-kw",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "linux-keyutils",
  "nokey-core",
@@ -1797,7 +1797,7 @@ name = "nokey-proxy"
 version = "0.12.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "http",
