@@ -10,7 +10,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-argon2 = "0.5"
+argon2 = "0.6"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 crypto_secretbox = "0.1"
