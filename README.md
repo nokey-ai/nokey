@@ -73,7 +73,8 @@ nokey update --check  # only report whether one is available
 ```
 
 `nokey update` downloads the release archive for your platform from GitHub,
-checks it against the release's `checksums.txt`, and replaces the running
+checks it against the release's `checksums.txt` and, on macOS, checks that
+the binary is signed with nokey's Developer ID, then replaces the running
 binary. A Homebrew install is upgraded with `brew upgrade --cask
 nokey-ai/tap/nokey` instead. Development builds (`cargo install`, `make build`)
 are left alone unless you pass `--force`.

@@ -1617,6 +1617,7 @@ fn update_check_dev_homebrew_and_mock_download_replace() {
             arch: "amd64",
             brew_fn: Box::new(|| panic!("--check must not run brew")),
             replace_fn: Box::new(|_, _, _| panic!("--check must not replace")),
+            verify_fn: Box::new(|_, _| Ok(())),
         };
         run_with_hooks(
             &app,
@@ -1647,6 +1648,7 @@ fn update_check_dev_homebrew_and_mock_download_replace() {
             arch: "amd64",
             brew_fn: Box::new(|| panic!("latest must not run brew")),
             replace_fn: Box::new(|_, _, _| panic!("latest must not replace")),
+            verify_fn: Box::new(|_, _| Ok(())),
         };
         run_with_hooks(
             &app,
@@ -1677,6 +1679,7 @@ fn update_check_dev_homebrew_and_mock_download_replace() {
             arch: "amd64",
             brew_fn: Box::new(|| panic!("dev without --force must not run brew")),
             replace_fn: Box::new(|_, _, _| panic!("dev without --force must not replace")),
+            verify_fn: Box::new(|_, _| Ok(())),
         };
         run_with_hooks(
             &app,
@@ -1712,6 +1715,7 @@ fn update_check_dev_homebrew_and_mock_download_replace() {
                 Ok(())
             }),
             replace_fn: Box::new(|_, _, _| panic!("homebrew must not call replace_fn")),
+            verify_fn: Box::new(|_, _| Ok(())),
         };
         run_with_hooks(
             &app,
@@ -1746,6 +1750,7 @@ fn update_check_dev_homebrew_and_mock_download_replace() {
             arch: "amd64",
             brew_fn: Box::new(|| panic!("non-homebrew must not run brew")),
             replace_fn: Box::new(nokey_update::replace_path),
+            verify_fn: Box::new(|_, _| Ok(())),
         };
         run_with_hooks(
             &app,
@@ -1759,6 +1764,44 @@ fn update_check_dev_homebrew_and_mock_download_replace() {
         .unwrap();
         assert_eq!(fs::read(&target_exe).unwrap(), payload);
         assert!(h.stdout.text().contains("to nokey 0.7.0."));
+    }
+
+    // 6. A binary that fails the signature check is never installed
+    {
+        h.stdout.0.lock().unwrap().clear();
+        let target_exe = h.config_dir.path().join("nokey-bin");
+        fs::write(&target_exe, b"old-binary").unwrap();
+        let exe_for_hook = target_exe.clone();
+        let url = base_url.clone();
+        let hooks = UpdateHooks {
+            client_fn: Box::new(move || nokey_update::UpdateClient::with_base_url(url)),
+            executable_fn: Box::new(move || Ok(exe_for_hook)),
+            current_version: "0.6.5".to_string(),
+            os: "linux",
+            arch: "amd64",
+            brew_fn: Box::new(|| panic!("non-homebrew must not run brew")),
+            replace_fn: Box::new(|_, _, _| panic!("an unverified binary must not be installed")),
+            verify_fn: Box::new(|bin, os| {
+                assert_eq!(os, "linux");
+                assert!(!bin.is_empty());
+                Err(nokey_update::UpdateError::Signature("bad".to_string()))
+            }),
+        };
+        let err = run_with_hooks(
+            &app,
+            &UpdateArgs {
+                check: false,
+                force: false,
+            },
+            &mut deps,
+            hooks,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("not signed by nokey's release identity")
+        );
+        assert_eq!(fs::read(&target_exe).unwrap(), b"old-binary");
     }
 
     let _ = stop_tx.send(());

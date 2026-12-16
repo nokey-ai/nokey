@@ -15,7 +15,7 @@ const UPDATE_TIMEOUT: Duration = Duration::from_secs(300);
 #[derive(Debug, Args)]
 #[command(
     about = "Update nokey to the latest release",
-    long_about = "Download the latest nokey release from GitHub, verify it against the\nrelease's checksums.txt, and replace the running binary.\n\nA Homebrew install is upgraded with 'brew upgrade --cask nokey-ai/tap/nokey'\ninstead, so brew keeps track of the installed version. Development builds\nare not replaced unless --force is given."
+    long_about = "Download the latest nokey release from GitHub, verify it against the\nrelease's checksums.txt and, on macOS, check that it is signed with nokey's\nDeveloper ID, then replace the running binary.\n\nA Homebrew install is upgraded with 'brew upgrade --cask nokey-ai/tap/nokey'\ninstead, so brew keeps track of the installed version. Development builds\nare not replaced unless --force is given."
 )]
 pub struct UpdateArgs {
     /// Only report whether a newer release exists
@@ -31,6 +31,7 @@ pub type ClientFactoryFn = Box<dyn FnOnce() -> Result<UpdateClient, UpdateError>
 pub type ExecutableFn = Box<dyn FnOnce() -> io::Result<PathBuf>>;
 pub type BrewUpgradeFn = Box<dyn FnOnce() -> Result<(), CliError>>;
 pub type ReplaceBinaryFn = Box<dyn FnOnce(&Path, &[u8], &str) -> Result<(), UpdateError>>;
+pub type VerifyBinaryFn = Box<dyn FnOnce(&[u8], &str) -> Result<(), UpdateError>>;
 
 /// Injectable hooks for testing [`run`] without touching GitHub or the test binary.
 pub struct UpdateHooks {
@@ -41,6 +42,8 @@ pub struct UpdateHooks {
     pub arch: &'static str,
     pub brew_fn: BrewUpgradeFn,
     pub replace_fn: ReplaceBinaryFn,
+    /// Checks the downloaded binary before it replaces the installed one.
+    pub verify_fn: VerifyBinaryFn,
 }
 
 impl UpdateHooks {
@@ -56,8 +59,23 @@ impl UpdateHooks {
             arch: go_arch(),
             brew_fn: Box::new(run_brew_upgrade),
             replace_fn: Box::new(|_exe, bin, _os| replace_self(bin)),
+            verify_fn: Box::new(verify_release_signature),
         }
     }
+}
+
+/// On macOS, requires a darwin binary to be signed with nokey's Developer ID.
+/// Other platforms have no OS signature to check and rely on `checksums.txt`.
+fn verify_release_signature(bin: &[u8], os: &str) -> Result<(), UpdateError> {
+    #[cfg(target_os = "macos")]
+    if os == "darwin" {
+        return nokey_update::verify_code_signature(
+            bin,
+            nokey_provider::macos::handover::DEVELOPER_ID_REQUIREMENT,
+        );
+    }
+    let _ = (bin, os);
+    Ok(())
 }
 
 fn run_brew_upgrade() -> Result<(), CliError> {
@@ -148,6 +166,7 @@ pub fn run_with_hooks(
             .await
             .map_err(|_| UpdateError::Http("update download timed out".to_string()))?
     })?;
+    (hooks.verify_fn)(&bin, hooks.os)?;
 
     if let Err(err) = (hooks.replace_fn)(&exe, &bin, hooks.os) {
         let dir = exe.parent().unwrap_or_else(|| Path::new("."));

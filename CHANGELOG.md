@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Homebrew tap, now runs in the approval-gated `release` environment.
 - Release builds no longer restore a Cargo cache, so no object from another
   workflow run can end up in a signed binary.
+- On macOS, `nokey update` refuses a downloaded binary unless it is signed
+  with nokey's Developer ID (`com.nokey-ai.nokey`, team `9RGYS99MSY`).
+  `checksums.txt` is published next to the archives, so it cannot tell a
+  swapped release asset from a real one; the signature can.
 
 ## [0.12.0] - 2026-12-14
 
