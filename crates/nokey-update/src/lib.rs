@@ -291,6 +291,34 @@ fn read_bounded<R: std::io::Read>(reader: R) -> Result<Vec<u8>, UpdateError> {
     Ok(data)
 }
 
+/// Checks that `bin` carries a valid code signature meeting the code-signing
+/// `requirement`, using `/usr/bin/codesign`.
+///
+/// `checksums.txt` sits in the same release as the archives, so whoever can
+/// edit release assets can swap both. A requirement naming the release
+/// signing identity is something they cannot forge.
+pub fn verify_code_signature(bin: &[u8], requirement: &str) -> Result<(), UpdateError> {
+    let mut tmp = tempfile::NamedTempFile::new()
+        .map_err(|e| UpdateError::Signature(format!("create temp file: {e}")))?;
+    tmp.as_file_mut()
+        .write_all(bin)
+        .and_then(|()| tmp.as_file_mut().flush())
+        .map_err(|e| UpdateError::Signature(format!("write temp file: {e}")))?;
+    let out = std::process::Command::new("/usr/bin/codesign")
+        .arg("--verify")
+        .arg("--strict")
+        .arg(format!("-R={requirement}"))
+        .arg(tmp.path())
+        .output()
+        .map_err(|e| UpdateError::Signature(format!("run codesign: {e}")))?;
+    if !out.status.success() {
+        return Err(UpdateError::Signature(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Atomically replaces the currently running executable with `bin`.
 pub fn replace_self(bin: &[u8]) -> Result<(), UpdateError> {
     let mut tmp = tempfile::NamedTempFile::new()
@@ -418,6 +446,17 @@ pub fn homebrew_managed(resolved: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn verify_code_signature_checks_the_requirement() {
+        let ls = std::fs::read("/bin/ls").unwrap();
+        verify_code_signature(&ls, "anchor apple").unwrap();
+        let err = verify_code_signature(&ls, r#"identifier "com.nokey-ai.nokey""#).unwrap_err();
+        assert!(matches!(err, UpdateError::Signature(_)), "{err}");
+        let err = verify_code_signature(b"not a binary", "anchor apple").unwrap_err();
+        assert!(matches!(err, UpdateError::Signature(_)), "{err}");
+    }
 
     #[test]
     fn checksum_for_parses_sha256sum_lines() {

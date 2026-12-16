@@ -34,4 +34,8 @@ pub enum UpdateError {
     /// Filesystem I/O or binary replacement failure.
     #[error("{0}")]
     Replace(String),
+
+    /// The downloaded binary's code signature does not meet the requirement.
+    #[error("downloaded binary is not signed by nokey's release identity: {0}")]
+    Signature(String),
 }
