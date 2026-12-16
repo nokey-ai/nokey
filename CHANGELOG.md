@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Release archives carry GitHub build provenance; check one with
+  `gh attestation verify <archive> --repo nokey-ai/nokey`.
+- The release job, which publishes the GitHub Release and updates the
+  Homebrew tap, now runs in the approval-gated `release` environment.
+- Release builds no longer restore a Cargo cache, so no object from another
+  workflow run can end up in a signed binary.
+
 ## [0.12.0] - 2026-12-14
 
 ### Breaking Changes

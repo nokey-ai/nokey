@@ -40,6 +40,12 @@ brew install nokey-ai/tap/nokey
 
 Download the latest release archive for macOS (`darwin`), Linux (`linux`), or Windows (`windows`) from [GitHub Releases](https://github.com/nokey-ai/nokey/releases), verify against `checksums.txt`, and place `nokey` (or `nokey.exe`) on your `PATH`.
 
+Releases from v0.12.1 on also carry build provenance. To check that an archive was built by this repository's release workflow from a signed tag:
+
+```bash
+gh attestation verify nokey_<version>_<os>_<arch>.tar.gz --repo nokey-ai/nokey
+```
+
 ### From Source
 
 Requires Rust 1.89+ (`rust-toolchain.toml` pins `1.100.1`).
