@@ -5,7 +5,7 @@ description: macOS-only storage features. Covers the nokey-macos-sys C/ObjC FFI 
 tags: [macos, keychain, touch-id, backup, migration, handover, keyring]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-16T03:40:16.768Z
 sources:
   - id: openwiki-source-b0209a1e1e67af241bc377b1
     resource: repo://crates/nokey-cli/src/commands/keychain.rs

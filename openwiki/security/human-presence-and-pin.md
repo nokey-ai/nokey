@@ -5,7 +5,7 @@ description: The CLI's human-only gates. Covers the OS presence dialog (macOS Lo
 tags: [security, pin, presence, touch-id, session, authentication]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-16T03:40:16.768Z
 sources:
   - id: openwiki-source-48b31b33b4c5c30263d43e94
     resource: repo://crates/nokey-cli/src/commands/auth.rs

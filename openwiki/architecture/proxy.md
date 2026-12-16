@@ -5,7 +5,7 @@ description: The local HTTP/HTTPS forward proxy behind `nokey proxy start` and `
 tags: [proxy, mitm, tls, ca, egress, policy]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-16T03:40:16.768Z
 sources:
   - id: openwiki-source-a104a942dc17a8534fd0a3ca
     resource: repo://crates/nokey-cli/src/commands/exec.rs

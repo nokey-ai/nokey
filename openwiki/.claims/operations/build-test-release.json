@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4822e2dc327ed3e4b15b44ed1c494a99cbf5e0b62785a79f31cb4000bae7b2c4",
+  "pageVersion": "sha256:b3eb75e3d397a0a27ffbef1a8aed58950b7a7009da9ff9e5aeb751007594f275",
   "claims": [
     {
       "id": "claim_edea70ca8e0b4427ae272ed93338890e",
       "statement": "make build and make install pass NOKEY_VERSION/COMMIT/DATE to crates/nokey-cli/build.rs and codesign the binary on macOS with --identifier com.nokey-ai.nokey; make check runs fmt-check, clippy lint, and workspace tests.",
       "evidence": [
         {
-          "resource": "repo://Makefile#L1-L42",
-          "version": "repo-lines-v1:sha256:4968984e2c96fd758d593133f552ffa8f0d4831b4427f5cbf7a856dcca5b1b9f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5ZTZjODFhZjM4NTZkMGU0MDI5ZWY2MThjZjY5MDg4MGZmNTY0MDMwNDBmMzUyZjZjMjRiNmZkYTgwMmVkMmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjNTNlNjcxMzIxMWI4NmZiN2UwNGUyNDg0ZDdlOGEyZDc1YzdlODg5MjA0ZTAyZjU4OThmMmE5YzU1YTBjOTEifQ"
+          "resource": "repo://Makefile#L1-L46",
+          "version": "repo-lines-v1:sha256:9738a9d3697c275b075577813720947f357a6faf0d573ac62eaf1c7603432b37:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5ZTZjODFhZjM4NTZkMGU0MDI5ZWY2MThjZjY5MDg4MGZmNTY0MDMwNDBmMzUyZjZjMjRiNmZkYTgwMmVkMmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjNTNlNjcxMzIxMWI4NmZiN2UwNGUyNDg0ZDdlOGEyZDc1YzdlODg5MjA0ZTAyZjU4OThmMmE5YzU1YTBjOTEifQ"
         },
         {
           "resource": "repo://crates/nokey-cli/build.rs#L1-L37",
@@ -18,11 +18,11 @@
     },
     {
       "id": "claim_00f8c9679c9e49e8875139b3fca758a5",
-      "statement": "CI runs cargo fmt check, clippy and cargo test across Ubuntu/macOS/Windows, cargo deny check against deny.toml, and differential CLI tests against the Go oracle commit 95d9b7f.",
+      "statement": "CI runs cargo fmt check, clippy and the workspace tests across Ubuntu/macOS/Windows (the Ubuntu leg runs them under cargo-llvm-cov via make coverage, the others with plain cargo test), cargo deny check against deny.toml, and differential CLI tests against the Go oracle commit 95d9b7f.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/ci.yml#L15-L112",
-          "version": "repo-lines-v1:sha256:cf5b89ea4f438394979ecd5a63d662d38641cb08d42ff6efd7a56917d6c9f044:eyJzZWxlY3RlZExpbmVDb3VudCI6OTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5ZDgwMTU0ZWQ0MmZjNWM3NzliMTMzMTU3OGI1OGI4OWM4MDFlYWNlNzRmMjRjZDQ4ZWI0YTIzNTc5NDBhOTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0YTkwYjQyMDhmZjkzYmI2MzQzMTMyNDVlNTI1NTE5YjZlYTY2ZjU2MDM5YmYxZThkZjY5NTcxMjA0ODM1NjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU3YWYzYmNmZjQ2N2EwNWZiNzg2NWYyZDIyYjVjNzU5YTI4MzNlNDAzZjdjOTIyYTcyNTkwZWUzOGI3ZDk0OTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://.github/workflows/ci.yml#L15-L140",
+          "version": "repo-lines-v1:sha256:3979f4fd2b15eb31b6906e6b6f84f8a47bd718922ce59c64494711685a9bff4b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlOWQ4MDE1NGVkNDJmYzVjNzc5YjEzMzE1NzhiNThiODljODAxZWFjZTc0ZjI0Y2Q0OGViNGEyMzU3OTQwYTk1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI4NGE5MGI0MjA4ZmY5M2JiNjM0MzEzMjQ1ZTUyNTUxOWI2ZWE2NmY1NjAzOWJmMWU4ZGY2OTU3MTIwNDgzNTYzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1N2FmM2JjZmY0NjdhMDVmYjc4NjVmMmQyMmI1Yzc1OWEyODMzZTQwM2Y3YzkyMmE3MjU5MGVlMzhiN2Q5NDk0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjNWVlZGY1YjIxZTgxZjY0MmRiODhlMGMzYzc1NzI5MGE4MzA3NjI2YWE0ZmNlYzU3NmI2ZDlkZmY5OWU0YjE1In0"
         }
       ]
     },
@@ -31,7 +31,7 @@
       "statement": "cargo-deny is installed directly with cargo install --locked rather than through a third-party action because the org only permits GitHub-owned or Marketplace-verified actions.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/ci.yml#L51-L78",
+          "resource": "repo://.github/workflows/ci.yml#L79-L106",
           "version": "repo-lines-v1:sha256:ab2cae20a325d4499a05dec71a9b7cb3c977f492df1289ef3a46480ac4ccccb6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2NDJjMWRiZmM2MGFkNGYxNTYzYmI4ZDc1MmEyODg1OWMxZTVjYzE2YWI0ZDVkNzRhNDMxZWJjNjJkMjAyNGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0ODllYzBmN2RhODZmYmE1ZmEzODRkMmZhZGE2MDg1MDMyMzUxMmRlNmE4OTk0NzNhNDNmNDUyMTFkNWYxOTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY0YWVhN2QzMGE0MmI1Mzg5MTE2MzE4MTVjM2NiZjMxYmNiOTNlOWFhODliZTQ3NjU3MmViYmNkOTgxZTEyNmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFiYmQ2ODhhMDAxOTFmYzYxNGNmNjk3ZmEyNGI5ZmJiOTZjYjIyZDY3Yzk1ZDVmMDc4MWJlYmQyY2M0NDZlMGYifQ"
         },
         {
@@ -87,7 +87,7 @@
           "version": "repo-lines-v1:sha256:e4f977b1a3f8b67e5454dea7dbe98cc523ad611b7683ecc98267e35e44fdfd92:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ1OGRhYmRkODIyNWFkOGRkM2E2OTI2OTFmZjVkZDdmYmNiZjQ3ZTljZmZiYTRhN2U3M2UyNDYwYmVjNjhhNjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhYjA3YjY5NTk3MWQ5NzQxMjVlYTkzYTE3NTFiYWZmZjNjOTc0MzQ1Y2Y1ZjBkY2Y2OTg0OGEyOGZlMDU0ODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4ZmY3NzMyYmYyN2JmMDI2MmM3YTczMDI0ODEwMzgyNWYxODEzMTI1ZDBhMzIwMTg5ZDBlZTM0N2Q4OTkxZWYifQ"
         },
         {
-          "resource": "repo://crates/nokey-update/src/lib.rs#L293-L361",
+          "resource": "repo://crates/nokey-update/src/lib.rs#L295-L363",
           "version": "repo-lines-v1:sha256:d0ccf2df549fab28c9d354dd9f74d6ea56a2e3baf4180fae2c65ace790a0e9dd:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5YjEwNDE1YWZlNzJlNDVkMzllY2NiMDU4ODMwZDgzNjYzN2Y5MDUzZDQwMGZiZTYwMWMwMmVhOTQwMmI4N2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwODM3NzkyMjZmNGE0ZjJiMTE0ZGJkNjg4YWE0ZGJmNzlhYWU4YjA3OTA3MGJjMjQ5NzNlOTlhMGJlOTQ5YmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE4NzI2YWQ5NmZkNGU0NWQ2YjA4MmI2YmE2YjVmODNiYmQyZWVlN2ZmMjk1Mzg1NmZkOGZmMDBlMTRkZDVkZmIifQ"
         }
       ]
@@ -101,10 +101,28 @@
           "version": "repo-lines-v1:sha256:0b9bb0feb312698f78f39189186a884599f29148f8622893303230361d9e34f0:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU0NzZhYzM2NGZiYjU0NmViOWFlMzZmYmRiNTk4MWZjMjg1ZjI3ZDUwNWE1OTE1OTRlMzMwZGQ3YTFiZWU3ZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhYTk4YzIxNjhmYTFkYTk4YjI5MjIyYmY4ODc3YmFhNDI4ODZiOTA4NGI3ZGEwNjMyOGQzZjE2NDBjZGE0YWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_820dfa89ea74457bbba44b549c770a29",
+      "statement": "make coverage runs the workspace tests under cargo-llvm-cov and writes a Cobertura report to coverage/cobertura.xml; CI uploads that report as the coverage-report-rust artifact and the upload-coverage-rust job publishes it with actions/upload-code-coverage, skipping both for pull requests from forks.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/ci.yml#L142-L159",
+          "version": "repo-lines-v1:sha256:ce8262f76276576ebed000b2150e80724e0ec9d63c5f821fc0a02cf1d544dfd6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3YjYxY2Y0OWNjNjE1OTBkYzA2MzI5ZWNiNWE0YjEwMjFiMTBmYzZmYjgyMTZkN2ExMWIwMzUzMjAyOWI3OTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhNWZjMDQ4ZWRmZTRkZmFkYmIyOTVkNWFiOTcyOWNjZmYwNDBjODg1NGFhNzM5MWViNzBiMzgyYjQxNWZkOGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJjYzRmMmNiZWExMDFjMzkyOWM1MmUwYmIwMzU5MTFiOTBlZmI3ODIzNGMzODY4NGY1NDI4MmE0MGRlNGU4MDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://.github/workflows/ci.yml#L50-L77",
+          "version": "repo-lines-v1:sha256:f8becc02dbddb0763716ee857124c9fae6404c71de552c91a944bd15e2b84481:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwNjFlOWRkOWE2NWUyODQyZDRhZmZiYmQxNTBlNjgyZmRmY2Y3MGNiOTYyMWE4NzExMmQ2NmIyM2I3MDcxZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyZGY2YmJlYjEyNzllZDNjZGRkZGE5YzVmM2U3MmI1MjNkZWUyNDI2YzFhNThlNzJlMTM2OTQwNmEwODkyMWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0M2Q4M2U5ZjIyMjM3Nzg5YjQ4ZTI5MmMxZWM3YmJlZTZmYmUyYWY1YWIxNzVkNzkwMWU0ZmViMGYyNmNkMzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3MTQ5NjAwZjg4MTA1NWQ0YmM2ZjU1NTQxYTQ2ZWY3YTc3ZDhlODY2Mzc3Njg0NjlkYTNjNmMwY2Q5MjY3NjEifQ"
+        },
+        {
+          "resource": "repo://Makefile#L23-L25",
+          "version": "repo-lines-v1:sha256:489b6fb60a866858af76b5a1ecff967d6cedee57fbb1b92f44824f498f9839c4:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWJkN2E1ZDU2MDIxYTA3YzI5Yzg2ODlmMzEwOTc4MWQ5Y2ExZThlZTNiYzM4Njg1MDVhYzY0YTE0ZWI4NDQ1YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDZhMDE0MGM2YWI5YjA0NzJjZWNhODEzNzRhOTc5YjAxMmVhYWIyYjYxMjMzY2VjZWI1ZWE3MDE5NjBjYWNmMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmQ0NWNmZGYxMjljYWFjZTczYjJhYzczMTY5NGZiOWRmNTljNWExM2I5NWNjYzAzNmEwMzcyYzhjNTYyOTNiMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRhN2FiN2E4YzdlYTZlOTg3NWI4Nzc4YzQxZmJkMDY5NWIyMDNlN2Y3N2RkNTE4NTZhNzNkNzZlZDRkODFkOSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T04:57:08.761Z"
+    "at": "2026-12-16T03:40:16.768Z"
   }
 }

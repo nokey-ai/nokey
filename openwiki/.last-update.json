@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-12-14T05:16:56.295Z",
+  "updatedAt": "2026-12-16T03:43:02.604Z",
   "command": "update",
-  "gitHead": "aa53f1c45bd331749ecd59dd5a3e829de1c50351",
-  "model": "host-agent/antigravity",
+  "gitHead": "a080f870bc357365c9e9ec2df9d7618b37354158",
+  "model": "host-agent/claude",
   "status": "complete",
   "language": "en"
 }

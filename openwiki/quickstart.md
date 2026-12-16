@@ -5,7 +5,7 @@ description: Orientation for the nokey Rust Cargo workspace. Covers what nokey d
 tags: [quickstart, overview, navigation, build, rust]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-16T03:40:16.768Z
 sources:
   - id: openwiki-source-8feb3adf22028cfb9f6c3a2a
     resource: repo://crates/nokey-cli/src/app.rs
@@ -15,7 +15,7 @@ sources:
     resource: repo://Makefile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+generated: { by: "claude-code", at: "2026-12-16T03:40:16.768Z" }
 ---
 
 # nokey quickstart
@@ -42,6 +42,7 @@ Start with [Architecture overview](architecture/overview.md).
 ```bash
 make build        # cargo build --release --locked -p nokey-cli -> ./nokey (codesigned on macOS)
 make test         # cargo test --workspace --locked
+make coverage     # tests under cargo-llvm-cov -> coverage/cobertura.xml
 make lint         # cargo clippy --workspace --all-targets --locked -- -D warnings
 make check        # fmt-check + lint + test — local equivalent of CI
 make deny         # cargo deny check (advisories, licenses, bans, sources)
