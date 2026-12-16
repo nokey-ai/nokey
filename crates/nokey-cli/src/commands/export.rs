@@ -53,7 +53,7 @@ pub fn run(app: &AppContext, args: &ExportArgs, deps: &mut RuntimeDeps) -> Resul
         args.except.as_deref().unwrap_or(""),
     )?;
 
-    let auth_method = resolve_auth_method(&app.config, &store, "")?;
+    let auth_method = resolve_auth_method(&app.secured_config(&store, deps)?, &store, "")?;
     confirm_human(
         &store,
         "print secrets for the shell",

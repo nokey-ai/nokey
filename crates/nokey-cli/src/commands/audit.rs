@@ -106,7 +106,8 @@ fn run_list(
     args: &AuditListArgs,
     deps: &mut RuntimeDeps,
 ) -> Result<(), CliError> {
-    if !app.config.audit.enabled {
+    let (store, _) = (deps.open_keyring)(&app.config, None)?;
+    if !app.secured_config(&store, deps)?.audit.enabled {
         writeln!(deps.stderr, "Audit logging is not enabled")?;
         writeln!(
             deps.stderr,
@@ -120,7 +121,6 @@ fn run_list(
         return Ok(());
     }
 
-    let (store, _) = (deps.open_keyring)(&app.config, None)?;
     let config_dir = deps
         .resolve_config_dir()
         .map_err(|e| CliError::context("failed to load audit log", e))?;
@@ -171,13 +171,13 @@ fn run_export(
     args: &AuditExportArgs,
     deps: &mut RuntimeDeps,
 ) -> Result<(), CliError> {
-    if !app.config.audit.enabled {
+    let (store, _) = (deps.open_keyring)(&app.config, None)?;
+    let cfg = app.secured_config(&store, deps)?;
+    if !cfg.audit.enabled {
         return Err(CliError::Message(
             "audit logging is not enabled".to_string(),
         ));
     }
-
-    let (store, _) = (deps.open_keyring)(&app.config, None)?;
     let config_dir = deps
         .resolve_config_dir()
         .map_err(|e| CliError::context("failed to load audit log", e))?;
@@ -252,16 +252,16 @@ fn run_export(
 }
 
 fn run_clear(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
-    if !app.config.audit.enabled {
+    let (store, _) = (deps.open_keyring)(&app.config, None)?;
+    let cfg = app.secured_config(&store, deps)?;
+    if !cfg.audit.enabled {
         return Err(CliError::Message(
             "audit logging is not enabled".to_string(),
         ));
     }
 
-    let (store, _) = (deps.open_keyring)(&app.config, None)?;
-
     let has_pin = store.has_pin()?;
-    if app.config.require_auth || has_pin {
+    if cfg.require_auth || has_pin {
         let stored_hash = store.get_pin_hash()?;
         writeln!(deps.stderr, "Clearing audit log requires authentication")?;
         (deps.auth_authenticate)(&stored_hash, Some(&store))?;

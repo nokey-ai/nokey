@@ -5,6 +5,8 @@ use clap::error::ErrorKind;
 use clap::{Command, CommandFactory, Parser, Subcommand};
 use nokey_core::audit::AuditEntry;
 use nokey_core::config::{self, Config};
+use nokey_core::floor::{self, ConfigFloor};
+use nokey_core::trust::InternalKvStore;
 use nokey_provider::store::KeyringStore;
 use tokio::runtime::Runtime;
 
@@ -151,6 +153,16 @@ impl AppContext {
         })
     }
 
+    /// Returns `self.config` with the approved floor applied: see
+    /// [`secure_config`].
+    pub fn secured_config(
+        &self,
+        store: &dyn InternalKvStore,
+        deps: &mut RuntimeDeps,
+    ) -> Result<Config, CliError> {
+        secure_config(&self.config, store, &mut *deps.stderr)
+    }
+
     /// Records an audit entry if `audit.enabled` is true, matching Go `App.RecordAudit`.
     pub fn record_audit(
         &self,
@@ -158,7 +170,13 @@ impl AppContext {
         event: AuditEvent<'_>,
         deps: &mut RuntimeDeps,
     ) {
-        if !self.config.audit.enabled {
+        // The floor keeps a config.yaml edit from switching audit off or
+        // shortening retention. If it cannot be read, record anyway.
+        let mut cfg = self.config.clone();
+        if floor::secure(&mut cfg, store).is_err() {
+            ConfigFloor::unapproved(true).apply(&mut cfg);
+        }
+        if !cfg.audit.enabled {
             return;
         }
         let dir = match deps.resolve_config_dir() {
@@ -180,12 +198,34 @@ impl AppContext {
             store,
             &dir,
             &entry,
-            self.config.audit.max_entries,
-            self.config.audit.retention_days,
+            cfg.audit.max_entries,
+            cfg.audit.retention_days,
         ) {
             let _ = writeln!(deps.stderr, "Warning: failed to record audit entry: {err}");
         }
     }
+}
+
+/// Returns `cfg` with the approved floor for its security settings applied
+/// (see [`nokey_core::floor`]), and warns on `stderr` about each `config.yaml`
+/// setting the floor overrode. A floor that cannot be read is an error, so an
+/// unreadable keyring never lets the file's looser values through.
+pub fn secure_config(
+    cfg: &Config,
+    store: &dyn InternalKvStore,
+    stderr: &mut dyn std::io::Write,
+) -> Result<Config, CliError> {
+    let mut secured = cfg.clone();
+    let raised = floor::secure(&mut secured, store)
+        .map_err(|e| CliError::context("failed to read the approved config", e))?;
+    if !raised.is_empty() {
+        let _ = writeln!(
+            stderr,
+            "Warning: config.yaml is looser than the approved config for {}; using the approved values. Run 'nokey config approve' in a terminal to approve the change.",
+            raised.join(", ")
+        );
+    }
+    Ok(secured)
 }
 
 /// Parses and runs the `nokey` CLI, returning the process exit code.
@@ -236,7 +276,7 @@ pub fn run_cli(args: impl IntoIterator<Item = OsString>, deps: &mut RuntimeDeps)
         Commands::Export(args) => commands::export::run(&app, &args, deps).map(|()| 0),
         Commands::Auth(args) => commands::auth::run(&app, &args, deps).map(|()| 0),
         Commands::Audit(args) => commands::audit::run(&app, &args, deps).map(|()| 0),
-        Commands::Config(args) => commands::config::run(&args, deps).map(|()| 0),
+        Commands::Config(args) => commands::config::run(&app, &args, deps).map(|()| 0),
         Commands::Policy(args) => commands::policy::run(&app, &args, deps).map(|()| 0),
         Commands::Status(args) => commands::status::run(&app, &args, deps).map(|()| 0),
         Commands::Keychain(args) => commands::keychain::run(&app, &args, deps).map(|()| 0),

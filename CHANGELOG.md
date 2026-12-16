@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+- A `config.yaml` edit can no longer loosen its security settings:
+  `audit.enabled`, `audit.max_entries`, `audit.retention_days`,
+  `auth.session_ttl`, `auth.auto_mint_token`, `redact_by_default` and
+  `require_auth`. nokey ignores a looser value with a warning until you run
+  `nokey config approve` in a terminal, which asks for Touch ID, the login
+  password or your PIN and stores the approved values in the keyring. Until
+  then the built-in defaults are the floor, with audit logging on once an
+  audit key exists. If you set `auto_mint_token: true`, a `session_ttl`
+  longer than 15m, `max_entries` below 1000 or `retention_days` below 90,
+  run `nokey config approve` once after upgrading.
+
+### Added
+- `nokey config approve`.
+
 ### Security
 - Release archives carry GitHub build provenance; check one with
   `gh attestation verify <archive> --repo nokey-ai/nokey`.

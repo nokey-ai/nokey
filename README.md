@@ -416,6 +416,24 @@ Config file location:
 - macOS / Linux: `~/.config/nokey/config.yaml`
 - Windows: `%APPDATA%\nokey\config.yaml`
 
+### Approving security settings
+
+Any program running as you can edit `config.yaml`, so an edit can only
+tighten its security settings: `audit.enabled`, `audit.max_entries`,
+`audit.retention_days`, `auth.session_ttl`, `auth.auto_mint_token`,
+`redact_by_default` and `require_auth`. nokey ignores a looser value, warns
+about it, and keeps the approved one until you approve the change in a
+terminal:
+
+```bash
+nokey config approve
+```
+
+Until you approve anything, the defaults below are the floor, with audit
+logging on once it has been used. Keyring selection (`default_backend`,
+`service_name`, `keyring.*`) is not covered: the approval itself lives in the
+keyring that config selects.
+
 ### Full Configuration Example
 
 ```yaml
@@ -684,6 +702,8 @@ Session tokens allow a single user approval to cover multiple secret accesses wi
 auth:
   auto_mint_token: true  # Auto-mint a session token on first MCP approval
 ```
+
+Turning it on loosens approvals, so it applies only after `nokey config approve`.
 
 When `auto_mint_token` is enabled, the first time an AI tool requests secret access, the user approves once. A session token (TTL: 1 hour) is minted and subsequent requests use it without re-prompting. Rules that resolve to `approval: never` raise no prompt at all, not even the session prompt. Declining the session token is never treated as approval: each request is then prompted for on its own.
 

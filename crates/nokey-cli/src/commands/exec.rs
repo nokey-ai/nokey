@@ -98,15 +98,13 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
             "failed to open keyring: {e}\n\nRun 'nokey status' to check your setup"
         ))
     })?;
+    let cfg = app.secured_config(&store, deps)?;
     let store = Arc::new(store);
 
-    let auth_method_used = resolve_auth_method(
-        &app.config,
-        &store,
-        args.auth_method.as_deref().unwrap_or(""),
-    )?;
+    let auth_method_used =
+        resolve_auth_method(&cfg, &store, args.auth_method.as_deref().unwrap_or(""))?;
 
-    let session_ttl = session::parse_ttl(&app.config.auth.session_ttl)
+    let session_ttl = session::parse_ttl(&cfg.auth.session_ttl)
         .map_err(|e| CliError::context("config error", e))?;
 
     let names = app
@@ -217,7 +215,7 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
         }
     }
 
-    if !args.yes && !app.config.auth.skip_confirm && !confirm_secrets(&secrets, cmd, deps)? {
+    if !args.yes && !cfg.auth.skip_confirm && !confirm_secrets(&secrets, cmd, deps)? {
         return Err(CliError::Message("aborted".to_string()));
     }
 
@@ -225,11 +223,11 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
         writeln!(deps.stderr, "Warning: no secrets will be injected")?;
     }
 
-    let effective_redact = args.redact.unwrap_or(app.config.redact_by_default);
+    let effective_redact = args.redact.unwrap_or(cfg.redact_by_default);
 
     let mut isolation_guard = if args.isolate {
         Some(setup_isolation_proxy(
-            &app.config,
+            &cfg,
             &config_dir,
             Arc::clone(&store),
             Arc::clone(&deps.audit_ctx),
