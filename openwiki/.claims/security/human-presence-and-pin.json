@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8c1a072bedf3326aea27014e33fd49e7b2961092ba8f2e75b0fba2a2a5b4b9e0",
+  "pageVersion": "sha256:fc2420d31c0d784f48bc53636b86d16aef5bd8eca201837fa98dd06a2ce7bf14",
   "claims": [
     {
       "id": "claim_49f24d29b5be41f2b86d80cd80755675",
@@ -42,7 +42,7 @@
       "evidence": [
         {
           "resource": "repo://crates/nokey-core/src/auth.rs#L133-L158",
-          "version": "repo-lines-v1:sha256:eeecb0c1c6e449780900b160911076604563fc617af5e06c3a7b4635fbcf22e7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmNDgzMWExZGFiNjMyYzI1NWM2YzE1ZDA5ZDRiN2QzYThmOGJmYzc5M2ZlMzIxODIyYmJmMGQzYzhkZjczYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYTE5MDE5M2I4N2I0NWZjY2I3YzNmZDVkYjM1NzljYjg3ODFlMDY0ODYzZDM2ZDdlZmI1NGQ4ZDRhY2ZkYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyMjQxZjBiODY2MDg5ZTc4NTE0NDA2ZDY4NWRkOGRhZGQ0ODg4NTc2M2YxZDgzNTUyNWU3MmNmMzE1N2NkMmEifQ"
+          "version": "repo-lines-v1:sha256:2b93ddaaaaba18e44f76454bcb1759ba3d37abc0a16217cf52bff4548791e025:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmNDgzMWExZGFiNjMyYzI1NWM2YzE1ZDA5ZDRiN2QzYThmOGJmYzc5M2ZlMzIxODIyYmJmMGQzYzhkZjczYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYTE5MDE5M2I4N2I0NWZjY2I3YzNmZDVkYjM1NzljYjg3ODFlMDY0ODYzZDM2ZDdlZmI1NGQ4ZDRhY2ZkYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyMjQxZjBiODY2MDg5ZTc4NTE0NDA2ZDY4NWRkOGRhZGQ0ODg4NTc2M2YxZDgzNTUyNWU3MmNmMzE1N2NkMmEifQ"
         },
         {
           "resource": "repo://crates/nokey-core/src/auth.rs#L18-L41",
@@ -87,8 +87,8 @@
       "statement": "PIN session tickets contain a 32-byte random hex token and HMAC-SHA256 keyed by the PIN hash over token and issue time; expiry uses the mtime bound into the HMAC, and validation rejects non-regular, swapped, group/world-accessible, future-dated, oversized, or expired tickets.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-core/src/session.rs#L145-L260",
-          "version": "repo-lines-v1:sha256:dd19de9161c28f45d928c9a5d1e102f4df9046a861a64b6088a9800ed273c879:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyMjE0MGYyYzFlY2U1OGE1YTU0NTI4MWRiYmIyMjYyMjYyZmI0ZDM4Y2VkZmFkYjU2NDcxNDgwZWU4N2M0YTZhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI3MzY4MTMzMTAzOGUwMGQ3OGIwYjQwMWVlZjdjYzQ4NjJhMjQ1MWM1M2YyOTEyZGIzYTVmN2E5MDdkYjNjYjE0IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2NzM2Y2I3NGI0YjE1Y2JmZmMwODliMDA5OGM2ZGY3ZjY0Mjk2NDUyZGJiYTEzNTFkZjk2YzAwMjZiMmVhYzgzIn0"
+          "resource": "repo://crates/nokey-core/src/session.rs#L145-L299",
+          "version": "repo-lines-v1:sha256:4bfc81a64703f4d0efa185d0b4cde38e15929672564cc7507c0ed85119ac2c53:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyMjE0MGYyYzFlY2U1OGE1YTU0NTI4MWRiYmIyMjYyMjYyZmI0ZDM4Y2VkZmFkYjU2NDcxNDgwZWU4N2M0YTZhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjNDdiMjdkY2Y1YWRmZDk1MDc2YWI5ZWY1MzJjNWQzNWY1MjUxMzJmZGZhMDc5MmYyYTYxZWEyNWIxMjQ0NzUxIn0"
         }
       ]
     },
@@ -129,6 +129,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T04:57:08.761Z"
+    "at": "2026-12-16T03:40:16.768Z"
   }
 }

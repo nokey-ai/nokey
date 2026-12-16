@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:62e16a9501b28ba3fc4b253564f856e021aec05ee1eefff27ce64ccb1d5201f6",
+  "pageVersion": "sha256:ec36f7e3f3b8542e27215e51bd48f0174135d5c02a796926952c19f4a267e160",
   "claims": [
     {
       "id": "claim_de18bbaf63a44c469548c304f8211c7b",
@@ -42,7 +42,7 @@
       "evidence": [
         {
           "resource": "repo://crates/nokey-proxy/src/server.rs#L495-L505",
-          "version": "repo-lines-v1:sha256:2b044c21697bcc772e77a81f103fab371fcf965894b669252775b7921ea56d89:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyN2NlY2U5M2NhZWNkN2UxYTE5OWFiODc0MTI4ZWEwNTZiODdkMzZhOGY4N2YxYTYyMGM2ZWIwYmJkMDRiYjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA1MTgxOGJjZTU2NzBiMDNjZWI0YTA2MmRkMWQzMmRlN2YyMWI4YWU0NzRmZmVhOTlhMjJiZWM2MjBiNzk3NzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljMTgxZjE4ZWU1M2ZhNjQzYjVkMzA0NTczNGU4MWQ0NDA4MDhiMjVkYjdiYzk0ODNkNmZkMDFjNzhiODcyOTQifQ"
+          "version": "repo-lines-v1:sha256:523c0d1fb420cd367dc7c2ca9c334585129ebb4778fa4a96b02723a2af0dabd4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyN2NlY2U5M2NhZWNkN2UxYTE5OWFiODc0MTI4ZWEwNTZiODdkMzZhOGY4N2YxYTYyMGM2ZWIwYmJkMDRiYjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA1MTgxOGJjZTU2NzBiMDNjZWI0YTA2MmRkMWQzMmRlN2YyMWI4YWU0NzRmZmVhOTlhMjJiZWM2MjBiNzk3NzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljMTgxZjE4ZWU1M2ZhNjQzYjVkMzA0NTczNGU4MWQ0NDA4MDhiMjVkYjdiYzk0ODNkNmZkMDFjNzhiODcyOTQifQ"
         },
         {
           "resource": "repo://crates/nokey-proxy/src/server.rs#L740-L761",
@@ -99,11 +99,11 @@
           "version": "repo-lines-v1:sha256:8434ac2ec69044ce81615c98afe31ea8209ef5b6bf7bcdcf53e5b605f21185fc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhY2MwN2E0OWQ1NDRkZGQyYjA0OGRmMzY4OGZlMTRmZWZlNGRjM2FlMTZiZTJhMTA2YWJhYjkwNzQzMGExMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRlYTQwMjBiYTBlMDU4NGMyZjU5YmRiNDJjNDE1NGM2ZGM0ZTc4NjBjZTdmZDQ3NGRiMWU4YjAxNTc3MzA2NDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlYTg5OTFkYzA0MzQwNzllMTk3NzQ0ZjBmZDgzMjI3OWM3NGUyNGVjYzQ0MTViYjBhMWY1MDZmYWY2ZjJjZTYifQ"
         },
         {
-          "resource": "repo://crates/nokey-proxy/src/ca.rs#L280-L282",
+          "resource": "repo://crates/nokey-proxy/src/ca.rs#L281-L283",
           "version": "repo-lines-v1:sha256:253ca953552c1f75a88708074cb6c334bcbe08315c9357f58e658dc8e51f56b9:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzBlNGQ4OTgxNzdlMWFhN2I2ZWI2YmZjYmNkY2Q4NzU0ZWI2NWM4MmY5MjEyZmNhMWQ2NmFlZTkxYTE2YzhjYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmYwMmU1NWY2NWE4MmZkN2U3ZmRmMzU5NDQxNWViZDMxNDc0NjNhYjE4Y2M5ODVhZTRhZTE2YzU3ZjJjNzQ4MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTdiYzZjNjBkYjhmYTA1NmZhMjBmOGRkNTZkZjg3NmZkODNmMzk5NzI0YzRhMjE5ZGVhYzYyYjYxOTQ2MDM4ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTkyOTY1MmNlODYzODczNDc5MWNiMGM0MzE5MGJiYzkxNDFlMmZiOGFkNDFmMTAxNjAyYzhiMTU4ZDY4ODJkYiJ9"
         },
         {
-          "resource": "repo://crates/nokey-proxy/src/ca.rs#L30-L30",
+          "resource": "repo://crates/nokey-proxy/src/ca.rs#L31-L31",
           "version": "repo-lines-v1:sha256:e048aab965da7c374f8f185636ec1203e0ad7f250c486bf0dce57cc9170333e9:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTA0OGFhYjk2NWRhN2MzNzRmOGYxODU2MzZlYzEyMDNlMGFkN2YyNTBjNDg2YmYwZGNlNTdjYzkxNzAzMzNlOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTA0OGFhYjk2NWRhN2MzNzRmOGYxODU2MzZlYzEyMDNlMGFkN2YyNTBjNDg2YmYwZGNlNTdjYzkxNzAzMzNlOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGMwNjA4MDI1ZmIwODcwNGI1YjMyMzExYjRmNmVhN2QyYTQ0MGJiZTcxMTE5Yjk4Y2NiYmY0NWE1YWRiMjkxNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzZkY2M1Y2NiYWZhMmIwMzBhZDY0MjMxMWU5ZDAwZWI2MGE5MWM4MGIzMTc5OTJlN2IwZTFkODIwNTc3YmMzMyJ9"
         }
       ]
@@ -113,11 +113,11 @@
       "statement": "The proxy CA is name-constrained to the rule hosts (using nokey.invalid for IP-only rules), lasts 90 days with renewal 7 days before expiry, and is regenerated under a directory lock when unfit while removing any legacy unencrypted ca-key.pem file.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-proxy/src/ca.rs#L219-L341",
+          "resource": "repo://crates/nokey-proxy/src/ca.rs#L220-L342",
           "version": "repo-lines-v1:sha256:b65e2f2b82921b3c871e99b9d64ba58e97004b56b5240e5be0f756eb6e37ca56:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmNDI3ZDcwMDA1NThmYzIwZDUwMGU4ZTY1MTFmMzEwOWYxN2Q2ZTQzMTE0ZTExYjQyMzMzM2E5YWQwNjRhOTBhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3MGUxNTM3ODQ5MjQ2NDhlNjI3ZjFhMWU1YzBlMzMwNDM0ZWFlOGU5YzQ5M2U2MTJhYmY5ODgyMTI1YjhkZjRlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmZTAxNGJiYWYyNTk4NzUxODk3MmM1M2FiMWFhZmFhYTBmNTVjNDliYzczZjU0MDlkZTcyNDNkOTY3Njc2MDMzIn0"
         },
         {
-          "resource": "repo://crates/nokey-proxy/src/ca.rs#L35-L43",
+          "resource": "repo://crates/nokey-proxy/src/ca.rs#L36-L44",
           "version": "repo-lines-v1:sha256:9f03125a68cf0643caa2b8c4a9e0134bf4068df4ede7c7936117ede7985fbd52:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzY4OWUyOTg4MjFiNDBlNmI1OGZlYzMzNTVmYzNiZmU4OGE0MzNjZWZjZWUzMzJkNTE0YzllMzIxZjEzNjU1OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOThkNzQ4YmJkMzM0YTgwZjgyN2JhNGM0MmNkMjIxMDI5MWJiN2ViYjhkNzUzODUxYTBkMjM3MTlhM2YyMzRlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzNiOGNiMmQzNDY2NzY0Nzg4Nzg2OTJkOTRkMWVlZmM2YWE4YzE4ZGViNzE4NjAwMjBlYmIzZmFjYWNlYTdlYyJ9"
         }
       ]
@@ -127,11 +127,11 @@
       "statement": "Leaf certificates are ECDSA P-256, valid for 24 hours, scoped to a single host SAN, and kept only in memory.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-proxy/src/ca.rs#L165-L214",
+          "resource": "repo://crates/nokey-proxy/src/ca.rs#L166-L215",
           "version": "repo-lines-v1:sha256:6fc2d9cbc0c2952819bb3357a4f7c7ba340065f964dc8b8d32c9036ad3ec5712:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3ZGI5MzI4OGU0MzlhMjQ2MWZhN2JiMDk0NDJmODRmYTlkZTE5YTY3ODA5YTM5ZThkMmZmZTY0MTllNzZlMDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE3ZTFhNTI5OWRlOTczMmNmZTMzYWE1MDBlM2FmYTk2YzAzNjA4YTFiMzMxYjk4NThiZWYxMGI4NTMxY2FmMzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2ZjMwM2YzZTZkZjM5NzFjYmEzZDE2YWI0YmJiM2MzNjM5OTkyMDhkZjlkODk2YzdhYzQwMzdjOWJmNjI2YTYifQ"
         },
         {
-          "resource": "repo://crates/nokey-proxy/src/ca.rs#L44-L44",
+          "resource": "repo://crates/nokey-proxy/src/ca.rs#L45-L45",
           "version": "repo-lines-v1:sha256:346e924d9440e1c69fd64ec4d2914b45ac0cc80d4072300ab3f1ab76fe76d4fb:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ2ZTkyNGQ5NDQwZTFjNjlmZDY0ZWM0ZDI5MTRiNDVhYzBjYzgwZDQwNzIzMDBhYjNmMWFiNzZmZTc2ZDRmYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ2ZTkyNGQ5NDQwZTFjNjlmZDY0ZWM0ZDI5MTRiNDVhYzBjYzgwZDQwNzIzMDBhYjNmMWFiNzZmZTc2ZDRmYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzBjMzNiMDAwOTU2MjM5MzY0MmNjNzhkZDg2ODBjYzE5NGE2M2QwNzAzNmQ2ODg4N2YyZWNmN2Q3NjNiOThiZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjNhZWViNjA2NjAwZTZjYTQ5YjM2YmQxMWExYTU3MWJjYzkzNmRkOTQwOTRjOTIzZGM3ZDNmNzllMTRiNzdjMCJ9"
         }
       ]
@@ -149,6 +149,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T04:57:08.761Z"
+    "at": "2026-12-16T03:40:16.768Z"
   }
 }

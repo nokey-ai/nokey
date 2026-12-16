@@ -5,7 +5,7 @@ description: How nokey is put together as an 8-crate Rust Cargo workspace. Cover
 tags: [architecture, overview, cli, mcp, proxy, rust]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-16T03:40:16.768Z
 sources:
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml

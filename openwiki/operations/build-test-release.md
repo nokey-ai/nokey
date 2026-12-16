@@ -1,11 +1,11 @@
 ---
 type: operations
 title: Build, CI and release
-description: How nokey is built, checked, and shipped as a Rust Cargo workspace. Covers Makefile targets, build.rs version metadata, cargo-deny, GitHub Actions CI (fmt, clippy/test matrix, security, differential Go-oracle tests), CodeQL for Rust and Actions, the 6-target native release workflow with macOS Developer ID signing/notarization and Homebrew tap updates, and nokey update self-updating.
-tags: [build, ci, release, cargo, codesign, codeql, homebrew, update]
+description: How nokey is built, checked, and shipped as a Rust Cargo workspace. Covers Makefile targets, build.rs version metadata, cargo-deny, cargo-llvm-cov coverage, GitHub Actions CI (fmt, clippy/test matrix with coverage on Ubuntu, security, differential Go-oracle tests, coverage upload), CodeQL for Rust and Actions, the 6-target native release workflow with macOS Developer ID signing/notarization and Homebrew tap updates, and nokey update self-updating.
+tags: [build, ci, release, cargo, codesign, codeql, coverage, homebrew, update]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-16T03:40:16.768Z
 sources:
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
@@ -21,12 +21,12 @@ sources:
     resource: repo://crates/nokey-update/src/lib.rs
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+generated: { by: "claude-code", at: "2026-12-16T03:40:16.768Z" }
 ---
 
 # Build, CI and release
 
-nokey is a Rust Cargo workspace (`Cargo.toml`, edition 2024, MSRV 1.89, `rust-toolchain.toml` pinning `1.100.1`) with `unsafe_code = "deny"` workspace-wide. Version metadata (`NOKEY_VERSION`, `NOKEY_COMMIT`, `NOKEY_DATE`, and `NOKEY_RUSTC_VERSION`) is embedded at compile time by `crates/nokey-cli/build.rs`.
+nokey is a Rust Cargo workspace (`Cargo.toml`, workspace version `0.12.0`, edition 2024, MSRV 1.89, `rust-toolchain.toml` pinning `1.100.1` with the `rustfmt`, `clippy` and `llvm-tools-preview` components) with `unsafe_code = "deny"` workspace-wide. Version metadata (`NOKEY_VERSION`, `NOKEY_COMMIT`, `NOKEY_DATE`, and `NOKEY_RUSTC_VERSION`) is embedded at compile time by `crates/nokey-cli/build.rs`.
 
 ## Makefile
 
@@ -35,6 +35,7 @@ nokey is a Rust Cargo workspace (`Cargo.toml`, edition 2024, MSRV 1.89, `rust-to
 | `build` | `cargo build --release --locked -p nokey-cli`, copies `target/release/nokey` to `./nokey`, and on macOS runs `codesign -f -s "${NOKEY_CODESIGN_IDENTITY:--}" --identifier com.nokey-ai.nokey nokey` for Touch ID keychain access. |
 | `install` | `cargo install --locked --path crates/nokey-cli --force`, plus the same macOS codesigning. |
 | `test` | `cargo test --workspace --locked` |
+| `coverage` | `cargo llvm-cov --workspace --locked --cobertura --output-path coverage/cobertura.xml` (needs `cargo-llvm-cov` installed; `coverage/` and `*.profraw` are git-ignored) |
 | `lint` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `fmt` / `fmt-check` | `cargo fmt --all` / `cargo fmt --all -- --check` |
 | `deny` | `cargo deny check` (advisories, licenses, bans, and sources configured in `deny.toml`) |
@@ -47,9 +48,10 @@ An ad-hoc signature (`-`) identifies the binary by its hash, so rebuilds lose lo
 CI runs on pushes and PRs to `main` (and `rust-rewrite`) with `contents: read` permissions:
 
 - **`fmt`** (`ubuntu-latest`): `cargo fmt --all -- --check`.
-- **`test-and-lint`** (`ubuntu-latest`, `macos-latest`, `windows-latest`): `cargo clippy --workspace --all-targets --locked -- -D warnings` followed by `cargo test --workspace --locked`.
+- **`test-and-lint`** (`ubuntu-latest`, `macos-latest`, `windows-latest`): `cargo clippy --workspace --all-targets --locked -- -D warnings`, then the tests. The Ubuntu leg runs them under coverage: it installs `cargo-llvm-cov` (pinned by `CARGO_LLVM_COV_VERSION`, binary cached), runs `make coverage`, and uploads `coverage/cobertura.xml` as the `coverage-report-rust` artifact. The macOS and Windows legs run plain `cargo test --workspace --locked`.
 - **`security`** (`ubuntu-latest`): installs `cargo-deny` via `cargo install --locked` (with caching and retries) rather than a third-party marketplace action because the org only permits GitHub-owned and Marketplace-verified actions, then runs `cargo deny check` against `deny.toml`.
 - **`differential`** (`ubuntu-latest`): fetches Go oracle commit `95d9b7f`, sets up Go, and runs `cargo test -p nokey-cli --test differential_cli --locked` with `NOKEY_REQUIRE_GO_ORACLE=1` to verify CLI parity against the legacy Go binary.
+- **`upload-coverage-rust`** (`ubuntu-latest`, `code-quality: write`): after a successful `test-and-lint`, downloads the Cobertura artifact and publishes it with `actions/upload-code-coverage` (language `Rust`). The artifact upload and this job are skipped for pull requests from forks.
 
 **CodeQL (`.github/workflows/codeql.yml`)** runs advanced-setup CodeQL analysis for `[actions, rust]` (`build-mode: none`) on pushes and PRs to `main` plus a weekly Monday schedule, because GitHub's default CodeQL setup cannot analyze Rust.
 

@@ -1,14 +1,16 @@
 ---
 type: testing
 title: Testing
-description: How nokey's Rust Cargo workspace tests are organized and kept hermetic. Covers RuntimeDeps dependency injection and TestHarness in cli_integration, golden Go-compatibility suites, proptest property suites, differential CLI tests against the Go oracle, MCP JSON-RPC protocol tests, platform-gated macOS/Unix tests, and workspace lints.
-tags: [testing, proptest, differential, lint, ci, seams]
+description: How nokey's Rust Cargo workspace tests are organized and kept hermetic. Covers RuntimeDeps dependency injection and TestHarness in cli_integration, golden Go-compatibility suites, proptest property suites, differential CLI tests against the Go oracle, MCP JSON-RPC protocol tests, platform-gated macOS/Unix tests, cargo-llvm-cov coverage, and workspace lints.
+tags: [testing, proptest, differential, lint, ci, seams, coverage]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-16T03:40:16.768Z
 sources:
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
+  - id: openwiki-source-ea70eb6c045047448e446296
+    resource: repo://.gitignore
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
   - id: openwiki-source-49bd2366516d64260a1f6828
@@ -39,12 +41,18 @@ sources:
     resource: repo://deny.toml
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+  - id: openwiki-source-b7793decf9d7c9ba48e57e0f
+    resource: repo://rust-toolchain.toml
+generated: { by: "claude-code", at: "2026-12-16T03:40:16.768Z" }
 ---
 
 # Testing
 
-Unit tests live alongside code inside `#[cfg(test)]` modules across all 8 workspace crates, and integration, compatibility, and property test suites live in each crate's `tests/` directory. Run the full suite with `make test` (`cargo test --workspace --locked`), or `make check` to add formatting and Clippy lints. CI runs `cargo clippy` and `cargo test` natively on Ubuntu, macOS, and Windows ([Build, CI and release](build-test-release.md)).
+Unit tests live alongside code inside `#[cfg(test)]` modules across all 8 workspace crates, and integration, compatibility, and property test suites live in each crate's `tests/` directory. Run the full suite with `make test` (`cargo test --workspace --locked`), or `make check` to add formatting and Clippy lints. CI runs `cargo clippy` and the tests natively on Ubuntu, macOS, and Windows; the Ubuntu leg runs them under coverage ([Build, CI and release](build-test-release.md)).
+
+## Coverage
+
+`make coverage` runs the workspace tests under [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) and writes a Cobertura report to `coverage/cobertura.xml`. The pinned toolchain already includes the `llvm-tools-preview` component; install the tool once with `cargo install cargo-llvm-cov --locked`. `cargo llvm-cov --workspace --locked --open` gives a browsable HTML report instead. The `coverage/` directory and `*.profraw` files are git-ignored. Coverage is reported, not gated: no minimum percentage fails the build.
 
 ## Keeping CLI tests hermetic (`RuntimeDeps` and `TestHarness`)
 
@@ -102,6 +110,6 @@ Workspace lints are declared in `Cargo.toml`:
 
 - `unsafe_code = "deny"` across all workspace crates (all C/ObjC FFI is isolated in `crates/nokey-macos-sys`).
 - `clippy::all = "warn"`, promoted to errors in `make lint` and CI via `cargo clippy --workspace --all-targets --locked -- -D warnings`.
-- `cargo fmt --all -- --check` enforces formatting, and `cargo deny check` (`deny.toml`) checks advisories, licenses, bans, and crate sources.
+- `cargo fmt --all -- --check` enforces formatting, and `cargo deny check` (`deny.toml`) checks advisories, licenses, bans, and crate sources across the six release targets. The only ignored advisory is `RUSTSEC-2026-0543` (chrono 0.4 unmaintained notice); the earlier zip 2.x and p256 0.13 ignores were dropped when those crates moved to zip 9 and p256 0.14. Sources are limited to crates.io (unknown registries and git sources are denied), and `multiple-versions` and `wildcards` only warn.
 
 Related: [Build, CI and release](build-test-release.md), [Architecture overview](../architecture/overview.md), [nokey quickstart](../quickstart.md).

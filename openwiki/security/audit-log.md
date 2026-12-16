@@ -5,7 +5,7 @@ description: nokey's optional encrypted audit log in nokey-core::audit. Covers r
 tags: [security, audit, logging, hmac, encryption]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-16T03:40:16.768Z
 sources:
   - id: openwiki-source-8feb3adf22028cfb9f6c3a2a
     resource: repo://crates/nokey-cli/src/app.rs
@@ -19,7 +19,7 @@ sources:
     resource: repo://crates/nokey-core/src/audit.rs
   - id: openwiki-source-144a34662b200e97ca2652a6
     resource: repo://crates/nokey-core/src/filelock.rs
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+generated: { by: "claude-code", at: "2026-12-16T03:40:16.768Z" }
 ---
 
 # Audit log
@@ -54,7 +54,7 @@ Token IDs are never logged in full: `revoke_token` records only a 6-byte SHA-256
 |---|---|
 | Log | `<config_dir>/audit.log`, one base64 line per entry (mode `0o600`) |
 | Checkpoint | `<config_dir>/chain_head.json` holding `{hmac, count}` |
-| Encryption key | 32-byte base64 key in `LocalTrustStore` (`__nokey_audit_encryption_key__`), generated on first use and cached in `AuditContext`; `clear_in` does not delete it |
+| Encryption key | 32-byte base64 key in `LocalTrustStore` (`__nokey_audit_encryption_key__`), generated on first use and cached in `AuditContext`; `clear_in` does not delete it. See [Encryption key lifecycle](#encryption-key-lifecycle) |
 | HMAC key | `HMAC-SHA256(enc_key, "nokey-audit-chain-v1")` (`derive_hmac_key`) |
 
 Each line is `base64(nonce(24) || XSalsa20-Poly1305(JSON{entry, prev_hmac}))`.
@@ -68,6 +68,10 @@ Each line is `base64(nonce(24) || XSalsa20-Poly1305(JSON{entry, prev_hmac}))`.
 - decryption failures (if every line fails, suggests `nokey audit clear` in case the key was reset; partial failures warn of tampering);
 - line count below checkpoint (**truncation**) or above checkpoint (**appended entries**);
 - final line HMAC differing from checkpoint (**last-entry tampering**).
+
+## Encryption key lifecycle
+
+`load_or_create_encryption_key` creates a new key **only when the store reports `StoreError::NotFound`**. `load_in` and `record_in` both probe first with `create = false`, where a missing key returns `None`, then take the directory lock and call `get_or_create_encryption_key` (`create = true`), which generates 32 random bytes from the OS RNG and stores them. A loaded or created key is cached in `AuditContext`. Any other read failure, such as a denied keychain prompt or a backend error, returns an error and writes nothing. Overwriting the key after a transient failure would make every existing log line undecryptable, so a failed read keeps the stored key and the operation fails with `AuditError::Keyring` instead (for CLI recording, a stderr warning from `AppContext::record_audit`).
 
 ## Concurrency (`AuditContext` and `filelock`)
 
@@ -87,7 +91,7 @@ Each line is `base64(nonce(24) || XSalsa20-Poly1305(JSON{entry, prev_hmac}))`.
 
 ## Tests
 
-- `crates/nokey-core/src/audit.rs` (unit tests) and `crates/nokey-core/tests/compat_backup_audit.rs`: chain breaks, truncation, append detection, compaction, legacy migration, and Go wire-format compatibility.
+- `crates/nokey-core/src/audit.rs` (unit tests) and `crates/nokey-core/tests/compat_backup_audit.rs`: chain breaks, truncation, append detection, compaction, legacy migration, and Go wire-format compatibility. `read_failure_keeps_stored_encryption_key` uses a store whose reads always fail and checks that the stored key survives with both `create` values.
 - `crates/nokey-core/src/filelock.rs` (unit tests): exclusive advisory locking.
 - `crates/nokey-cli/tests/cli_integration.rs`: `audit list`, `audit export` (JSON/CSV), and `audit clear` PIN gate.
 
