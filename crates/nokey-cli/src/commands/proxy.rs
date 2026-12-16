@@ -186,8 +186,9 @@ pub fn run_start_with_shutdown(
         secrets.insert(name.clone(), val);
     }
 
+    let cfg = app.secured_config(&*store, deps)?;
     let audit_fn = make_proxy_audit_fn(
-        &app.config,
+        &cfg,
         config_dir.clone(),
         Arc::clone(&store),
         Arc::clone(&deps.audit_ctx),

@@ -16,7 +16,7 @@ use nokey_provider::presence::{self, PresenceError};
 use nokey_provider::store::KeyringStore;
 use zeroize::Zeroizing;
 
-use crate::app::AppContext;
+use crate::app::{AppContext, secure_config};
 use crate::commands::version::VERSION;
 use crate::gate::{approved_policy_digest, presence_reason};
 use crate::{CliError, RuntimeDeps, default_keychain_unlocked};
@@ -218,13 +218,15 @@ fn run_serve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     let config_dir = deps
         .resolve_config_dir()
         .map_err(|e| CliError::context("failed to get config directory", e))?;
-    let cfg = app.config.clone();
-    let cfg_for_opener = cfg.clone();
+    let cfg_for_opener = app.config.clone();
     let opener: KeyringOpenerFn = Arc::new(move || {
         let (store, _) =
             crate::keyring::open_keyring(&cfg_for_opener, None, &default_keychain_unlocked)?;
         Ok(store)
     });
+    // The handler keeps this config for the whole session, so apply the
+    // approved floor once here: auto_mint_token and audit come from it.
+    let cfg = secure_config(&app.config, &opener()?, &mut *deps.stderr)?;
 
     let handler = build_handler(
         cfg,

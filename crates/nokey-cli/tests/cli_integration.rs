@@ -711,6 +711,88 @@ fn audit_list_export_and_clear_with_pin() {
 }
 
 #[test]
+fn config_edit_cannot_switch_audit_off_until_approved() {
+    let mut h = TestHarness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.write_and_approve_policy(
+        "rules:\n  - commands: [\"echo\"]\n    secrets: [\"API_KEY\"]\n    approval: never\n",
+    );
+    h.set_secret("API_KEY", "val-1");
+    let exec = ["exec", "--yes", "--only", "API_KEY", "--", "echo", "hi"];
+    let audit_count = |h: &mut TestHarness| {
+        let (code, out, _) = h.run(&["audit", "list", "--json", "--operation", "exec"]);
+        assert_eq!(code, 0);
+        serde_json::from_str::<Value>(&out)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len()
+    };
+
+    assert_eq!(h.run(&exec).0, 0);
+    assert_eq!(audit_count(&mut h), 1);
+
+    // An unapproved edit is ignored: audit stays on, the history is kept.
+    h.write_config("audit:\n  enabled: false\n  max_entries: 0\n");
+    let (code, _, err) = h.run(&exec);
+    assert_eq!(code, 0);
+    assert!(err.contains("audit.enabled, audit.max_entries"), "{err}");
+    assert!(err.contains("nokey config approve"), "{err}");
+    assert_eq!(audit_count(&mut h), 2);
+
+    // A declined approval changes nothing.
+    h.state
+        .lock()
+        .unwrap()
+        .presence_results
+        .push_back(Err(PresenceError::Cancelled));
+    assert_eq!(h.run(&["config", "approve"]).0, 1);
+    assert_eq!(h.run(&exec).0, 0);
+    assert_eq!(audit_count(&mut h), 3);
+
+    let (code, out, err) = h.run(&["config", "approve"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("Approved"));
+    assert!(
+        err.contains("audit.enabled: false  (looser than now)"),
+        "{err}"
+    );
+    let reason = h
+        .state
+        .lock()
+        .unwrap()
+        .presence_calls
+        .last()
+        .cloned()
+        .unwrap();
+    assert!(
+        reason.contains("loosening audit.enabled, audit.max_entries"),
+        "{reason}"
+    );
+
+    // Once approved, the file's values apply and audit is off.
+    let (code, _, err) = h.run(&exec);
+    assert_eq!(code, 0);
+    assert!(!err.contains("looser"), "{err}");
+    let (_, _, err) = h.run(&["audit", "list"]);
+    assert!(err.contains("Audit logging is not enabled"), "{err}");
+
+    let (code, out, _) = h.run(&["config", "approve"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("already approved"));
+}
+
+#[test]
+fn config_approve_refuses_a_file_that_does_not_parse() {
+    let mut h = TestHarness::new();
+    h.write_config("audit: [\n");
+    let (code, _, err) = h.run(&["config", "approve"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("config.yaml"), "{err}");
+    assert!(h.state.lock().unwrap().presence_calls.is_empty());
+}
+
+#[test]
 fn keychain_backup_and_restore_and_conflict_abort() {
     let mut h = TestHarness::new();
     h.write_config("audit:\n  enabled: true\n");

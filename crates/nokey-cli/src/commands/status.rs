@@ -106,10 +106,22 @@ fn collect_status(app: &AppContext, deps: &mut RuntimeDeps) -> StatusReport {
         }
     };
 
-    r.out.audit_enabled = app.config.audit.enabled;
-    r.out.auth_method = if !app.config.auth.default_method.is_empty() {
-        app.config.auth.default_method.clone()
-    } else if app.config.require_auth || r.pin_set {
+    // Report what is in force: config.yaml raised to the approved floor. If
+    // the floor cannot be read, report the file and say so.
+    let cfg = match &store_opt {
+        Some(store) => match app.secured_config(store, deps) {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                let _ = writeln!(deps.stderr, "Warning: {err}");
+                app.config.clone()
+            }
+        },
+        None => app.config.clone(),
+    };
+    r.out.audit_enabled = cfg.audit.enabled;
+    r.out.auth_method = if !cfg.auth.default_method.is_empty() {
+        cfg.auth.default_method.clone()
+    } else if cfg.require_auth || r.pin_set {
         "pin".to_string()
     } else {
         "none".to_string()
