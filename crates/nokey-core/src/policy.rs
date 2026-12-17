@@ -217,7 +217,9 @@ pub struct Policy {
 impl Policy {
     /// Returns `true` if any of `secret_names` requires user approval for `command`.
     ///
-    /// Fail-closed: if a secret has no matching rule, returns `true`.
+    /// Fail-closed: if a secret has no matching rule, returns `true`. A matched
+    /// rule without `approval` takes the top-level value; if both are unset it
+    /// prompts, so only an explicit `never` skips approval.
     #[must_use]
     pub fn requires_approval(&self, command: &str, secret_names: &[String]) -> bool {
         if secret_names.is_empty() {
@@ -237,7 +239,7 @@ impl Policy {
                 } else {
                     rule.approval
                 };
-                return mode == ApprovalMode::Always;
+                return mode != ApprovalMode::Never;
             }
         }
         true
