@@ -116,9 +116,11 @@ which should report `source=Notarized Developer ID`. A notarization ticket
 cannot be stapled to a bare binary, so this check looks the ticket up online.
 
 The Homebrew cask (`brew install nokey-ai/tap/nokey`) pins each archive's
-SHA-256 from `checksums.txt` and removes the quarantine attribute after
-install, so Gatekeeper does not assess the binary at first run; run the
-checks above on `$(brew --prefix)/bin/nokey` if you want them.
+SHA-256 from `checksums.txt` and keeps the quarantine attribute Homebrew sets
+on download, so Gatekeeper checks the binary's signature and notarization
+online the first time it runs. On Linux the cask checks only those SHA-256
+values. To run the checks above on a cask install, point them at
+`$(brew --prefix)/bin/nokey`.
 
 ### What `nokey update` checks
 
