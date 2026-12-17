@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- SECURITY.md has a "Verifying Releases" section: how to check an
+  archive's checksum, its build provenance with `gh attestation verify`, and
+  the macOS Developer ID signature and notarization, what `nokey update`
+  checks by itself, and what Linux and Windows releases do not cover yet.
+
 ### Security
 - The Homebrew cask no longer strips the macOS quarantine flag after
   install, so Gatekeeper checks the binary on first run. Release binaries
