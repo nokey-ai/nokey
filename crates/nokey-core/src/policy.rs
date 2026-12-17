@@ -1041,6 +1041,40 @@ rules:
     }
 
     #[test]
+    fn omitted_approval_prompts() {
+        // No approval anywhere: a matched rule must still prompt.
+        let pol = parse(
+            br#"
+rules:
+  - commands: ["gh"]
+    secrets: ["GITHUB_TOKEN"]
+  - commands: ["aws"]
+    secrets: ["AWS_*"]
+    approval: never
+"#,
+        )
+        .unwrap();
+        assert!(pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
+        assert!(!pol.requires_approval("aws", &["AWS_KEY".into()]));
+
+        // An explicit global value still applies to rules that omit theirs.
+        let pol = parse(
+            br#"
+approval: never
+rules:
+  - commands: ["gh"]
+    secrets: ["GITHUB_TOKEN"]
+  - commands: ["aws"]
+    secrets: ["AWS_*"]
+    approval: always
+"#,
+        )
+        .unwrap();
+        assert!(!pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
+        assert!(pol.requires_approval("aws", &["AWS_KEY".into()]));
+    }
+
+    #[test]
     fn proxy_validation_and_helpers() {
         let pol = parse(
             br#"
