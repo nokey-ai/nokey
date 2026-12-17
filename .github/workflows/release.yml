@@ -138,9 +138,11 @@ jobs:
           fi
           commit=$(git rev-parse --short HEAD)
           build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          echo "NOKEY_VERSION=$version" >> "$GITHUB_ENV"
-          echo "NOKEY_COMMIT=$commit" >> "$GITHUB_ENV"
-          echo "NOKEY_DATE=$build_date" >> "$GITHUB_ENV"
+          {
+            echo "NOKEY_VERSION=$version"
+            echo "NOKEY_COMMIT=$commit"
+            echo "NOKEY_DATE=$build_date"
+          } >> "$GITHUB_ENV"
           echo "Build metadata: version=$version commit=$commit date=$build_date"
 
       # No cache here: any workflow run on any branch can write a cache entry,
@@ -264,6 +266,8 @@ jobs:
           security import "$p12" -k "$kc" -P "$MACOS_SIGN_P12_PASSWORD" -T /usr/bin/codesign
           rm -f "$p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
+          # Each existing keychain path must become its own argument.
+          # shellcheck disable=SC2046
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           identity=$(security find-identity -p codesigning "$kc" | awk '$1 == "1)" { print $2; exit }')
           if [ -z "$identity" ]; then
@@ -307,7 +311,7 @@ jobs:
           bin_path="target/${{ matrix.target }}/release/${{ matrix.bin }}"
           file_out=$(file "$bin_path")
           echo "$file_out"
-          if ! echo "$file_out" | grep -qE 'statically linked|static-pie linked'; then
+          if ! grep -qE 'statically linked|static-pie linked' <<<"$file_out"; then
             echo "::error::Expected statically linked binary for ${{ matrix.target }}, got: $file_out"
             exit 1
           fi
@@ -320,7 +324,7 @@ jobs:
           sh scripts/sign-darwin.sh "${{ matrix.target }}" "$bin_path"
           verify_out=$(codesign -dv --verbose=2 "$bin_path" 2>&1)
           echo "$verify_out"
-          echo "$verify_out" | grep -q "^Identifier=com.nokey-ai.nokey$"
+          grep -q "^Identifier=com.nokey-ai.nokey$" <<<"$verify_out"
 
       - name: Clean up temporary macOS keychain and notarization key
         if: always() && matrix.goos == 'darwin'
