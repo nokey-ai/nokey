@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The Homebrew cask no longer strips the macOS quarantine flag after
+  install, so Gatekeeper checks the binary on first run. Release binaries
+  have been signed with Developer ID and notarized since 0.12.0, so
+  Gatekeeper accepts them; stripping the flag only skipped that check.
+
 ## [0.12.1] - 2026-12-16
 
 ### Breaking Changes

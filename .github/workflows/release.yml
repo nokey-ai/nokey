@@ -477,12 +477,6 @@ jobs:
             homepage "https://github.com/nokey-ai/nokey"
 
             binary "nokey"
-
-            postflight_steps do
-              on_macos do
-                run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{staged_path}}/nokey"]
-              end
-            end
           end
           EOF
           ruby -c cask/nokey.rb
