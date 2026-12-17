@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+- A `policies.yaml` rule that matches but sets no `approval`, in a file with
+  no top-level `approval`, now asks for approval, as `approval: always` does.
+  It used to skip the prompt, so forgetting the field let a command read
+  secrets silently. Only an explicit `approval: never`, on the rule or at the
+  top level, skips the prompt now. If you relied on the old default, add
+  `approval: never` to those rules and run `nokey policy approve`. Proxy
+  rules are unchanged: they never prompt.
+
 ### Changed
 - SECURITY.md has a "Verifying Releases" section: how to check an
   archive's checksum, its build provenance with `gh attestation verify`, and

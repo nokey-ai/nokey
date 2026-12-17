@@ -829,7 +829,8 @@ Deleting an approved file doesn't lift its rules. `nokey policy approve` with no
 ### Full Reference
 
 ```yaml
-# Global default approval mode (always, never, or omit for default)
+# Global default for rules that omit approval (always, never, or omit:
+# omitted here and on the rule means always)
 approval: always
 
 # Command-to-secret access rules
@@ -861,6 +862,8 @@ proxy:
 ```
 
 A command pattern without a `/` matches a command given by bare name (`gh`), which runs from the `PATH` of the process running nokey. A pattern with a `/` matches a command given as a path (`/opt/homebrew/bin/gh`, or `/opt/homebrew/bin/*`). A path is never reduced to its last element, because a program at `/tmp/x/gh` is not your `gh`. `*` alone matches any command. Secrets and commands support glob patterns (`*`, `?`). Rules are evaluated top-down; the first match wins. If no rule matches, access is denied (fail-closed).
+
+A rule without `approval` takes the top-level `approval`. If that is omitted too, the rule prompts, as if it said `approval: always`: only an explicit `approval: never` skips the prompt. (Proxy rules are the exception: they never prompt.)
 
 A directory on that `PATH` that other programs can write to, such as `~/.local/bin`, still lets them put a program under a trusted bare name. For sensitive secrets, prefer rules with absolute paths.
 

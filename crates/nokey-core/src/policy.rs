@@ -217,7 +217,9 @@ pub struct Policy {
 impl Policy {
     /// Returns `true` if any of `secret_names` requires user approval for `command`.
     ///
-    /// Fail-closed: if a secret has no matching rule, returns `true`.
+    /// Fail-closed: if a secret has no matching rule, returns `true`. A matched
+    /// rule without `approval` takes the top-level value; if both are unset it
+    /// prompts, so only an explicit `never` skips approval.
     #[must_use]
     pub fn requires_approval(&self, command: &str, secret_names: &[String]) -> bool {
         if secret_names.is_empty() {
@@ -237,7 +239,7 @@ impl Policy {
                 } else {
                     rule.approval
                 };
-                return mode == ApprovalMode::Always;
+                return mode != ApprovalMode::Never;
             }
         }
         true
@@ -1038,6 +1040,40 @@ rules:
         assert!(pol.requires_token("gh", &["GITHUB_TOKEN".into()]));
         assert!(!pol.requires_token("aws", &["AWS_KEY".into()]));
         assert!(!pol.requires_token("curl", &["ANY".into()]));
+    }
+
+    #[test]
+    fn omitted_approval_prompts() {
+        // No approval anywhere: a matched rule must still prompt.
+        let pol = parse(
+            br#"
+rules:
+  - commands: ["gh"]
+    secrets: ["GITHUB_TOKEN"]
+  - commands: ["aws"]
+    secrets: ["AWS_*"]
+    approval: never
+"#,
+        )
+        .unwrap();
+        assert!(pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
+        assert!(!pol.requires_approval("aws", &["AWS_KEY".into()]));
+
+        // An explicit global value still applies to rules that omit theirs.
+        let pol = parse(
+            br#"
+approval: never
+rules:
+  - commands: ["gh"]
+    secrets: ["GITHUB_TOKEN"]
+  - commands: ["aws"]
+    secrets: ["AWS_*"]
+    approval: always
+"#,
+        )
+        .unwrap();
+        assert!(!pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
+        assert!(pol.requires_approval("aws", &["AWS_KEY".into()]));
     }
 
     #[test]
