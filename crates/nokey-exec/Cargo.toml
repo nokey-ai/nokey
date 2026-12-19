@@ -20,7 +20,7 @@ zeroize = { version = "1", features = ["derive"] }
 [target.'cfg(unix)'.dependencies]
 portable-pty = "0.9"
 rustix = { version = "1", features = ["termios", "process", "stdio"] }
-signal-hook = "0.3"
+signal-hook = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 ctrlc = "3"
