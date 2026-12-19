@@ -36,4 +36,4 @@ linux-keyutils = "0.2"
 oo7 = { version = "0.4", default-features = false, features = ["tokio", "native_crypto"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Security_Credentials", "Win32_Foundation"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Foundation"] }
