@@ -1,0 +1,303 @@
+//! Spike: AWS Secrets Manager behind the unchanged `SecretProvider` trait.
+//!
+//! Modelled from the public API reference (JSON 1.1 protocol,
+//! `X-Amz-Target: secretsmanager.<Action>`), served by wiremock in tests;
+//! not captured from a live service. Request signing (SigV4) is out of the
+//! spike: it is per-request, so it cannot use the token-shaped
+//! [`Authenticator`](crate::remote::auth::Authenticator).
+
+use std::collections::BTreeMap;
+
+use async_trait::async_trait;
+use reqwest::Method;
+use zeroize::Zeroizing;
+
+use crate::error::ProviderError;
+use crate::remote::http::{HttpClient, Request};
+use crate::remote::naming::{NameScheme, check_path, check_segment};
+use crate::remote::to_json_zeroizing;
+use crate::traits::{ProviderCapabilities, SecretProvider};
+
+/// `BatchGetSecretValue` takes at most 20 ids.
+const BATCH: usize = 20;
+
+#[derive(Debug, Clone)]
+pub struct AwsSmProvider {
+    http: HttpClient,
+    prefix: String,
+}
+
+#[derive(serde::Deserialize)]
+struct AwsError {
+    #[serde(rename = "__type", default)]
+    kind: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct SecretValue {
+    name: String,
+    secret_string: Option<Zeroizing<String>>,
+    secret_binary: Option<Zeroizing<String>>,
+}
+
+impl AwsSmProvider {
+    pub fn new(endpoint: &str, prefix: &str) -> Result<Self, ProviderError> {
+        check_path("prefix", prefix)?;
+        Ok(Self {
+            http: HttpClient::new(endpoint, std::time::Duration::from_secs(10))?,
+            prefix: prefix.to_string(),
+        })
+    }
+
+    /// AWS has no namespaces or folders: both become a name prefix.
+    fn secret_id(&self, namespace: Option<&str>, key: &str) -> Result<String, ProviderError> {
+        check_segment("secret name", key)?;
+        Ok(format!(
+            "{}/{key}",
+            NameScheme::folder(&self.prefix, namespace)?
+        ))
+    }
+
+    async fn call(
+        &self,
+        action: &str,
+        body: Zeroizing<Vec<u8>>,
+        target: &str,
+        carried_secret: bool,
+    ) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+        let header = format!("secretsmanager.{action}");
+        let reply = self
+            .http
+            .send(
+                Request::new(Method::POST, "/")
+                    .header("x-amz-target", &header)
+                    .header("content-type", "application/x-amz-json-1.1")
+                    .body(body),
+            )
+            .await?;
+        if reply.status.is_success() {
+            return Ok(reply.body);
+        }
+        let kind = serde_json::from_slice::<AwsError>(&reply.body)
+            .map(|e| e.kind)
+            .unwrap_or_default();
+        let kind = kind.rsplit('#').next().unwrap_or_default().to_string();
+        let detail = if carried_secret {
+            format!("{action} {target}: {kind}")
+        } else {
+            format!("{action} {target}: {kind} (HTTP {})", reply.status.as_u16())
+        };
+        Err(map_aws_error(&kind, reply.status.as_u16(), target, detail))
+    }
+
+    fn decode(v: SecretValue) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+        match (v.secret_string, v.secret_binary) {
+            (Some(s), _) => Ok(Zeroizing::new(s.as_bytes().to_vec())),
+            (None, Some(b)) => {
+                use base64::Engine as _;
+                let mut out = Zeroizing::new(Vec::with_capacity(b.len()));
+                base64::engine::general_purpose::STANDARD
+                    .decode_vec(b.as_bytes(), &mut out)
+                    .map_err(|_| ProviderError::Backend(format!("{}: bad SecretBinary", v.name)))?;
+                Ok(out)
+            }
+            (None, None) => Err(ProviderError::Backend(format!("{}: no value", v.name))),
+        }
+    }
+}
+
+fn map_aws_error(kind: &str, status: u16, target: &str, detail: String) -> ProviderError {
+    match kind {
+        "ResourceNotFoundException" => ProviderError::NotFound(target.to_string()),
+        "AccessDeniedException" => ProviderError::AccessDenied(detail),
+        "ExpiredTokenException" | "UnrecognizedClientException" | "InvalidSignatureException" => {
+            ProviderError::AuthExpired(detail)
+        }
+        "ThrottlingException" | "InternalServiceError" | "ServiceUnavailable" => {
+            ProviderError::Unavailable(detail)
+        }
+        // A secret scheduled for deletion, or a create racing a create.
+        "InvalidRequestException" | "ResourceExistsException" => ProviderError::Conflict(detail),
+        _ if status >= 500 => ProviderError::Unavailable(detail),
+        _ => ProviderError::Backend(detail),
+    }
+}
+
+#[async_trait]
+impl SecretProvider for AwsSmProvider {
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            backend_name: "aws-secrets-manager",
+            supports_write: true,
+            supports_delete: true,
+            supports_list: true,
+            supports_rename_atomic: false,
+            is_remote: true,
+            supports_namespaces: true,
+        }
+    }
+
+    async fn get_raw(
+        &self,
+        namespace: Option<&str>,
+        key: &str,
+    ) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+        let id = self.secret_id(namespace, key)?;
+        let body = to_json_zeroizing(&serde_json::json!({ "SecretId": id }), 0)?;
+        let out = self.call("GetSecretValue", body, key, false).await?;
+        let v: SecretValue = serde_json::from_slice(&out)
+            .map_err(|_| ProviderError::Backend(format!("{key}: malformed response")))?;
+        Self::decode(v)
+    }
+
+    /// `BatchGetSecretValue` reports missing ids in `Errors` next to the
+    /// values it found. nokey fails the whole call on any entry there.
+    async fn get_many_raw(
+        &self,
+        namespace: Option<&str>,
+        keys: &[String],
+    ) -> Result<BTreeMap<String, Zeroizing<Vec<u8>>>, ProviderError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct BatchErr {
+            secret_id: String,
+            error_code: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Batch {
+            #[serde(default)]
+            secret_values: Vec<SecretValue>,
+            #[serde(default)]
+            errors: Vec<BatchErr>,
+        }
+        let mut by_id = BTreeMap::new();
+        for key in keys {
+            by_id.insert(self.secret_id(namespace, key)?, key.clone());
+        }
+        let ids: Vec<&String> = by_id.keys().collect();
+        let mut out = BTreeMap::new();
+        for chunk in ids.chunks(BATCH) {
+            let body = to_json_zeroizing(&serde_json::json!({ "SecretIdList": chunk }), 0)?;
+            let raw = self
+                .call("BatchGetSecretValue", body, "batch", false)
+                .await?;
+            let batch: Batch = serde_json::from_slice(&raw)
+                .map_err(|_| ProviderError::Backend("malformed batch response".into()))?;
+            if let Some(e) = batch.errors.first() {
+                let key = by_id.get(&e.secret_id).cloned().unwrap_or_default();
+                return Err(map_aws_error(
+                    &e.error_code,
+                    400,
+                    &key,
+                    format!("BatchGetSecretValue {key}: {}", e.error_code),
+                ));
+            }
+            for v in batch.secret_values {
+                let key = by_id
+                    .get(&v.name)
+                    .cloned()
+                    .ok_or_else(|| ProviderError::Backend("batch returned an unasked id".into()))?;
+                out.insert(key, Self::decode(v)?);
+            }
+        }
+        if let Some(missing) = keys.iter().find(|k| !out.contains_key(*k)) {
+            return Err(ProviderError::NotFound(missing.clone()));
+        }
+        Ok(out)
+    }
+
+    /// `PutSecretValue` only updates; a new name needs `CreateSecret`.
+    async fn set_raw(
+        &self,
+        namespace: Option<&str>,
+        key: &str,
+        value: &[u8],
+        _label: Option<&str>,
+    ) -> Result<(), ProviderError> {
+        let id = self.secret_id(namespace, key)?;
+        let (field, text) = match std::str::from_utf8(value) {
+            Ok(s) => ("SecretString", Zeroizing::new(s.to_owned())),
+            Err(_) => {
+                let (b64, _) = crate::remote::encode_value(value);
+                ("SecretBinary", b64)
+            }
+        };
+        let put = |id_field: &str| {
+            let mut m = BTreeMap::new();
+            m.insert(id_field.to_string(), id.as_str());
+            m.insert(field.to_string(), text.as_str());
+            to_json_zeroizing(&m, text.len())
+        };
+        match self
+            .call("PutSecretValue", put("SecretId")?, key, true)
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(ProviderError::NotFound(_)) => self
+                .call("CreateSecret", put("Name")?, key, true)
+                .await
+                .map(|_| ()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Without `ForceDeleteWithoutRecovery` AWS keeps the name reserved for
+    /// 7 to 30 days, so a later `set` of the same name would fail.
+    async fn delete_raw(&self, namespace: Option<&str>, key: &str) -> Result<(), ProviderError> {
+        let id = self.secret_id(namespace, key)?;
+        let body = to_json_zeroizing(
+            &serde_json::json!({ "SecretId": id, "ForceDeleteWithoutRecovery": true }),
+            0,
+        )?;
+        self.call("DeleteSecret", body, key, false)
+            .await
+            .map(|_| ())
+    }
+
+    async fn list_keys(&self, namespace: Option<&str>) -> Result<Vec<String>, ProviderError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Entry {
+            name: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Page {
+            #[serde(default)]
+            secret_list: Vec<Entry>,
+            next_token: Option<String>,
+        }
+        let folder = format!("{}/", NameScheme::folder(&self.prefix, namespace)?);
+        let mut names = Vec::new();
+        let mut next: Option<String> = None;
+        loop {
+            let mut req = serde_json::json!({
+                "MaxResults": 100,
+                "Filters": [{ "Key": "name", "Values": [folder] }],
+            });
+            if let Some(t) = &next {
+                req["NextToken"] = serde_json::Value::String(t.clone());
+            }
+            let raw = self
+                .call("ListSecrets", to_json_zeroizing(&req, 0)?, &folder, false)
+                .await?;
+            let page: Page = serde_json::from_slice(&raw)
+                .map_err(|_| ProviderError::Backend("malformed ListSecrets response".into()))?;
+            // The name filter is a prefix match: drop deeper namespaces.
+            names.extend(page.secret_list.into_iter().filter_map(|e| {
+                e.name
+                    .strip_prefix(&folder)
+                    .filter(|rest| check_segment("secret name", rest).is_ok())
+                    .map(str::to_owned)
+            }));
+            match page.next_token {
+                Some(t) if Some(&t) != next.as_ref() => next = Some(t),
+                _ => break,
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+}

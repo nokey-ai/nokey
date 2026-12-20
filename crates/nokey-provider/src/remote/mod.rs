@@ -1,0 +1,198 @@
+//! Remote secret providers (design: `docs/design/remote-providers.md`).
+//!
+//! A remote provider only ever serves user secrets through
+//! [`SecretProvider`](crate::traits::SecretProvider). Trust anchors stay in
+//! the local [`LocalTrustStore`](crate::traits::LocalTrustStore), which also
+//! holds the remote credential ("secret zero").
+
+pub mod auth;
+#[cfg(feature = "remote-aws-sm")]
+pub mod aws_sm;
+pub mod http;
+pub mod naming;
+#[cfg(feature = "remote-vault")]
+pub mod vault;
+
+use async_trait::async_trait;
+use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use zeroize::Zeroizing;
+
+use crate::error::ProviderError;
+
+/// Versioned reads and check-and-set writes. Only backends that keep
+/// versions implement it; callers find it through
+/// [`SecretProvider::versioned`](crate::traits::SecretProvider::versioned).
+#[async_trait]
+pub trait VersionedSecrets: Send + Sync {
+    /// Reads one historical version. A deleted or destroyed version is
+    /// `NotFound`.
+    async fn get_version(
+        &self,
+        namespace: Option<&str>,
+        key: &str,
+        version: u64,
+    ) -> Result<Zeroizing<Vec<u8>>, ProviderError>;
+
+    /// Writes only if the current version is `expected` (`0`: the secret
+    /// must not exist). Returns the new version, or `Conflict`.
+    async fn set_cas(
+        &self,
+        namespace: Option<&str>,
+        key: &str,
+        value: &[u8],
+        expected: u64,
+    ) -> Result<u64, ProviderError>;
+}
+
+/// Field naming how a value was encoded. Absent means UTF-8 text.
+pub const ENCODING_FIELD: &str = "value_encoding";
+
+/// A JSON field value that is either a string (kept in a zeroizing buffer)
+/// or something else. Its `Deserialize` never copies a non-string value into
+/// an error message, which serde's typed errors would do
+/// (`invalid type: integer 1234`).
+pub struct FieldValue(pub Option<Zeroizing<String>>);
+
+impl<'de> serde::Deserialize<'de> for FieldValue {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = FieldValue;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<FieldValue, E> {
+                Ok(FieldValue(Some(Zeroizing::new(v.to_owned()))))
+            }
+            fn visit_string<E: de::Error>(self, v: String) -> Result<FieldValue, E> {
+                Ok(FieldValue(Some(Zeroizing::new(v))))
+            }
+            fn visit_bool<E: de::Error>(self, _: bool) -> Result<FieldValue, E> {
+                Ok(FieldValue(None))
+            }
+            fn visit_i64<E: de::Error>(self, _: i64) -> Result<FieldValue, E> {
+                Ok(FieldValue(None))
+            }
+            fn visit_u64<E: de::Error>(self, _: u64) -> Result<FieldValue, E> {
+                Ok(FieldValue(None))
+            }
+            fn visit_f64<E: de::Error>(self, _: f64) -> Result<FieldValue, E> {
+                Ok(FieldValue(None))
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<FieldValue, E> {
+                Ok(FieldValue(None))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<FieldValue, A::Error> {
+                while a.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(FieldValue(None))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<FieldValue, A::Error> {
+                while a.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(FieldValue(None))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// Turns the fields of one stored object into the secret bytes for `field`.
+/// Fails closed: a missing field, a non-string field or an unknown encoding
+/// is an error, never an empty value. Errors name the secret, never a value.
+pub fn decode_field(
+    fields: &std::collections::BTreeMap<String, FieldValue>,
+    field: &str,
+    name: &str,
+) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+    let value = match fields.get(field) {
+        Some(FieldValue(Some(v))) => v,
+        Some(FieldValue(None)) => {
+            return Err(ProviderError::Backend(format!(
+                "{name}: field {field:?} is not a string"
+            )));
+        }
+        None => {
+            return Err(ProviderError::Backend(format!(
+                "{name}: stored object has no field {field:?}"
+            )));
+        }
+    };
+    let encoding = match fields.get(ENCODING_FIELD) {
+        None => None,
+        Some(FieldValue(Some(e))) => Some(e.as_str()),
+        Some(FieldValue(None)) => Some("<non-string>"),
+    };
+    match encoding {
+        None => Ok(Zeroizing::new(value.as_bytes().to_vec())),
+        Some("base64") => {
+            use base64::Engine as _;
+            let mut out = Zeroizing::new(Vec::with_capacity(value.len()));
+            base64::engine::general_purpose::STANDARD
+                .decode_vec(value.as_bytes(), &mut out)
+                .map_err(|_| ProviderError::Backend(format!("{name}: invalid base64 value")))?;
+            Ok(out)
+        }
+        Some(other) => Err(ProviderError::Unsupported(format!(
+            "{name}: unknown {ENCODING_FIELD} {other:?}"
+        ))),
+    }
+}
+
+/// The value as a JSON string plus its encoding: UTF-8 values are stored as
+/// text so other tools read them; anything else is base64 with a marker.
+#[must_use]
+pub fn encode_value(value: &[u8]) -> (Zeroizing<String>, Option<&'static str>) {
+    match std::str::from_utf8(value) {
+        Ok(s) => (Zeroizing::new(s.to_owned()), None),
+        Err(_) => {
+            use base64::Engine as _;
+            let mut s = Zeroizing::new(String::with_capacity(value.len().div_ceil(3) * 4));
+            base64::engine::general_purpose::STANDARD.encode_string(value, &mut s);
+            (s, Some("base64"))
+        }
+    }
+}
+
+/// Serializes `body` into a zeroizing buffer sized so that it never
+/// reallocates (`hint` is the total length of the secret strings in it).
+pub fn to_json_zeroizing<T: serde::Serialize>(
+    body: &T,
+    hint: usize,
+) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+    let mut buf = Zeroizing::new(Vec::with_capacity(hint * 6 + 512));
+    let cap = buf.capacity();
+    serde_json::to_writer(&mut *buf, body)
+        .map_err(|_| ProviderError::Backend("encoding request body".into()))?;
+    debug_assert_eq!(cap, buf.capacity(), "request buffer reallocated");
+    Ok(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn non_string_values_never_reach_errors() {
+        let body = br#"{"value": 987654321, "other": {"nested": "s3cr3t-nested"}}"#;
+        let fields: BTreeMap<String, FieldValue> = serde_json::from_slice(body).unwrap();
+        let err = decode_field(&fields, "value", "API_KEY").unwrap_err();
+        let shown = format!("{err} {err:?}");
+        assert!(!shown.contains("987654321"), "{shown}");
+        let err = decode_field(&fields, "other", "API_KEY").unwrap_err();
+        assert!(!format!("{err} {err:?}").contains("s3cr3t"));
+    }
+
+    #[test]
+    fn binary_values_round_trip_through_base64_marker() {
+        let raw = [0u8, 0xff, 0x80, b'a'];
+        let (text, enc) = encode_value(&raw);
+        assert_eq!(enc, Some("base64"));
+        let mut fields = BTreeMap::new();
+        fields.insert("value".to_string(), FieldValue(Some(text)));
+        fields.insert(
+            ENCODING_FIELD.to_string(),
+            FieldValue(Some(Zeroizing::new("base64".into()))),
+        );
+        assert_eq!(decode_field(&fields, "value", "K").unwrap().as_slice(), raw);
+    }
+}

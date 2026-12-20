@@ -6,6 +6,8 @@ pub mod linux;
 pub mod macos;
 pub mod memory;
 pub mod presence;
+#[cfg(feature = "remote")]
+pub mod remote;
 pub mod store;
 pub mod traits;
 #[cfg(target_os = "windows")]

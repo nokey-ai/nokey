@@ -131,6 +131,13 @@ pub trait SecretProvider: Send + Sync {
 
     /// Lists all keys present in storage (within `namespace` if applicable).
     async fn list_keys(&self, namespace: Option<&str>) -> Result<Vec<String>, ProviderError>;
+
+    /// Versioned reads and check-and-set writes, for backends that keep
+    /// versions. Every other backend inherits `None`.
+    #[cfg(feature = "remote")]
+    fn versioned(&self) -> Option<&dyn crate::remote::VersionedSecrets> {
+        None
+    }
 }
 
 /// Synchronous strictly-local storage for `__nokey_*` trust anchors

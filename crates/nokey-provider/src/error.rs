@@ -21,6 +21,8 @@ pub enum ProviderError {
     Unsupported(String),
 
     /// Access to the keyring or secret was denied (e.g. wrong passphrase or locked keychain).
+    /// For remote backends this is the "permission denied" case: the credential is
+    /// valid but its policy does not allow the path.
     #[error("access denied: {0}")]
     AccessDenied(String),
 
@@ -35,6 +37,28 @@ pub enum ProviderError {
     /// Underlying filesystem or terminal I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+
+    /// The remote server could not serve the request: transport failure,
+    /// rate limit, standby redirect or a 5xx other than sealed.
+    #[cfg(feature = "remote")]
+    #[error("remote unavailable: {0}")]
+    Unavailable(String),
+
+    /// The remote server is sealed and cannot read or write any secret.
+    #[cfg(feature = "remote")]
+    #[error("remote sealed: {0}")]
+    Sealed(String),
+
+    /// The credential nokey uses to reach the remote server has expired or
+    /// was revoked, and the auth method cannot log in again by itself.
+    #[cfg(feature = "remote")]
+    #[error("remote authentication expired: {0}")]
+    AuthExpired(String),
+
+    /// A check-and-set write lost to a concurrent writer.
+    #[cfg(feature = "remote")]
+    #[error("write conflict: {0}")]
+    Conflict(String),
 }
 
 impl ProviderError {
