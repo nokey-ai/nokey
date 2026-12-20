@@ -158,9 +158,16 @@ async fn memory_conforms() {
 #[tokio::test]
 async fn file_conforms() {
     let dir = tempfile::tempdir().unwrap();
+    let password = format!(
+        "conformance-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
     let p = FileProvider::new(
         dir.path(),
-        Arc::new(StaticPasswordPrompt::new("conformance")),
+        Arc::new(StaticPasswordPrompt::new(password.as_str())),
     );
     suite(&p).await;
 }
