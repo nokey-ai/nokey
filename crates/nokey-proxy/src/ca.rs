@@ -510,7 +510,10 @@ fn build_issuer_from_x509(
                     })?)
                 }
                 Tag::T61String => {
-                    let s = attr.as_str().map_err(|e| {
+                    // x509-parser's `as_str` refuses T61String, so read the
+                    // raw bytes, as rcgen's own parser does: UTF-8, and
+                    // `TeletexString` then accepts printable ASCII only.
+                    let s = std::str::from_utf8(data).map_err(|e| {
                         ProxyError::Ca(format!("invalid CA subject attribute: {e}"))
                     })?;
                     DnValue::TeletexString(s.try_into().map_err(|e| {
