@@ -2155,11 +2155,10 @@ fn running_proxy_audits_rejected_requests() {
     );
 }
 
-/// `to-dedicated` and `from-dedicated` re-read each written secret to verify
-/// it, but `KeyringStore::set` caches the value it wrote and `get` serves the
-/// cache, so the check never reaches the backend and cannot catch a mismatch.
+/// `to-dedicated` and `from-dedicated` re-read each written secret from the
+/// backend, not from `KeyringStore`'s write cache, so a destination that
+/// stored a different value fails verification.
 #[test]
-#[ignore = "bug: keychain to-dedicated/from-dedicated verify reads KeyringStore's write cache, not the backend"]
 fn migration_verify_detects_a_backend_that_stores_a_different_value() {
     let h = Harness::new();
     dedicated_config(&h);
