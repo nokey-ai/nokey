@@ -343,4 +343,24 @@ mod tests {
                 .join("backups/v0.5.0-pre-migration-2026-05-23T23-23-45Z.enc")
         );
     }
+
+    #[test]
+    fn authentic_blob_with_non_payload_json_is_a_parse_error() {
+        let salt = [1u8; ARGON2_SALT_LEN];
+        let nonce = [2u8; NONCE_LEN];
+        let key = derive_key("pw", &salt).unwrap();
+        let ct = XSalsa20Poly1305::new((&*key).into())
+            .encrypt((&nonce).into(), br#"{"version":1}"#.as_slice())
+            .unwrap();
+        let mut blob = salt.to_vec();
+        blob.extend_from_slice(&nonce);
+        blob.extend_from_slice(&ct);
+
+        let err = decrypt(&blob, "pw").unwrap_err();
+        assert!(
+            matches!(&err, BackupError::ParsePayload(m) if m.contains("timestamp")),
+            "{err:?}"
+        );
+        assert!(err.to_string().starts_with("backup: parse payload: "));
+    }
 }

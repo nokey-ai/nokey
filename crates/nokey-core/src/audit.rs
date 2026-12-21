@@ -1345,4 +1345,754 @@ mod tests {
         assert_eq!(loaded.entries.len(), 1);
         assert!(loaded.warnings.is_empty());
     }
+
+    /// Fails reads (or writes) of one key with a backend error; delegates the rest.
+    struct FailKv {
+        inner: MemKv,
+        fail_get: Option<&'static str>,
+        fail_set: bool,
+    }
+
+    impl FailKv {
+        fn failing_get(key: &'static str) -> Self {
+            Self {
+                inner: MemKv::new(),
+                fail_get: Some(key),
+                fail_set: false,
+            }
+        }
+    }
+
+    impl InternalKvStore for FailKv {
+        fn delete_internal(&self, key: &str) -> Result<(), StoreError> {
+            self.inner.delete_internal(key)
+        }
+
+        fn get_internal_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
+            if self.fail_get == Some(key) {
+                return Err(StoreError::Backend(format!("read of {key} denied")));
+            }
+            self.inner.get_internal_bytes(key)
+        }
+
+        fn set_internal_bytes(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+            if self.fail_set {
+                return Err(StoreError::Backend("keychain is read-only".to_string()));
+            }
+            self.inner.set_internal_bytes(key, value)
+        }
+    }
+
+    fn entry_at(command: &str, ts: DateTime<Utc>) -> AuditEntry {
+        let mut e = AuditEntry::new("exec", command, "pin", vec!["K".to_string()], true, "");
+        e.timestamp = ts;
+        e
+    }
+
+    fn stored_key(store: &dyn InternalKvStore) -> [u8; 32] {
+        let raw = STANDARD
+            .decode(store.get_internal(AUDIT_ENCRYPTION_KEY_KEY).unwrap())
+            .unwrap();
+        raw.try_into().unwrap()
+    }
+
+    fn log_lines(dir: &Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join(AUDIT_LOG_FILE_NAME))
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn write_lines(dir: &Path, lines: &[String]) {
+        let mut text = lines.join("\n");
+        text.push('\n');
+        std::fs::write(dir.join(AUDIT_LOG_FILE_NAME), text).unwrap();
+    }
+
+    /// Records three entries and returns the store and context used.
+    fn three_entry_log(dir: &Path) -> (MemKv, AuditContext) {
+        let store = MemKv::new();
+        let ctx = AuditContext::new();
+        for i in 0..3 {
+            ctx.record_in(
+                &store,
+                dir,
+                &entry_at(&format!("cmd-{i}"), Utc::now()),
+                1000,
+                0,
+            )
+            .unwrap();
+        }
+        (store, ctx)
+    }
+
+    fn has_warning(log: &AuditLog, needle: &str) -> bool {
+        log.warnings.iter().any(|w| w.contains(needle))
+    }
+
+    #[test]
+    fn retention_drops_expired_then_oldest_and_zero_max_clears() {
+        let now = DateTime::parse_from_rfc3339("2026-06-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut empty = AuditLog::default();
+        empty.apply_retention_policy_at(10, 30, now);
+        assert!(empty.entries.is_empty());
+
+        let mut log = AuditLog {
+            entries: vec![
+                entry_at("d1", now - TimeDelta::days(1)),
+                entry_at("d100", now - TimeDelta::days(100)),
+                entry_at("h1", now - TimeDelta::hours(1)),
+                entry_at("d10", now - TimeDelta::days(10)),
+            ],
+            warnings: vec![],
+        };
+        log.apply_retention_policy_at(2, 30, now);
+        let cmds: Vec<&str> = log.entries.iter().map(|e| e.command.as_str()).collect();
+        assert_eq!(cmds, ["d1", "h1"], "newest two survive, oldest first");
+
+        // retention_days <= 0 keeps every age; max_entries <= 0 keeps nothing.
+        let mut log = AuditLog {
+            entries: vec![entry_at("old", now - TimeDelta::days(5000))],
+            warnings: vec![],
+        };
+        log.apply_retention_policy_at(5, 0, now);
+        assert_eq!(log.entries.len(), 1);
+        log.apply_retention_policy_at(0, 0, now);
+        assert!(log.entries.is_empty());
+    }
+
+    #[test]
+    fn filter_applies_every_criterion_newest_first() {
+        let t = Utc::now();
+        let mut a = entry_at("git", t - TimeDelta::hours(3));
+        a.secret_names = vec!["GH".to_string()];
+        let mut b = entry_at("curl", t - TimeDelta::hours(2));
+        b.secret_names = vec!["API".to_string(), "GH".to_string()];
+        let mut c = entry_at("git", t - TimeDelta::hours(1));
+        c.operation = "set".to_string();
+        c.secret_names = vec![];
+        let log = AuditLog {
+            entries: vec![a, b, c],
+            warnings: vec![],
+        };
+
+        let cmds = |opts: FilterOptions| -> Vec<String> {
+            log.filter(&opts).into_iter().map(|e| e.command).collect()
+        };
+        assert_eq!(cmds(FilterOptions::default()), ["git", "curl", "git"]);
+        assert_eq!(
+            cmds(FilterOptions {
+                since: Some(t - TimeDelta::minutes(150)),
+                ..Default::default()
+            }),
+            ["git", "curl"]
+        );
+        assert_eq!(
+            cmds(FilterOptions {
+                secret_name: "GH".to_string(),
+                ..Default::default()
+            }),
+            ["curl", "git"]
+        );
+        assert_eq!(
+            cmds(FilterOptions {
+                command: "git".to_string(),
+                operation: "exec".to_string(),
+                ..Default::default()
+            }),
+            ["git"]
+        );
+        assert!(
+            cmds(FilterOptions {
+                secret_name: "NOPE".to_string(),
+                ..Default::default()
+            })
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn export_csv_quotes_fields_that_need_it() {
+        let ts = DateTime::parse_from_rfc3339("2026-01-02T03:04:05.678Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut e = entry_at("echo \"a,b\"", ts);
+        e.secret_names = vec!["A".to_string(), "B".to_string()];
+        e.user = "doe, j".to_string();
+        e.hostname = "box".to_string();
+        e.pid = 42;
+        e.success = false;
+        e.error_message = "line1\nline2".to_string();
+        let mut plain = entry_at("ls", ts);
+        plain.secret_names = vec![];
+        plain.user = "u".to_string();
+        plain.hostname = "h".to_string();
+        plain.pid = 7;
+
+        let log = AuditLog::default();
+        let csv = String::from_utf8(log.export_csv(&[e, plain]).unwrap()).unwrap();
+        let expected = "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error\n\
+            2026-01-02T03:04:05Z,exec,\"echo \"\"a,b\"\"\",\"[\"\"A\"\",\"\"B\"\"]\",pin,false,\"doe, j\",box,42,\"line1\nline2\"\n\
+            2026-01-02T03:04:05Z,exec,ls,,pin,true,u,h,7,\n";
+        assert_eq!(csv, expected);
+    }
+
+    #[test]
+    fn cached_key_survives_store_changes_until_reset() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+
+        // Another key in the store: the cached key still reads the log.
+        store
+            .set_internal(AUDIT_ENCRYPTION_KEY_KEY, &STANDARD.encode([9u8; 32]))
+            .unwrap();
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        assert_eq!(log.entries.len(), 3);
+        assert!(log.warnings.is_empty(), "{:?}", log.warnings);
+
+        // After a reset the new key is read, and no entry decrypts.
+        ctx.reset_enc_key_cache();
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        assert!(log.entries.is_empty());
+        assert!(
+            has_warning(&log, "all 3 entries failed decryption"),
+            "{:?}",
+            log.warnings
+        );
+    }
+
+    #[test]
+    fn malformed_stored_key_fails_closed() {
+        let dir = TempDir::new().unwrap();
+        for bad in ["***not base64***".to_string(), STANDARD.encode([1u8; 16])] {
+            let store = MemKv::new();
+            store.set_internal(AUDIT_ENCRYPTION_KEY_KEY, &bad).unwrap();
+            let ctx = AuditContext::new();
+            let err = ctx.load_in(&store, dir.path()).unwrap_err();
+            assert!(
+                matches!(&err, AuditError::Keyring(m) if m.contains("invalid encryption key length")),
+                "{err}"
+            );
+            let err = ctx
+                .record_in(&store, dir.path(), &entry_at("x", Utc::now()), 10, 0)
+                .unwrap_err();
+            assert!(matches!(err, AuditError::Keyring(_)), "{err}");
+            // The bad key is left alone, and nothing was written.
+            assert_eq!(store.get_internal(AUDIT_ENCRYPTION_KEY_KEY).unwrap(), bad);
+            assert!(!dir.path().join(AUDIT_LOG_FILE_NAME).exists());
+        }
+    }
+
+    #[test]
+    fn key_creation_failure_writes_nothing() {
+        let dir = TempDir::new().unwrap();
+        let store = FailKv {
+            inner: MemKv::new(),
+            fail_get: None,
+            fail_set: true,
+        };
+        let err = AuditContext::new()
+            .record_in(&store, dir.path(), &entry_at("x", Utc::now()), 10, 0)
+            .unwrap_err();
+        assert!(
+            matches!(&err, AuditError::Keyring(m) if m.contains("failed to store encryption key")),
+            "{err}"
+        );
+        assert!(!dir.path().join(AUDIT_LOG_FILE_NAME).exists());
+    }
+
+    fn legacy_blob(json: &[u8], key: &[u8; 32]) -> Vec<u8> {
+        encrypt_bytes(json, key).unwrap()
+    }
+
+    fn store_with_key(key: [u8; 32]) -> MemKv {
+        let store = MemKv::new();
+        store
+            .set_internal(AUDIT_ENCRYPTION_KEY_KEY, &STANDARD.encode(key))
+            .unwrap();
+        store
+    }
+
+    #[test]
+    fn legacy_keyring_log_migrates_into_a_verified_file() {
+        let dir = TempDir::new().unwrap();
+        let key = [3u8; 32];
+        let store = store_with_key(key);
+        let t = Utc::now();
+        let legacy = serde_json::json!({
+            "entries": [entry_at("old-1", t - TimeDelta::hours(2)), entry_at("old-2", t - TimeDelta::hours(1))]
+        });
+        store
+            .set_internal_bytes(
+                AUDIT_LOG_KEY,
+                &legacy_blob(legacy.to_string().as_bytes(), &key),
+            )
+            .unwrap();
+
+        let ctx = AuditContext::new();
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        let cmds: Vec<&str> = log.entries.iter().map(|e| e.command.as_str()).collect();
+        assert_eq!(cmds, ["old-1", "old-2"]);
+        assert!(log.warnings.is_empty(), "{:?}", log.warnings);
+        assert!(
+            store
+                .get_internal_bytes(AUDIT_LOG_KEY)
+                .unwrap_err()
+                .is_not_found()
+        );
+        let head: ChainHead =
+            serde_json::from_slice(&std::fs::read(dir.path().join(CHAIN_HEAD_FILE_NAME)).unwrap())
+                .unwrap();
+        assert_eq!(head.count, 2);
+
+        // New records extend the migrated chain without warnings.
+        ctx.record_in(&store, dir.path(), &entry_at("new", t), 1000, 0)
+            .unwrap();
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        assert_eq!(log.entries.len(), 3);
+        assert!(log.warnings.is_empty(), "{:?}", log.warnings);
+    }
+
+    #[test]
+    fn empty_legacy_log_is_dropped_without_a_file() {
+        let dir = TempDir::new().unwrap();
+        let key = [4u8; 32];
+        let store = store_with_key(key);
+        store
+            .set_internal_bytes(AUDIT_LOG_KEY, &legacy_blob(br#"{"entries":null}"#, &key))
+            .unwrap();
+        let log = AuditContext::new().load_in(&store, dir.path()).unwrap();
+        assert!(log.entries.is_empty());
+        assert!(
+            store
+                .get_internal_bytes(AUDIT_LOG_KEY)
+                .unwrap_err()
+                .is_not_found()
+        );
+        assert!(!dir.path().join(AUDIT_LOG_FILE_NAME).exists());
+    }
+
+    #[test]
+    fn unreadable_legacy_log_fails_and_is_kept() {
+        let key = [5u8; 32];
+        let cases: [(Vec<u8>, &str); 3] = [
+            (
+                legacy_blob(b"{}", &[6u8; 32]),
+                "failed to decrypt old audit log",
+            ),
+            (vec![1, 2, 3], "encrypted data too short"),
+            (
+                legacy_blob(b"not json", &key),
+                "failed to parse old audit log",
+            ),
+        ];
+        for (blob, want) in cases {
+            let dir = TempDir::new().unwrap();
+            let store = store_with_key(key);
+            store.set_internal_bytes(AUDIT_LOG_KEY, &blob).unwrap();
+            let err = AuditContext::new().load_in(&store, dir.path()).unwrap_err();
+            assert!(
+                matches!(&err, AuditError::Keyring(m) if m.contains(want)),
+                "want {want:?}, got {err}"
+            );
+            assert_eq!(store.get_internal_bytes(AUDIT_LOG_KEY).unwrap(), blob);
+            assert!(!dir.path().join(AUDIT_LOG_FILE_NAME).exists());
+        }
+    }
+
+    #[test]
+    fn keyring_read_errors_during_migration_fail_closed() {
+        for (key, want) in [
+            (AUDIT_LOG_KEY, "failed to read old audit log"),
+            (
+                AUDIT_CHAIN_HEAD_KEY,
+                "failed to read chain head from keyring",
+            ),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let store = FailKv::failing_get(key);
+            let ctx = AuditContext::new();
+            let err = ctx.load_in(&store, dir.path()).unwrap_err();
+            assert!(
+                matches!(&err, AuditError::Keyring(m) if m.contains(want)),
+                "want {want:?}, got {err}"
+            );
+            let err = ctx
+                .record_in(&store, dir.path(), &entry_at("x", Utc::now()), 10, 0)
+                .unwrap_err();
+            assert!(matches!(&err, AuditError::Keyring(m) if m.contains(want)));
+            // Clearing never needs to read the keyring.
+            ctx.clear_in(&store, dir.path()).unwrap();
+        }
+    }
+
+    #[test]
+    fn migration_that_cannot_save_its_chain_head_fails_and_keeps_the_legacy_log() {
+        let dir = TempDir::new().unwrap();
+        let key = [8u8; 32];
+        let store = store_with_key(key);
+        let legacy = serde_json::json!({ "entries": [entry_at("old", Utc::now())] });
+        let blob = legacy_blob(legacy.to_string().as_bytes(), &key);
+        store.set_internal_bytes(AUDIT_LOG_KEY, &blob).unwrap();
+        let ch = dir.path().join(CHAIN_HEAD_FILE_NAME);
+        std::fs::create_dir(&ch).unwrap();
+        std::fs::write(ch.join("inside"), b"x").unwrap();
+
+        let err = AuditContext::new().load_in(&store, dir.path()).unwrap_err();
+        assert!(
+            matches!(&err, AuditError::Keyring(m) if m.contains("failed to migrate audit log") && m.contains("failed to save chain head")),
+            "{err}"
+        );
+        assert_eq!(store.get_internal_bytes(AUDIT_LOG_KEY).unwrap(), blob);
+    }
+
+    #[test]
+    fn malformed_legacy_chain_head_is_rejected() {
+        let dir = TempDir::new().unwrap();
+        let store = MemKv::new();
+        store
+            .set_internal(AUDIT_CHAIN_HEAD_KEY, "{not json")
+            .unwrap();
+        let err = AuditContext::new().load_in(&store, dir.path()).unwrap_err();
+        assert!(
+            matches!(&err, AuditError::Keyring(m) if m.contains("failed to parse chain head from keyring")),
+            "{err}"
+        );
+        assert!(!dir.path().join(CHAIN_HEAD_FILE_NAME).exists());
+    }
+
+    #[test]
+    fn corrupt_chain_head_file_is_an_error() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        std::fs::write(dir.path().join(CHAIN_HEAD_FILE_NAME), "garbage").unwrap();
+        let err = ctx.load_in(&store, dir.path()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AuditError::Json {
+                    context: "failed to parse chain head",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+
+        std::fs::remove_file(dir.path().join(CHAIN_HEAD_FILE_NAME)).unwrap();
+        std::fs::create_dir(dir.path().join(CHAIN_HEAD_FILE_NAME)).unwrap();
+        let err = ctx.load_in(&store, dir.path()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AuditError::Io {
+                    context: "failed to load chain head",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn inserted_garbage_line_breaks_chain_and_count() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        let mut lines = log_lines(dir.path());
+        lines.insert(1, "!!! not base64 !!!".to_string());
+        write_lines(dir.path(), &lines);
+
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        assert_eq!(log.entries.len(), 3);
+        assert!(
+            has_warning(&log, "line 2: base64 decode failed"),
+            "{:?}",
+            log.warnings
+        );
+        assert!(
+            has_warning(&log, "line 3: chain break detected"),
+            "{:?}",
+            log.warnings
+        );
+        assert!(
+            has_warning(&log, "appended entries detected: expected 3, found 4"),
+            "{:?}",
+            log.warnings
+        );
+    }
+
+    #[test]
+    fn replaced_line_that_fails_decryption_is_reported() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        let mut lines = log_lines(dir.path());
+        lines[1] = STANDARD.encode([0u8; 5]);
+        write_lines(dir.path(), &lines);
+
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        let cmds: Vec<&str> = log.entries.iter().map(|e| e.command.as_str()).collect();
+        assert_eq!(cmds, ["cmd-0", "cmd-2"]);
+        assert!(
+            has_warning(&log, "1 entries failed decryption (possible tampering)"),
+            "{:?}",
+            log.warnings
+        );
+        assert!(
+            has_warning(&log, "line 3: chain break detected"),
+            "{:?}",
+            log.warnings
+        );
+    }
+
+    #[test]
+    fn decryptable_non_entry_line_is_reported() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        let key = stored_key(&store);
+        let mut lines = log_lines(dir.path());
+        lines[2] = STANDARD.encode(encrypt_bytes(b"[1,2,3]", &key).unwrap());
+        write_lines(dir.path(), &lines);
+
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        assert_eq!(log.entries.len(), 2);
+        assert!(
+            has_warning(&log, "line 3: JSON parse failed"),
+            "{:?}",
+            log.warnings
+        );
+        assert!(
+            has_warning(&log, "chain head HMAC mismatch"),
+            "{:?}",
+            log.warnings
+        );
+    }
+
+    #[test]
+    fn swapped_lines_break_the_chain() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        let mut lines = log_lines(dir.path());
+        lines.swap(0, 1);
+        write_lines(dir.path(), &lines);
+
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        assert_eq!(log.entries.len(), 3);
+        for n in 1..=3 {
+            assert!(
+                has_warning(&log, &format!("line {n}: chain break detected")),
+                "line {n}: {:?}",
+                log.warnings
+            );
+        }
+        let w = log
+            .warnings
+            .iter()
+            .find(|w| w.starts_with("line 1:"))
+            .unwrap();
+        assert!(w.contains("expected prev_hmac 00000000..."), "{w}");
+    }
+
+    #[test]
+    fn re_signed_last_entry_is_caught_by_the_chain_head() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        let key = stored_key(&store);
+        let hmac_key = derive_hmac_key(&key);
+        let mut lines = log_lines(dir.path());
+        // A forged last entry that chains correctly onto line 2.
+        let forged = StoredEntry {
+            entry: entry_at("forged", Utc::now()),
+            prev_hmac: compute_line_hmac(&hmac_key, lines[1].as_bytes()),
+        };
+        lines[2] = String::from_utf8(encrypt_entry(&forged, &key).unwrap()).unwrap();
+        write_lines(dir.path(), &lines);
+
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        assert_eq!(log.entries[2].command, "forged");
+        assert_eq!(
+            log.warnings,
+            ["chain head HMAC mismatch (possible tampering of last entry)"]
+        );
+    }
+
+    #[test]
+    fn crlf_and_blank_lines_are_tolerated() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        let lines = log_lines(dir.path());
+        let text = format!("\n{}\r\n\r\n", lines.join("\r\n\n"));
+        std::fs::write(dir.path().join(AUDIT_LOG_FILE_NAME), text).unwrap();
+
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        assert_eq!(log.entries.len(), 3);
+        assert!(log.warnings.is_empty(), "{:?}", log.warnings);
+    }
+
+    #[test]
+    fn oversized_line_is_rejected() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        let mut lines = log_lines(dir.path());
+        lines.push("A".repeat(MAX_LINE_BYTES + 1));
+        write_lines(dir.path(), &lines);
+
+        let err = ctx.load_in(&store, dir.path()).unwrap_err();
+        match err {
+            AuditError::Io { context, source } => {
+                assert_eq!(context, "failed to read audit log");
+                assert_eq!(source.kind(), std::io::ErrorKind::InvalidData);
+                assert!(source.to_string().contains("exceeds maximum length"));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn audit_log_path_that_is_a_directory_is_an_io_error() {
+        let dir = TempDir::new().unwrap();
+        let store = MemKv::new();
+        let ctx = AuditContext::new();
+        std::fs::create_dir(dir.path().join(AUDIT_LOG_FILE_NAME)).unwrap();
+
+        let err = ctx.load_in(&store, dir.path()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AuditError::Io {
+                    context: "failed to read audit log" | "failed to open audit log",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        let err = ctx
+            .record_in(&store, dir.path(), &entry_at("x", Utc::now()), 10, 0)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AuditError::Io {
+                    context: "failed to open audit log",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        let err = ctx.clear_in(&store, dir.path()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AuditError::Io {
+                    context: "failed to remove audit log",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn lock_path_that_is_a_directory_blocks_recording() {
+        let dir = TempDir::new().unwrap();
+        std::fs::create_dir(dir.path().join(LOCK_FILE_NAME)).unwrap();
+        let err = AuditContext::new()
+            .record_in(&MemKv::new(), dir.path(), &entry_at("x", Utc::now()), 10, 0)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AuditError::Io {
+                    context: "failed to open audit lock",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        assert!(!dir.path().join(AUDIT_LOG_FILE_NAME).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn audit_dir_that_is_a_file_is_an_error() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("plain-file");
+        std::fs::write(&file, b"x").unwrap();
+        let ctx = AuditContext::new();
+        let err = ctx.load_in(&MemKv::new(), &file).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AuditError::Io {
+                    context: "failed to open audit lock",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        let err = ctx
+            .record_in(&MemKv::new(), &file, &entry_at("x", Utc::now()), 10, 0)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                AuditError::Io {
+                    context: "failed to create audit log directory",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn compaction_applies_age_retention() {
+        let dir = TempDir::new().unwrap();
+        let store = MemKv::new();
+        let ctx = AuditContext::new();
+        let old = Utc::now() - TimeDelta::days(400);
+        for i in 0..2 {
+            ctx.record_in(
+                &store,
+                dir.path(),
+                &entry_at(&format!("old-{i}"), old),
+                1,
+                30,
+            )
+            .unwrap();
+        }
+        // head.count (2) >= 2 * max_entries: compaction drops both expired entries.
+        ctx.record_in(&store, dir.path(), &entry_at("fresh", Utc::now()), 1, 30)
+            .unwrap();
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        let cmds: Vec<&str> = log.entries.iter().map(|e| e.command.as_str()).collect();
+        assert_eq!(cmds, ["fresh"]);
+        assert!(log.warnings.is_empty(), "{:?}", log.warnings);
+    }
+
+    #[test]
+    fn clear_works_when_keyring_reads_are_denied() {
+        let dir = TempDir::new().unwrap();
+        let (store, ctx) = three_entry_log(dir.path());
+        drop(store);
+        let denied = UnreadableKv(MemKv::new());
+        denied.set_internal(AUDIT_LOG_KEY, "legacy").unwrap();
+        ctx.clear_in(&denied, dir.path()).unwrap();
+        assert!(!dir.path().join(AUDIT_LOG_FILE_NAME).exists());
+        assert!(!dir.path().join(CHAIN_HEAD_FILE_NAME).exists());
+        assert!(
+            denied
+                .0
+                .get_internal(AUDIT_LOG_KEY)
+                .unwrap_err()
+                .is_not_found()
+        );
+    }
+
+    #[test]
+    fn trunc_hex_keeps_short_values() {
+        assert_eq!(trunc_hex("abc"), "abc");
+        assert_eq!(trunc_hex("0123456789"), "01234567");
+    }
 }

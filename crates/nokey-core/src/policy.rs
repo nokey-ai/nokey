@@ -1201,4 +1201,15 @@ proxy:
         failing.store(false, Ordering::SeqCst);
         assert_eq!(store.current().unwrap().rules[0].commands, vec!["*"]);
     }
+
+    #[test]
+    fn clean_lexical_path_collapses_relative_segments() {
+        let clean = |p: &str| clean_lexical_path(Path::new(p));
+        assert_eq!(clean("a/./b/../c"), PathBuf::from("a/c"));
+        assert_eq!(clean("../../x"), PathBuf::from("../../x"));
+        assert_eq!(clean("a/.."), PathBuf::from("."));
+        assert_eq!(clean("."), PathBuf::from("."));
+        #[cfg(unix)]
+        assert_eq!(clean("/../etc/./passwd"), PathBuf::from("/etc/passwd"));
+    }
 }

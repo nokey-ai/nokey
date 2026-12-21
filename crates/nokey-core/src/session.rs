@@ -637,4 +637,157 @@ mod tests {
             assert!(parse_ttl(bad).is_err(), "expected err for {bad:?}");
         }
     }
+
+    /// Writes raw ticket bytes with owner-only permissions and an explicit mtime.
+    fn write_raw_ticket(dir: &Path, bytes: &[u8], mtime: SystemTime) {
+        let path = ticket_path_in(dir);
+        std::fs::write(&path, bytes).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+    }
+
+    #[test]
+    fn missing_or_malformed_tickets_are_rejected() {
+        let dir = TempDir::new().unwrap();
+        let t0 = UNIX_EPOCH + Duration::from_secs(1_797_135_200);
+        let ttl = Duration::from_secs(300);
+        assert!(!valid_in_at(dir.path(), "hash", ttl, t0), "no ticket");
+
+        let good_token = "ab".repeat(32);
+        let good_sig = "cd".repeat(32);
+        let cases: [Vec<u8>; 5] = [
+            vec![0xff, 0xfe, b'\n', 0xfd],
+            format!("{good_token}{good_sig}").into_bytes(),
+            format!("zz-not-hex\n{good_sig}").into_bytes(),
+            format!("{good_token}\nnot-hex!").into_bytes(),
+            format!("{good_token}\n{good_sig}").into_bytes(),
+        ];
+        for bytes in cases {
+            write_raw_ticket(dir.path(), &bytes, t0);
+            assert!(
+                !valid_in_at(dir.path(), "hash", ttl, t0 + Duration::from_secs(1)),
+                "accepted {:?}",
+                String::from_utf8_lossy(&bytes)
+            );
+            // A rejected but unexpired ticket is left in place.
+            assert!(ticket_path_in(dir.path()).exists());
+        }
+    }
+
+    #[test]
+    fn ticket_path_that_is_a_directory_is_not_valid_and_cannot_be_cleared() {
+        let dir = TempDir::new().unwrap();
+        let path = ticket_path_in(dir.path());
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("inside"), b"x").unwrap();
+
+        assert!(!valid_in(dir.path(), "hash", DEFAULT_TTL));
+        let err = clear_in(dir.path()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                SessionError::Io {
+                    context: "failed to remove session ticket",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+
+        // Installing over a non-empty directory fails and leaves no temp file behind.
+        let err = create_in(dir.path(), "hash").unwrap_err();
+        assert!(
+            matches!(
+                err,
+                SessionError::Io {
+                    context: "failed to install session ticket",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, [TICKET_FILE_NAME]);
+    }
+
+    #[test]
+    fn create_in_a_file_path_fails() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("not-a-dir");
+        std::fs::write(&file, b"x").unwrap();
+        let err = create_in(&file, "hash").unwrap_err();
+        assert!(
+            matches!(
+                err,
+                SessionError::Io {
+                    context: "failed to create config directory",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        assert!(
+            err.to_string()
+                .starts_with("failed to create config directory: ")
+        );
+    }
+
+    #[test]
+    fn pre_epoch_times_round_down() {
+        let before = UNIX_EPOCH - Duration::from_millis(1500);
+        assert_eq!(
+            truncate_to_seconds(before),
+            UNIX_EPOCH - Duration::from_secs(2)
+        );
+        assert_eq!(system_time_to_unix_secs(before), -2);
+        let exact = UNIX_EPOCH - Duration::from_secs(3);
+        assert_eq!(truncate_to_seconds(exact), exact);
+        assert_eq!(system_time_to_unix_secs(exact), -3);
+        let after = UNIX_EPOCH + Duration::from_millis(2500);
+        assert_eq!(
+            truncate_to_seconds(after),
+            UNIX_EPOCH + Duration::from_secs(2)
+        );
+        assert_eq!(system_time_to_unix_secs(after), 2);
+    }
+
+    #[test]
+    fn parse_ttl_signs_fractions_and_overflow() {
+        assert_eq!(parse_ttl("+5m").unwrap(), Duration::from_secs(300));
+        // Fraction digits past picosecond precision are ignored.
+        assert_eq!(
+            parse_ttl("1.0000000000009999s").unwrap(),
+            Duration::from_secs(1)
+        );
+        for (bad, want) in [
+            ("+", "invalid duration"),
+            ("-", "invalid duration"),
+            ("-0", "must be positive"),
+            (".s", "invalid duration"),
+            ("5", "missing unit"),
+            ("5x", "unknown unit"),
+            ("9999999999999999999h", "duration overflow"),
+            (
+                "99999999999999999999999999999999999999999s",
+                "duration overflow",
+            ),
+        ] {
+            let err = parse_ttl(bad).unwrap_err();
+            assert!(
+                matches!(&err, SessionError::InvalidTtl(m) if m.contains(want)),
+                "{bad:?}: want {want:?}, got {err}"
+            );
+        }
+        let err = parse_ttl("8h1s").unwrap_err();
+        assert_eq!(err.to_string(), "session TTL 8h1s exceeds maximum of 8h");
+    }
 }

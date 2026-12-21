@@ -466,4 +466,24 @@ mod tests {
                 .is_not_found()
         );
     }
+
+    #[test]
+    fn poisoned_password_lock_fails_closed() {
+        let dir = TempDir::new().unwrap();
+        let fp = FileProvider::new(dir.path(), Arc::new(StaticPasswordPrompt::new("pw")));
+        fp.set_sync("K", b"v", None).unwrap();
+        let cached = fp.cached_password.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = cached.lock().unwrap();
+            panic!("poison the lock");
+        })
+        .join();
+
+        let err = fp.get_sync("K").unwrap_err();
+        assert!(matches!(err, ProviderError::Backend(ref m) if m.contains("lock poisoned")));
+        assert!(fp.set_sync("K2", b"v", None).is_err());
+        assert!(!dir.path().join("K2").exists());
+        // clear_cached_password tolerates the poisoned lock.
+        fp.clear_cached_password();
+    }
 }
