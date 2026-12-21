@@ -2,7 +2,6 @@
 //! `RuntimeDeps` plumbing in `lib.rs`. Every command runs through
 //! `run_cli_args` with injected deps, so no real keyring or `$HOME` is used.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
@@ -936,6 +935,8 @@ fn production_deps_defaults_are_inert_off_macos() {
 #[cfg(unix)]
 #[test]
 fn production_exec_run_runs_the_command_and_returns_its_exit_code() {
+    use std::collections::BTreeMap;
+
     let mut deps = RuntimeDeps::production();
     let mut secrets = BTreeMap::new();
     secrets.insert(
