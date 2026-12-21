@@ -353,19 +353,16 @@ impl VaultKvProvider {
             data: &'a BTreeMap<&'a str, &'a str>,
         }
         let body = match self.inner.cfg.kv {
-            KvVersion::V2 => to_json_zeroizing(
-                &V2 {
-                    options: cas.map(|cas| Options { cas }),
-                    data: &fields,
-                },
-                text.len(),
-            )?,
+            KvVersion::V2 => to_json_zeroizing(&V2 {
+                options: cas.map(|cas| Options { cas }),
+                data: &fields,
+            })?,
             KvVersion::V1 if cas.is_some() => {
                 return Err(ProviderError::Unsupported(
                     "check-and-set on a KV v1 mount".into(),
                 ));
             }
-            KvVersion::V1 => to_json_zeroizing(&fields, text.len())?,
+            KvVersion::V1 => to_json_zeroizing(&fields)?,
         };
         let path = self.url("data", &loc.path);
         let reply = self.call(Method::POST, &path, Some(&body), key).await?;

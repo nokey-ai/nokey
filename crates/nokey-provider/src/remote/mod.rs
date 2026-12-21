@@ -152,16 +152,30 @@ pub fn encode_value(value: &[u8]) -> (Zeroizing<String>, Option<&'static str>) {
     }
 }
 
-/// Serializes `body` into a zeroizing buffer sized so that it never
-/// reallocates (`hint` is the total length of the secret strings in it).
+/// Serializes `body` into a zeroizing buffer that never reallocates.
+///
+/// A first pass counts the encoded length without storing a byte, so the
+/// buffer is allocated once at its final size. A reallocation would free the
+/// old buffer, which holds the secret, without wiping it.
 pub fn to_json_zeroizing<T: serde::Serialize>(
     body: &T,
-    hint: usize,
 ) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
-    let mut buf = Zeroizing::new(Vec::with_capacity(hint * 6 + 512));
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let encoding = |_: serde_json::Error| ProviderError::Backend("encoding request body".into());
+    let mut len = Count(0);
+    serde_json::to_writer(&mut len, body).map_err(encoding)?;
+    let mut buf = Zeroizing::new(Vec::with_capacity(len.0));
     let cap = buf.capacity();
-    serde_json::to_writer(&mut *buf, body)
-        .map_err(|_| ProviderError::Backend("encoding request body".into()))?;
+    serde_json::to_writer(&mut *buf, body).map_err(encoding)?;
     debug_assert_eq!(cap, buf.capacity(), "request buffer reallocated");
     Ok(buf)
 }
@@ -299,16 +313,17 @@ mod tests {
     #[test]
     fn to_json_zeroizing_writes_compact_json() {
         let body = serde_json::json!({ "k": "v\u{1}" });
-        let out = to_json_zeroizing(&body, 2).unwrap();
+        let out = to_json_zeroizing(&body).unwrap();
         assert_eq!(out.as_slice(), br#"{"k":"v\u0001"}"#);
     }
 
-    /// The 6x hint covers the worst JSON escape (`\u0001` per byte).
+    /// The worst JSON escape (`\u0001` per byte) still fits in one allocation.
     #[test]
-    fn to_json_zeroizing_hint_covers_worst_case_escapes() {
+    fn to_json_zeroizing_sizes_worst_case_escapes_exactly() {
         let secret = "\u{1}".repeat(4096);
         let body = serde_json::json!({ "value": secret });
-        let out = to_json_zeroizing(&body, secret.len()).unwrap();
+        let out = to_json_zeroizing(&body).unwrap();
+        assert_eq!(out.capacity(), out.len());
         assert_eq!(out.len(), 4096 * 6 + r#"{"value":""}"#.len());
     }
 
@@ -320,7 +335,7 @@ mod tests {
                 Err(serde::ser::Error::custom("s3cr3t in serializer error"))
             }
         }
-        let err = to_json_zeroizing(&Fails, 0).unwrap_err();
+        let err = to_json_zeroizing(&Fails).unwrap_err();
         assert!(matches!(err, ProviderError::Backend(_)), "{err:?}");
         assert_eq!(err.to_string(), "encoding request body");
     }

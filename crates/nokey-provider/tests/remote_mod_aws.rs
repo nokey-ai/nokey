@@ -381,10 +381,9 @@ async fn aws_sm_offers_no_versioned_access() {
 }
 
 /// Long but valid prefixes must not trip the request buffer's
-/// no-reallocation assertion (`to_json_zeroizing`'s 512-byte slack does
-/// not cover the secret id).
+/// no-reallocation assertion: the buffer is sized from the whole body,
+/// secret id included, not from the secret alone.
 #[tokio::test]
-#[ignore = "bug: to_json_zeroizing's hint ignores the SecretId length; a prefix over ~480 bytes reallocates the zeroizing buffer (debug_assert panics; release leaves an unwiped copy)"]
 async fn long_prefix_does_not_reallocate_request_buffer() {
     let (server, _, _) = scripted(|_, _| ResponseTemplate::new(200).set_body_json(json!({}))).await;
     let seg = "p".repeat(128);

@@ -144,7 +144,7 @@ impl SecretProvider for AwsSmProvider {
         key: &str,
     ) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
         let id = self.secret_id(namespace, key)?;
-        let body = to_json_zeroizing(&serde_json::json!({ "SecretId": id }), 0)?;
+        let body = to_json_zeroizing(&serde_json::json!({ "SecretId": id }))?;
         let out = self.call("GetSecretValue", body, key, false).await?;
         let v: SecretValue = serde_json::from_slice(&out)
             .map_err(|_| ProviderError::Backend(format!("{key}: malformed response")))?;
@@ -179,7 +179,7 @@ impl SecretProvider for AwsSmProvider {
         let ids: Vec<&String> = by_id.keys().collect();
         let mut out = BTreeMap::new();
         for chunk in ids.chunks(BATCH) {
-            let body = to_json_zeroizing(&serde_json::json!({ "SecretIdList": chunk }), 0)?;
+            let body = to_json_zeroizing(&serde_json::json!({ "SecretIdList": chunk }))?;
             let raw = self
                 .call("BatchGetSecretValue", body, "batch", false)
                 .await?;
@@ -228,7 +228,7 @@ impl SecretProvider for AwsSmProvider {
             let mut m = BTreeMap::new();
             m.insert(id_field.to_string(), id.as_str());
             m.insert(field.to_string(), text.as_str());
-            to_json_zeroizing(&m, text.len())
+            to_json_zeroizing(&m)
         };
         match self
             .call("PutSecretValue", put("SecretId")?, key, true)
@@ -249,7 +249,6 @@ impl SecretProvider for AwsSmProvider {
         let id = self.secret_id(namespace, key)?;
         let body = to_json_zeroizing(
             &serde_json::json!({ "SecretId": id, "ForceDeleteWithoutRecovery": true }),
-            0,
         )?;
         self.call("DeleteSecret", body, key, false)
             .await
@@ -281,7 +280,7 @@ impl SecretProvider for AwsSmProvider {
                 req["NextToken"] = serde_json::Value::String(t.clone());
             }
             let raw = self
-                .call("ListSecrets", to_json_zeroizing(&req, 0)?, &folder, false)
+                .call("ListSecrets", to_json_zeroizing(&req)?, &folder, false)
                 .await?;
             let page: Page = serde_json::from_slice(&raw)
                 .map_err(|_| ProviderError::Backend("malformed ListSecrets response".into()))?;
