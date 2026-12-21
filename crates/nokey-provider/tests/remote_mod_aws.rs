@@ -394,7 +394,6 @@ async fn long_prefix_does_not_reallocate_request_buffer() {
 
 /// AWS JSON 1.1 needs exactly one `Content-Type: application/x-amz-json-1.1`.
 #[tokio::test]
-#[ignore = "bug: HttpClient::send appends content-type: application/json to every request with a body, so AWS SM requests carry two Content-Type headers"]
 async fn requests_carry_one_amz_json_content_type() {
     let server = MockServer::start().await;
     let script = Script {

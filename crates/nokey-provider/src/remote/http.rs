@@ -106,9 +106,16 @@ impl HttpClient {
             builder = builder.header(HeaderName::from_static(name), v);
         }
         if let Some(body) = req.body {
-            builder = builder
-                .header("content-type", "application/json")
-                .body(bytes::Bytes::from_owner(ZeroizingOwner(body)));
+            // `header` appends, so a default would sit beside a caller's own
+            // content type (AWS needs application/x-amz-json-1.1).
+            if !req
+                .headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+            {
+                builder = builder.header("content-type", "application/json");
+            }
+            builder = builder.body(bytes::Bytes::from_owner(ZeroizingOwner(body)));
         }
         let resp = builder.send().await.map_err(|e| {
             ProviderError::Unavailable(format!("{} {}: {}", req.method, req.path, e.without_url()))
