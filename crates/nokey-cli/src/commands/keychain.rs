@@ -582,12 +582,18 @@ fn run_to_dedicated(
             .map_err(|e| CliError::Message(format!("write {k} to dedicated keychain: {e}")))?;
     }
 
+    // Read back from the backend itself: `set` caches what it wrote, so
+    // `dst_store.get` would return that copy and never see a bad write.
     for k in &to_write {
         let got = app
             .runtime
-            .block_on(dst_store.get(k))
+            .block_on(
+                dst_store
+                    .secrets_provider()
+                    .get_raw(dst_store.namespace(), k),
+            )
             .map_err(|e| CliError::Message(format!("verify {k}: {e}")))?;
-        if got.as_str() != filtered[k].as_str() {
+        if got.as_slice() != filtered[k].as_bytes() {
             return Err(CliError::Message(format!(
                 "verify {k}: destination value differs from source"
             )));
@@ -699,12 +705,18 @@ fn run_from_dedicated(
             .map_err(|e| CliError::Message(format!("write {k} to login keychain: {e}")))?;
     }
 
+    // Read back from the backend itself: `set` caches what it wrote, so
+    // `dst_store.get` would return that copy and never see a bad write.
     for k in &to_write {
         let got = app
             .runtime
-            .block_on(dst_store.get(k))
+            .block_on(
+                dst_store
+                    .secrets_provider()
+                    .get_raw(dst_store.namespace(), k),
+            )
             .map_err(|e| CliError::Message(format!("verify {k}: {e}")))?;
-        if got.as_str() != filtered[k].as_str() {
+        if got.as_slice() != filtered[k].as_bytes() {
             return Err(CliError::Message(format!(
                 "verify {k}: login value differs from dedicated source"
             )));
