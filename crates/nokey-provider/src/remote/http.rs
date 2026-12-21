@@ -142,9 +142,12 @@ impl AsRef<[u8]> for ZeroizingOwner {
     }
 }
 
-/// Copies the response into a zeroizing buffer, chunk by chunk, wiping each
-/// chunk that this process owns uniquely. The buffer never reallocates
-/// without wiping the old allocation.
+/// Copies the response into a zeroizing buffer, chunk by chunk. The buffer
+/// never reallocates without wiping the old allocation.
+///
+/// A chunk is wiped only when this process owns it uniquely. hyper usually
+/// hands out shared slices of its read buffer, so in practice the incoming
+/// chunks are not wiped here: only nokey's own copy is.
 async fn read_body(mut resp: reqwest::Response) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
     let hint = usize::try_from(resp.content_length().unwrap_or(0)).unwrap_or(0);
     let mut out = Zeroizing::new(Vec::with_capacity(hint.max(256)));
