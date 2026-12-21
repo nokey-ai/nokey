@@ -195,4 +195,133 @@ mod tests {
         );
         assert_eq!(decode_field(&fields, "value", "K").unwrap().as_slice(), raw);
     }
+
+    fn parse(body: &str) -> BTreeMap<String, FieldValue> {
+        serde_json::from_str(body).unwrap()
+    }
+
+    /// Every JSON type other than a string parses (so one odd field never
+    /// fails the whole object) and is marked as "not a string".
+    #[test]
+    fn field_value_accepts_every_json_type() {
+        let fields = parse(
+            r#"{"s": "text", "esc": "a\nb", "t": true, "neg": -7, "pos": 7,
+                "f": 1.5, "null": null, "arr": [1, "x", [2]], "obj": {"k": "v"}}"#,
+        );
+        assert_eq!(fields["s"].0.as_deref().map(String::as_str), Some("text"));
+        // An escaped string reaches `visit_string`, not `visit_str`.
+        assert_eq!(fields["esc"].0.as_deref().map(String::as_str), Some("a\nb"));
+        for k in ["t", "neg", "pos", "f", "null", "arr", "obj"] {
+            assert!(fields[k].0.is_none(), "{k} should not be a string");
+        }
+        // Owned string input goes through `visit_string` as well.
+        let owned: FieldValue = serde_json::from_value(serde_json::json!("owned")).unwrap();
+        assert_eq!(owned.0.as_deref().map(String::as_str), Some("owned"));
+    }
+
+    /// A type JSON never produces (bytes) is rejected with the visitor's
+    /// `expecting` text, which names no value.
+    #[test]
+    fn field_value_rejects_bytes_without_echoing_them() {
+        use serde::de::value::{BytesDeserializer, Error};
+        let Err(err) = <FieldValue as serde::Deserialize>::deserialize(
+            BytesDeserializer::<Error>::new(b"s3cr3t"),
+        ) else {
+            panic!("bytes parsed as a field value");
+        };
+        let msg = err.to_string();
+        assert!(msg.contains("any JSON value"), "{msg}");
+        assert!(!msg.contains("s3cr3t"), "{msg}");
+    }
+
+    #[test]
+    fn missing_field_is_an_error_not_an_empty_value() {
+        let fields = parse(r#"{"other": "x"}"#);
+        let err = decode_field(&fields, "value", "API_KEY").unwrap_err();
+        assert!(matches!(err, ProviderError::Backend(_)), "{err:?}");
+        let msg = err.to_string();
+        assert!(msg.contains("API_KEY") && msg.contains("no field"), "{msg}");
+    }
+
+    #[test]
+    fn absent_encoding_means_utf8_text() {
+        let fields = parse(r#"{"value": "aGk="}"#);
+        assert_eq!(
+            decode_field(&fields, "value", "K").unwrap().as_slice(),
+            b"aGk="
+        );
+    }
+
+    #[test]
+    fn unknown_or_non_string_encoding_fails_closed() {
+        let fields = parse(r#"{"value": "aGk=", "value_encoding": "rot13"}"#);
+        let err = decode_field(&fields, "value", "K").unwrap_err();
+        assert!(matches!(err, ProviderError::Unsupported(_)), "{err:?}");
+        assert!(err.to_string().contains("\"rot13\""), "{err}");
+
+        let fields = parse(r#"{"value": "aGk=", "value_encoding": 64}"#);
+        let err = decode_field(&fields, "value", "K").unwrap_err();
+        assert!(matches!(err, ProviderError::Unsupported(_)), "{err:?}");
+        let msg = err.to_string();
+        assert!(msg.contains("<non-string>") && !msg.contains("64"), "{msg}");
+    }
+
+    #[test]
+    fn invalid_base64_is_a_backend_error_without_the_value() {
+        let fields = parse(r#"{"value": "not*base64!", "value_encoding": "base64"}"#);
+        let err = decode_field(&fields, "value", "API_KEY").unwrap_err();
+        assert!(matches!(err, ProviderError::Backend(_)), "{err:?}");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("API_KEY") && msg.contains("invalid base64"),
+            "{msg}"
+        );
+        assert!(!msg.contains("not*base64"), "{msg}");
+    }
+
+    #[test]
+    fn utf8_values_are_stored_as_plain_text() {
+        let (text, enc) = encode_value("héllo".as_bytes());
+        assert_eq!(enc, None);
+        assert_eq!(text.as_str(), "héllo");
+        let (text, enc) = encode_value(b"");
+        assert_eq!((text.as_str(), enc), ("", None));
+    }
+
+    #[test]
+    fn base64_output_is_standard_padded() {
+        let (text, enc) = encode_value(&[0xff]);
+        assert_eq!((text.as_str(), enc), ("/w==", Some("base64")));
+        let (text, _) = encode_value(&[0xfb, 0xff, 0xfe]);
+        assert_eq!(text.as_str(), "+//+");
+    }
+
+    #[test]
+    fn to_json_zeroizing_writes_compact_json() {
+        let body = serde_json::json!({ "k": "v\u{1}" });
+        let out = to_json_zeroizing(&body, 2).unwrap();
+        assert_eq!(out.as_slice(), br#"{"k":"v\u0001"}"#);
+    }
+
+    /// The 6x hint covers the worst JSON escape (`\u0001` per byte).
+    #[test]
+    fn to_json_zeroizing_hint_covers_worst_case_escapes() {
+        let secret = "\u{1}".repeat(4096);
+        let body = serde_json::json!({ "value": secret });
+        let out = to_json_zeroizing(&body, secret.len()).unwrap();
+        assert_eq!(out.len(), 4096 * 6 + r#"{"value":""}"#.len());
+    }
+
+    #[test]
+    fn to_json_zeroizing_maps_serialize_errors() {
+        struct Fails;
+        impl serde::Serialize for Fails {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("s3cr3t in serializer error"))
+            }
+        }
+        let err = to_json_zeroizing(&Fails, 0).unwrap_err();
+        assert!(matches!(err, ProviderError::Backend(_)), "{err:?}");
+        assert_eq!(err.to_string(), "encoding request body");
+    }
 }

@@ -246,3 +246,45 @@ pub(crate) fn parse_auth_block(body: &[u8]) -> Result<Login, ProviderError> {
         renewable: auth.renewable,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_auth_block_reads_token_ttl_and_renewable() {
+        let login = parse_auth_block(
+            br#"{"auth":{"client_token":"hvs.abc","lease_duration":3600,"renewable":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(login.token.as_str(), "hvs.abc");
+        assert_eq!(login.ttl, Some(Duration::from_secs(3600)));
+        assert!(login.renewable);
+    }
+
+    #[test]
+    fn parse_auth_block_zero_lease_means_no_ttl_and_renewable_defaults_false() {
+        let login =
+            parse_auth_block(br#"{"auth":{"client_token":"root","lease_duration":0}}"#).unwrap();
+        assert_eq!(login.ttl, None);
+        assert!(!login.renewable);
+    }
+
+    #[test]
+    fn parse_auth_block_rejects_missing_or_malformed_auth() {
+        for (body, want) in [
+            (&br#"{"auth":null}"#[..], "auth response has no auth block"),
+            (&br#"{"data":{}}"#[..], "auth response has no auth block"),
+            (&b"not json"[..], "malformed auth response"),
+            (
+                &br#"{"auth":{"lease_duration":1}}"#[..],
+                "malformed auth response",
+            ),
+        ] {
+            match parse_auth_block(body) {
+                Err(ProviderError::Backend(m)) => assert_eq!(m, want),
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+}

@@ -301,3 +301,121 @@ impl SecretProvider for AwsSmProvider {
         Ok(names)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(e: &ProviderError) -> &'static str {
+        match e {
+            ProviderError::NotFound(_) => "NotFound",
+            ProviderError::AccessDenied(_) => "AccessDenied",
+            ProviderError::AuthExpired(_) => "AuthExpired",
+            ProviderError::Unavailable(_) => "Unavailable",
+            ProviderError::Conflict(_) => "Conflict",
+            ProviderError::Backend(_) => "Backend",
+            _ => "Other",
+        }
+    }
+
+    #[test]
+    fn aws_error_kinds_map_onto_the_taxonomy() {
+        for (aws, status, want) in [
+            ("ResourceNotFoundException", 400, "NotFound"),
+            ("AccessDeniedException", 400, "AccessDenied"),
+            ("ExpiredTokenException", 400, "AuthExpired"),
+            ("UnrecognizedClientException", 400, "AuthExpired"),
+            ("InvalidSignatureException", 400, "AuthExpired"),
+            ("ThrottlingException", 400, "Unavailable"),
+            ("InternalServiceError", 500, "Unavailable"),
+            ("ServiceUnavailable", 503, "Unavailable"),
+            ("InvalidRequestException", 400, "Conflict"),
+            ("ResourceExistsException", 400, "Conflict"),
+            ("SomethingNew", 502, "Unavailable"),
+            ("", 500, "Unavailable"),
+            ("SomethingNew", 400, "Backend"),
+            ("", 499, "Backend"),
+        ] {
+            let e = map_aws_error(aws, status, "API_KEY", "detail".into());
+            assert_eq!(kind(&e), want, "{aws} {status}");
+        }
+    }
+
+    /// `NotFound` carries the nokey name, every other kind the detail.
+    #[test]
+    fn not_found_names_the_target_others_keep_detail() {
+        let e = map_aws_error("ResourceNotFoundException", 400, "API_KEY", "d".into());
+        assert!(matches!(e, ProviderError::NotFound(ref t) if t == "API_KEY"));
+        let e = map_aws_error("AccessDeniedException", 400, "API_KEY", "d".into());
+        assert!(matches!(e, ProviderError::AccessDenied(ref t) if t == "d"));
+    }
+
+    fn value(s: Option<&str>, b: Option<&str>) -> SecretValue {
+        SecretValue {
+            name: "nokey/API_KEY".into(),
+            secret_string: s.map(|s| Zeroizing::new(s.to_string())),
+            secret_binary: b.map(|s| Zeroizing::new(s.to_string())),
+        }
+    }
+
+    #[test]
+    fn decode_prefers_secret_string_then_binary() {
+        assert_eq!(
+            AwsSmProvider::decode(value(Some("text"), Some("AA==")))
+                .unwrap()
+                .as_slice(),
+            b"text"
+        );
+        assert_eq!(
+            AwsSmProvider::decode(value(None, Some("AP+A")))
+                .unwrap()
+                .as_slice(),
+            [0x00, 0xff, 0x80]
+        );
+    }
+
+    #[test]
+    fn decode_rejects_bad_binary_and_empty_values() {
+        let err = AwsSmProvider::decode(value(None, Some("s3cr3t*!"))).unwrap_err();
+        assert!(matches!(err, ProviderError::Backend(_)), "{err:?}");
+        let msg = err.to_string();
+        assert!(msg.contains("nokey/API_KEY: bad SecretBinary"), "{msg}");
+        assert!(!msg.contains("s3cr3t"), "{msg}");
+
+        let err = AwsSmProvider::decode(value(None, None)).unwrap_err();
+        assert_eq!(err.to_string(), "nokey/API_KEY: no value");
+    }
+
+    #[test]
+    fn secret_ids_join_prefix_namespace_and_name() {
+        let p = AwsSmProvider::new("http://127.0.0.1:1", "team/nokey").unwrap();
+        assert_eq!(p.secret_id(None, "API_KEY").unwrap(), "team/nokey/API_KEY");
+        assert_eq!(
+            p.secret_id(Some(""), "API_KEY").unwrap(),
+            "team/nokey/API_KEY"
+        );
+        assert_eq!(
+            p.secret_id(Some("prod"), "API_KEY").unwrap(),
+            "team/nokey/prod/API_KEY"
+        );
+        for (ns, key) in [(None, "../x"), (None, "a/b"), (Some("a/b"), "K")] {
+            assert!(
+                matches!(p.secret_id(ns, key), Err(ProviderError::InvalidKey(_))),
+                "{ns:?} {key}"
+            );
+        }
+        assert!(matches!(
+            AwsSmProvider::new("http://127.0.0.1:1", "a/../b"),
+            Err(ProviderError::InvalidKey(_))
+        ));
+    }
+
+    #[test]
+    fn capabilities_report_a_remote_namespaced_backend() {
+        let c = AwsSmProvider::new("http://127.0.0.1:1", "nokey")
+            .unwrap()
+            .capabilities();
+        assert_eq!(c.backend_name, "aws-secrets-manager");
+        assert!(c.is_remote && c.supports_namespaces && !c.supports_rename_atomic);
+    }
+}
