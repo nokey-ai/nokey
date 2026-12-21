@@ -17,6 +17,12 @@ path = "src/lib.rs"
 name = "nokey"
 path = "src/main.rs"
 
+[features]
+# Remote backends. No command selects one yet: the config schema is an open
+# decision. These features build the providers and run tests/remote_exec.rs.
+remote-vault = ["nokey-provider/remote-vault"]
+remote-aws-sm = ["nokey-provider/remote-aws-sm"]
+
 [dependencies]
 nokey-core = { path = "../nokey-core" }
 nokey-provider = { path = "../nokey-provider" }
@@ -44,6 +50,7 @@ sha2 = "0.10"
 tar = "0.4"
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
+wiremock = "=0.6.5"
 
 [target.'cfg(unix)'.dev-dependencies]
 portable-pty = "0.9"

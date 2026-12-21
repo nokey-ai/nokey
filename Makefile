@@ -20,9 +20,13 @@ endif
 test:
 	cargo test --workspace --locked
 
+# Coverage builds the remote providers too: they are off by default, so a
+# default-feature run would leave their code out of the report entirely.
+REMOTE_FEATURES := nokey-provider/remote-vault,nokey-provider/remote-aws-sm,nokey-cli/remote-vault,nokey-cli/remote-aws-sm
+
 coverage:
 	mkdir -p coverage
-	cargo llvm-cov --workspace --locked --cobertura --output-path coverage/cobertura.xml
+	cargo llvm-cov --workspace --locked --features $(REMOTE_FEATURES) --cobertura --output-path coverage/cobertura.xml
 
 lint:
 	cargo clippy --workspace --all-targets --locked -- -D warnings

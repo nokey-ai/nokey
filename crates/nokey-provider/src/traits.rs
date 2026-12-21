@@ -131,6 +131,13 @@ pub trait SecretProvider: Send + Sync {
 
     /// Lists all keys present in storage (within `namespace` if applicable).
     async fn list_keys(&self, namespace: Option<&str>) -> Result<Vec<String>, ProviderError>;
+
+    /// Versioned reads and check-and-set writes, for backends that keep
+    /// versions. Every other backend inherits `None`.
+    #[cfg(feature = "remote")]
+    fn versioned(&self) -> Option<&dyn crate::remote::VersionedSecrets> {
+        None
+    }
 }
 
 /// Synchronous strictly-local storage for `__nokey_*` trust anchors
@@ -214,5 +221,76 @@ mod tests {
             BackendKind::from_str("memory").unwrap(),
             BackendKind::Memory
         );
+    }
+
+    #[test]
+    fn backend_kind_as_str_round_trips_through_from_str() {
+        for kind in [
+            BackendKind::Auto,
+            BackendKind::MacOsKeychain,
+            BackendKind::SecretService,
+            BackendKind::Keyctl,
+            BackendKind::Wincred,
+            BackendKind::File,
+            BackendKind::Memory,
+        ] {
+            assert_eq!(BackendKind::from_str(kind.as_str()).unwrap(), kind);
+        }
+        assert_eq!(BackendKind::from_str(" auto ").unwrap(), BackendKind::Auto);
+    }
+
+    #[test]
+    fn backend_kind_rejects_unknown_names() {
+        let err = BackendKind::from_str("vault").unwrap_err();
+        assert!(matches!(err, ProviderError::Unsupported(_)), "{err:?}");
+        assert!(
+            err.to_string()
+                .contains("unknown keyring backend \"vault\"")
+        );
+    }
+
+    /// A provider that keeps no versions inherits `versioned() == None`, so
+    /// callers fall back to plain reads and writes.
+    #[cfg(feature = "remote")]
+    #[test]
+    fn providers_without_versions_inherit_none() {
+        let p = crate::memory::MemoryProvider::new();
+        assert!(SecretProvider::versioned(&p).is_none());
+        let dynp: &dyn SecretProvider = &p;
+        assert!(dynp.versioned().is_none());
+    }
+
+    struct Stub(Result<Vec<u8>, fn() -> StoreError>);
+
+    impl InternalKvStore for Stub {
+        fn delete_internal(&self, _: &str) -> Result<(), StoreError> {
+            Ok(())
+        }
+        fn get_internal_bytes(&self, _: &str) -> Result<Vec<u8>, StoreError> {
+            self.0.clone().map_err(|f| f())
+        }
+        fn set_internal_bytes(&self, _: &str, _: &[u8]) -> Result<(), StoreError> {
+            Ok(())
+        }
+    }
+
+    impl LocalTrustStore for Stub {
+        fn backend_name(&self) -> &'static str {
+            "stub"
+        }
+    }
+
+    #[test]
+    fn has_item_fails_closed_on_errors_other_than_not_found() {
+        assert!(Stub(Ok(vec![1])).has_item("k").unwrap());
+        assert!(
+            !Stub(Err(|| StoreError::NotFound("k".into())))
+                .has_item("k")
+                .unwrap()
+        );
+        let err = Stub(Err(|| StoreError::Backend("locked".into())))
+            .has_item("k")
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Backend(ref m) if m == "locked"));
     }
 }
