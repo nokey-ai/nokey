@@ -242,4 +242,35 @@ mod tests {
                 .is_not_found()
         );
     }
+
+    #[tokio::test]
+    async fn poisoned_lock_fails_every_operation_closed() {
+        let mem = MemoryProvider::new();
+        mem.set_raw(None, "K", b"v", None).await.unwrap();
+        let items = mem.items.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = items.write().unwrap();
+            panic!("poison the lock");
+        })
+        .join();
+        assert!(mem.items.is_poisoned());
+
+        let is_poison = |e: &ProviderError| e.to_string().contains("lock poisoned");
+        assert!(is_poison(&mem.get_raw(None, "K").await.unwrap_err()));
+        assert!(is_poison(
+            &mem.set_raw(None, "K", b"x", None).await.unwrap_err()
+        ));
+        assert!(is_poison(&mem.delete_raw(None, "K").await.unwrap_err()));
+        assert!(is_poison(&mem.list_keys(None).await.unwrap_err()));
+
+        // Internal reads must fail closed, not report "not found".
+        for err in [
+            mem.get_internal_bytes("__nokey_k__").unwrap_err(),
+            mem.set_internal_bytes("__nokey_k__", b"v").unwrap_err(),
+            mem.delete_internal("__nokey_k__").unwrap_err(),
+        ] {
+            assert!(matches!(err, StoreError::Backend(ref m) if m.contains("lock poisoned")));
+        }
+        assert!(mem.has_item("__nokey_k__").is_err());
+    }
 }

@@ -975,4 +975,59 @@ mod tests {
         assert!(!store.is_migrated_to_dedicated());
         store.delete_migrated_to_dedicated().unwrap(); // idempotent
     }
+
+    #[tokio::test]
+    async fn poisoned_cache_lock_fails_closed_on_every_user_method() {
+        let faulty = Arc::new(FaultySecretProvider::default());
+        faulty.insert("A", b"va");
+        faulty.insert("B", b"vb");
+        let store = KeyringStore::new(
+            faulty.clone(),
+            Arc::new(FailingTrustStore {
+                err: StoreError::Backend("trust offline".into()),
+            }),
+        );
+        assert_eq!(store.capabilities().backend_name, "faulty-remote");
+        assert!(store.capabilities().is_remote);
+        assert_eq!(store.trust_store().backend_name(), "failing-trust");
+
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = store.cache.write().unwrap();
+            panic!("poison the cache");
+        }));
+        assert!(store.cache.is_poisoned());
+
+        let poisoned = |e: ProviderError| {
+            assert!(
+                matches!(e, ProviderError::Backend(ref m) if m.contains("cache lock poisoned")),
+                "{e:?}"
+            );
+        };
+        poisoned(store.get("A").await.unwrap_err());
+        poisoned(store.get_many(&["A".into()]).await.unwrap_err());
+        poisoned(store.set("C", "vc").await.unwrap_err());
+        poisoned(store.delete("B").await.unwrap_err());
+        poisoned(store.rename("A", "D").await.unwrap_err());
+
+        // Trust-store write and delete failures surface, never succeed silently.
+        assert!(store.set_pin_hash("h").is_err());
+        assert!(matches!(
+            store.delete_internal(PIN_HASH_KEY),
+            Err(StoreError::Backend(_))
+        ));
+        assert!(
+            faulty
+                .get_raw(None, "MISSING")
+                .await
+                .unwrap_err()
+                .is_not_found()
+        );
+        assert!(
+            faulty
+                .delete_raw(None, "MISSING")
+                .await
+                .unwrap_err()
+                .is_not_found()
+        );
+    }
 }

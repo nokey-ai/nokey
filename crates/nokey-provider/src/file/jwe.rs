@@ -321,4 +321,35 @@ mod tests {
         let err = decrypt_jwe(&excessive, "pw").unwrap_err();
         assert!(err.to_string().contains("exceeds maximum"));
     }
+
+    #[test]
+    fn unwrapped_cek_with_wrong_length_is_rejected() {
+        let p2s = [3u8; SALT_LEN];
+        let p2c = 2;
+        let kek = KekAes128::from(*derive_kek("pw", &p2s, p2c));
+        // A correctly wrapped 16-byte key: unwrap succeeds, length check fails.
+        let enc_cek = kek.wrap_vec(&[9u8; 16]).unwrap();
+        let hdr = URL_SAFE_NO_PAD.encode(format!(
+            r#"{{"alg":"{JWE_ALG}","enc":"{JWE_ENC}","p2c":{p2c},"p2s":"{}"}}"#,
+            URL_SAFE_NO_PAD.encode(p2s)
+        ));
+        let compact = format!(
+            "{hdr}.{}.{}.AA.{}",
+            URL_SAFE_NO_PAD.encode(enc_cek),
+            URL_SAFE_NO_PAD.encode([0u8; IV_LEN]),
+            URL_SAFE_NO_PAD.encode([0u8; TAG_LEN]),
+        );
+        let err = decrypt_jwe(&compact, "pw").unwrap_err();
+        assert!(
+            matches!(err, ProviderError::Backend(ref m) if m.contains("unexpected unwrapped CEK length")),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn p2c_zero_derives_like_one_iteration() {
+        let salt = [1u8; SALT_LEN];
+        assert_eq!(*derive_kek("pw", &salt, 0), *derive_kek("pw", &salt, 1));
+        assert_ne!(*derive_kek("pw", &salt, 1), *derive_kek("pw", &salt, 2));
+    }
 }
