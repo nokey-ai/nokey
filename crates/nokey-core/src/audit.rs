@@ -886,7 +886,13 @@ fn migrate_from_keyring(
         hmac: last_hmac,
         count,
     };
-    save_chain_head(&ch_path, &head).map_err(|e| e.to_string())?;
+    // Without its checkpoint the migrated log must not stay: a later load
+    // would see the file, skip the migration, and never write the checkpoint
+    // or drop the legacy copy. Remove it so the next load retries in full.
+    if let Err(e) = save_chain_head(&ch_path, &head) {
+        let _ = std::fs::remove_file(file_path);
+        return Err(e.to_string());
+    }
 
     let _ = store.delete_internal(AUDIT_LOG_KEY);
     Ok(())
@@ -1753,7 +1759,6 @@ mod tests {
     /// migrated `audit.log` behind: a later load would see the file, skip the
     /// migration, and never write the checkpoint or drop the legacy log.
     #[test]
-    #[ignore = "bug: a failed chain-head save leaves audit.log, so the migration never retries"]
     fn failed_checkpoint_save_leaves_no_log_and_the_next_load_retries() {
         let dir = TempDir::new().unwrap();
         let key = [9u8; 32];
