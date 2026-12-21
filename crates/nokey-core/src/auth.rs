@@ -697,4 +697,240 @@ mod tests {
         assert!(check_backoff_at(&store, t0 + TimeDelta::seconds(59)).is_err());
         assert!(check_backoff_at(&store, t0 + TimeDelta::seconds(61)).is_ok());
     }
+
+    /// A writer whose every write fails, to drive the prompt I/O error paths.
+    struct BrokenWriter;
+
+    impl Write for BrokenWriter {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "closed",
+            ))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Cheap Argon2id hash (m=8, t=1, p=1) so malformed-variant tests run fast.
+    fn cheap_hash(pin: &str) -> String {
+        let salt = [7u8; 16];
+        let params = Params::new(8, 1, 1, Some(32)).unwrap();
+        let mut out = [0u8; 32];
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into(pin.as_bytes(), &salt, &mut out)
+            .unwrap();
+        format!(
+            "$argon2id$v=19$m=8,t=1,p=1${}${}",
+            STANDARD_NO_PAD.encode(salt),
+            STANDARD_NO_PAD.encode(out)
+        )
+    }
+
+    #[test]
+    fn malformed_argon2id_hashes_are_rejected() {
+        let good = cheap_hash("1234");
+        assert!(verify_pin("1234", &good).unwrap());
+        assert!(verify_pin_or_legacy("1234", &good).unwrap());
+        assert!(!verify_pin_or_legacy("4321", &good).unwrap());
+
+        let parts: Vec<&str> = good.split('$').collect();
+        let (salt, hash) = (parts[4], parts[5]);
+        let cases = [
+            (
+                "$argon2id$v=19$m=8,t=1,p=1$only-five".to_string(),
+                "invalid argon2id hash format",
+            ),
+            (
+                format!("$argon2id$v=16$m=8,t=1,p=1${salt}${hash}"),
+                "unsupported argon2id version",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1${salt}${hash}"),
+                "invalid argon2id parameters",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,p=1,x=2${salt}${hash}"),
+                "invalid argon2id parameters",
+            ),
+            (
+                format!("$argon2id$v=19$x=8,t=1,p=1${salt}${hash}"),
+                "invalid argon2id parameters",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,x=1,p=1${salt}${hash}"),
+                "invalid argon2id parameters",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,x=1${salt}${hash}"),
+                "invalid argon2id parameters",
+            ),
+            (
+                format!("$argon2id$v=19$m=lots,t=1,p=1${salt}${hash}"),
+                "memory parameter",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=-1,p=1${salt}${hash}"),
+                "time parameter",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,p=300${salt}${hash}"),
+                "threads parameter",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=0,p=1${salt}${hash}"),
+                "out of range",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=17,p=1${salt}${hash}"),
+                "out of range",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,p=0${salt}${hash}"),
+                "out of range",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,p=17${salt}${hash}"),
+                "out of range",
+            ),
+            (
+                format!("$argon2id$v=19$m=15,t=1,p=2${salt}${hash}"),
+                "out of range",
+            ),
+            (
+                format!("$argon2id$v=19$m=1048577,t=1,p=1${salt}${hash}"),
+                "out of range",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,p=1$!!!${hash}"),
+                "invalid salt encoding",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,p=1${salt}$!!!"),
+                "invalid hash encoding",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,p=1$AAAA${hash}"),
+                "too short",
+            ),
+            (
+                format!("$argon2id$v=19$m=8,t=1,p=1${salt}$AAAA"),
+                "too short",
+            ),
+        ];
+        for (encoded, want) in cases {
+            let err = verify_pin("1234", &encoded).unwrap_err();
+            assert!(
+                matches!(&err, AuthError::InvalidHash(m) if m.contains(want)),
+                "{encoded}: want {want:?}, got {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_hash_counts_as_a_failure_and_wrong_pin_without_store() {
+        let store = MemKv::new();
+        let now = Utc::now();
+        let mut sink = Vec::new();
+        let mut p = MockPrompter::tty(&["1234"]);
+        let err = authenticate_with("$argon2id$broken", &mut p, Some(&store), now, &mut sink)
+            .unwrap_err();
+        assert!(matches!(err, AuthError::InvalidHash(_)), "{err}");
+        assert_eq!(load_failure_record(&store).unwrap().count, 1);
+
+        let mut p = MockPrompter::tty(&["9999"]);
+        let err = authenticate_with(&cheap_hash("1234"), &mut p, None, now, &mut sink).unwrap_err();
+        assert!(matches!(err, AuthError::IncorrectPin));
+
+        // A legacy hash is never accepted by plain authentication, even with the right PIN.
+        let legacy = hex::encode(Sha256::digest(b"1234"));
+        let mut p = MockPrompter::tty(&["1234"]);
+        let err = authenticate_with(&legacy, &mut p, Some(&store), now, &mut sink).unwrap_err();
+        assert!(matches!(err, AuthError::LegacyHash));
+        assert_eq!(load_failure_record(&store).unwrap().count, 2);
+    }
+
+    #[test]
+    fn change_pin_requires_the_current_pin() {
+        let store = MemKv::new();
+        let mut sink = Vec::new();
+        let mut p = MockPrompter::tty(&["wrong", "newpin99", "newpin99"]);
+        let err = change_pin_with(
+            &cheap_hash("1234"),
+            &mut p,
+            Some(&store),
+            Utc::now(),
+            &mut sink,
+        )
+        .unwrap_err();
+        assert!(matches!(err, AuthError::IncorrectPin));
+        assert_eq!(p.pins.len(), 2, "setup prompts must not run");
+        assert!(String::from_utf8(sink).unwrap().contains("Change PIN"));
+    }
+
+    #[test]
+    fn corrupt_failure_record_is_ignored() {
+        let store = MemKv::new();
+        store.set_internal(FAILURE_KEY, "{not json").unwrap();
+        let now = Utc::now();
+        assert!(check_backoff_at(&store, now).is_ok());
+        record_failure_at(&store, now);
+        assert_eq!(load_failure_record(&store).unwrap().count, 1);
+        clear_failures(&store);
+        clear_failures(&store);
+        assert!(!store.contains(FAILURE_KEY));
+    }
+
+    #[test]
+    fn prompt_write_errors_surface_as_io() {
+        let mut p = MockPrompter::tty(&["1234", "1234"]);
+        let err = setup_pin_with(&mut p, &mut BrokenWriter).unwrap_err();
+        assert!(matches!(err, AuthError::Io(_)), "{err}");
+        assert_eq!(p.pins.len(), 2);
+
+        let mut p = MockPrompter::tty(&["1234"]);
+        let err = authenticate_with(
+            &cheap_hash("1234"),
+            &mut p,
+            None,
+            Utc::now(),
+            &mut BrokenWriter,
+        )
+        .unwrap_err();
+        assert!(matches!(err, AuthError::Io(_)), "{err}");
+
+        let mut p = MockPrompter::tty(&["1234"]);
+        let err = change_pin_with(
+            &cheap_hash("1234"),
+            &mut p,
+            None,
+            Utc::now(),
+            &mut BrokenWriter,
+        )
+        .unwrap_err();
+        assert!(matches!(err, AuthError::Io(_)), "{err}");
+    }
+
+    #[test]
+    fn stdio_entry_points_refuse_without_a_terminal() {
+        // A developer running the suite from a terminal would get a real prompt.
+        if std::io::stdin().is_terminal() {
+            return;
+        }
+        assert!(!StdioPrompter.is_terminal());
+        let hash = cheap_hash("1234");
+        let store = MemKv::new();
+        assert!(matches!(
+            authenticate(&hash, Some(&store)),
+            Err(AuthError::NotTerminal(_))
+        ));
+        assert!(!store.contains(FAILURE_KEY), "no prompt, so no failure");
+        assert!(matches!(setup_pin(), Err(AuthError::NotTerminal(_))));
+        assert!(matches!(
+            change_pin(&hash, None),
+            Err(AuthError::NotTerminal(_))
+        ));
+    }
 }

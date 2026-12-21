@@ -501,4 +501,32 @@ mod tests {
         }
         assert_eq!(store.list().len(), 80);
     }
+
+    #[test]
+    fn token_with_no_uses_left_is_exhausted() {
+        let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let store = fixed_store(now);
+        let tok = store
+            .mint(MintRequest {
+                secrets: vec!["K".into()],
+                ttl_seconds: 60,
+                max_uses: 2,
+                minted_for: "*".into(),
+            })
+            .unwrap();
+        // Reachable only if a token is ever left at zero uses; it must still be refused.
+        store
+            .tokens
+            .write()
+            .unwrap()
+            .get_mut(&tok.id)
+            .unwrap()
+            .uses_left = 0;
+        let res = store.validate(&tok.id, &["K".to_string()]);
+        assert!(!res.valid);
+        assert_eq!(res.reason, Reason::Exhausted);
+        let res = store.use_for(&tok.id, "gh", &["K".to_string()]);
+        assert_eq!(res.reason, Reason::Exhausted);
+        assert_eq!(store.list().len(), 1, "a refused use does not remove it");
+    }
 }
