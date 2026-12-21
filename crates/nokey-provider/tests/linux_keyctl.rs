@@ -3,9 +3,14 @@
 //!
 //! Sync tests use `KeyctlScope::Thread` on a freshly spawned thread, so each
 //! one starts with an empty thread keyring that the kernel drops when the
-//! thread exits. Async tests hop threads through `spawn_blocking`, so they
-//! use `KeyctlScope::Process` with names unique to the test and clean up
-//! every key they create. Nothing here touches the user keyring.
+//! thread exits.
+//!
+//! Async tests hop threads through `spawn_blocking`, so they cannot use the
+//! thread or process keyring: the kernel attaches a process keyring to the
+//! creating thread's credentials only, so a blocking-pool thread that already
+//! existed never sees it, and a `get` after a `set` misses. They use the user
+//! keyring instead, which is also what nokey uses in production, with names
+//! unique to the test, and delete every key they create.
 
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,8 +46,8 @@ fn thread_provider(tag: &str) -> KeyctlProvider {
     KeyctlProvider::new(unique(tag), KeyctlScope::Thread)
 }
 
-fn process_provider(tag: &str) -> KeyctlProvider {
-    KeyctlProvider::new(unique(tag), KeyctlScope::Process)
+fn user_provider(tag: &str) -> KeyctlProvider {
+    KeyctlProvider::new(unique(tag), KeyctlScope::User)
 }
 
 fn sorted(mut v: Vec<String>) -> Vec<String> {
@@ -443,12 +448,12 @@ fn linux_provider_delegates_internal_kv_store() {
 }
 
 // ---------------------------------------------------------------------------
-// Async SecretProvider API (process keyring, unique names)
+// Async SecretProvider API (user keyring, unique names)
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn async_round_trip_on_process_keyring() {
-    let p = process_provider("async");
+async fn async_round_trip_on_user_keyring() {
+    let p = user_provider("async");
     let key = unique("ASYNC_KEY");
     let value = [0u8, 0x80, 0xff, b'a', 0];
 
@@ -498,7 +503,7 @@ async fn async_round_trip_on_process_keyring() {
 
 #[tokio::test]
 async fn async_rejects_non_empty_namespace() {
-    let p = process_provider("ns");
+    let p = user_provider("ns");
     let key = unique("NS_KEY");
     let ns = Some("team");
 
@@ -520,7 +525,7 @@ async fn async_rejects_non_empty_namespace() {
 
 #[tokio::test]
 async fn async_errors_propagate_from_sync_layer() {
-    let p = process_provider("async-err");
+    let p = user_provider("async-err");
     assert!(matches!(
         p.get_raw(None, "").await,
         Err(ProviderError::InvalidKey(_))
@@ -544,7 +549,7 @@ async fn async_errors_propagate_from_sync_layer() {
 
 #[tokio::test]
 async fn linux_provider_delegates_secret_provider() {
-    let linux = LinuxProvider::Keyctl(process_provider("linux-async"));
+    let linux = LinuxProvider::Keyctl(user_provider("linux-async"));
     let key = unique("LINUX_KEY");
 
     assert_eq!(linux.capabilities(), expected_capabilities());
