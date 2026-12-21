@@ -1749,6 +1749,43 @@ mod tests {
         assert_eq!(store.get_internal_bytes(AUDIT_LOG_KEY).unwrap(), blob);
     }
 
+    /// A migration that fails to save its checkpoint must not leave the
+    /// migrated `audit.log` behind: a later load would see the file, skip the
+    /// migration, and never write the checkpoint or drop the legacy log.
+    #[test]
+    #[ignore = "bug: a failed chain-head save leaves audit.log, so the migration never retries"]
+    fn failed_checkpoint_save_leaves_no_log_and_the_next_load_retries() {
+        let dir = TempDir::new().unwrap();
+        let key = [9u8; 32];
+        let store = store_with_key(key);
+        let legacy = serde_json::json!({ "entries": [entry_at("old", Utc::now())] });
+        let blob = legacy_blob(legacy.to_string().as_bytes(), &key);
+        store.set_internal_bytes(AUDIT_LOG_KEY, &blob).unwrap();
+        let ch = dir.path().join(CHAIN_HEAD_FILE_NAME);
+        std::fs::create_dir(&ch).unwrap();
+        std::fs::write(ch.join("inside"), b"x").unwrap();
+
+        let ctx = AuditContext::new();
+        ctx.load_in(&store, dir.path()).unwrap_err();
+        assert!(
+            !dir.path().join(AUDIT_LOG_FILE_NAME).exists(),
+            "a migrated log without its checkpoint was left behind"
+        );
+
+        // Once the checkpoint can be written, the next load migrates in full.
+        std::fs::remove_dir_all(&ch).unwrap();
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        let cmds: Vec<&str> = log.entries.iter().map(|e| e.command.as_str()).collect();
+        assert_eq!(cmds, ["old"]);
+        assert!(log.warnings.is_empty(), "{:?}", log.warnings);
+        assert!(
+            store
+                .get_internal_bytes(AUDIT_LOG_KEY)
+                .unwrap_err()
+                .is_not_found()
+        );
+    }
+
     #[test]
     fn malformed_legacy_chain_head_is_rejected() {
         let dir = TempDir::new().unwrap();
