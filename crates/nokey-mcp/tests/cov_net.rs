@@ -11,11 +11,13 @@ use nokey_core::config::Config;
 use nokey_core::policy::{ApprovalMode, Policy, Rule};
 use nokey_core::sensitive::Zeroizing;
 use nokey_mcp::{
-    ApprovalFn, AuditFn, Deps, ExecOptions, Handler, McpError, NokeyMcpServer, RememberApprovalFn,
-    RunSpec, SecretStore, TRUNCATION_NOTICE, format_args, format_env, go_quote,
-    no_session_requester, quote, quote_capped, run_redacted_process, serve_transport,
-    truncate_output, with_truncation_notice,
+    ApprovalFn, AuditFn, Deps, Handler, McpError, NokeyMcpServer, RememberApprovalFn, SecretStore,
+    TRUNCATION_NOTICE, format_args, format_env, go_quote, no_session_requester, quote,
+    quote_capped, serve_transport, truncate_output, with_truncation_notice,
 };
+// Only the process-spawning tests use these, and they are unix-only.
+#[cfg(unix)]
+use nokey_mcp::{ExecOptions, RunSpec, run_redacted_process};
 use rmcp::handler::server::ServerHandler as _;
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
@@ -595,6 +597,7 @@ async fn approval_detail_lists_extra_env_and_fractional_timeout_uses_default() {
     assert!(!details[0].contains(VAL_A), "{}", details[0]);
 }
 
+#[cfg(unix)]
 fn auto_mint_config() -> Config {
     let mut cfg = Config::default();
     cfg.auth.auto_mint_token = true;

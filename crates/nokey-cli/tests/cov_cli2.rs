@@ -1430,7 +1430,8 @@ fn open_keyring_rejects_unknown_and_foreign_backends() {
 
     let mut foreign: Vec<(&str, &str)> = Vec::new();
     if !cfg!(target_os = "macos") {
-        foreign.push(("macos-keychain", "only available on macOS"));
+        // The macOS backend's id is "keychain" (BackendKind::from_str).
+        foreign.push(("keychain", "only available on macOS"));
     }
     if !cfg!(windows) {
         foreign.push(("wincred", "only available on Windows"));
