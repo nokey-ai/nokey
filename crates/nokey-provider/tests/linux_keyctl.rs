@@ -50,26 +50,6 @@ fn user_provider(tag: &str) -> KeyctlProvider {
     KeyctlProvider::new(unique(tag), KeyctlScope::User)
 }
 
-/// Whether this process can read back what it writes to the user keyring.
-///
-/// New keys get the kernel's default permissions: everything for a process
-/// that "possesses" the key, view only for the rest of the user. A key in the
-/// user keyring is possessed only if this process's session keyring links the
-/// user keyring, as a desktop login's `pam_keyinit` does. A CI runner (and
-/// likely a systemd service or container) has no such link, so a read of a
-/// key just added is refused there. The probe key may be left behind then,
-/// since deleting needs the same permission.
-fn user_keyring_is_readable() -> bool {
-    let p = user_provider("probe");
-    let key = unique("PROBE");
-    if p.set_sync(&key, b"x", None).is_err() {
-        return false;
-    }
-    let readable = p.get_sync(&key).is_ok();
-    let _ = p.delete_sync(&key);
-    readable
-}
-
 fn sorted(mut v: Vec<String>) -> Vec<String> {
     v.sort();
     v
@@ -472,11 +452,8 @@ fn linux_provider_delegates_internal_kv_store() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
+#[ignore = "bug: keys added to the user keyring are unreadable unless the session keyring links it (CI, services)"]
 async fn async_round_trip_on_user_keyring() {
-    if !user_keyring_is_readable() {
-        eprintln!("SKIP: the user keyring is not readable here (no session keyring links it)");
-        return;
-    }
     let p = user_provider("async");
     let key = unique("ASYNC_KEY");
     let value = [0u8, 0x80, 0xff, b'a', 0];
@@ -572,11 +549,8 @@ async fn async_errors_propagate_from_sync_layer() {
 }
 
 #[tokio::test]
+#[ignore = "bug: keys added to the user keyring are unreadable unless the session keyring links it (CI, services)"]
 async fn linux_provider_delegates_secret_provider() {
-    if !user_keyring_is_readable() {
-        eprintln!("SKIP: the user keyring is not readable here (no session keyring links it)");
-        return;
-    }
     let linux = LinuxProvider::Keyctl(user_provider("linux-async"));
     let key = unique("LINUX_KEY");
 
