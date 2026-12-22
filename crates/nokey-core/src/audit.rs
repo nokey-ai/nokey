@@ -691,7 +691,7 @@ fn is_ignorable_load_lock_err(err: &std::io::Error) -> bool {
 
 fn derive_hmac_key(enc_key: &[u8; 32]) -> Zeroizing<[u8; 32]> {
     let mut mac =
-        <HmacSha256 as hmac::Mac>::new_from_slice(enc_key).expect("HMAC accepts 32-byte key");
+        <HmacSha256 as hmac::KeyInit>::new_from_slice(enc_key).expect("HMAC accepts 32-byte key");
     mac.update(HMAC_DERIVATION_TAG.as_bytes());
     let res = mac.finalize().into_bytes();
     let mut out = Zeroizing::new([0u8; 32]);
@@ -701,7 +701,7 @@ fn derive_hmac_key(enc_key: &[u8; 32]) -> Zeroizing<[u8; 32]> {
 
 fn compute_line_hmac(hmac_key: &[u8; 32], line_bytes: &[u8]) -> String {
     let mut mac =
-        <HmacSha256 as hmac::Mac>::new_from_slice(hmac_key).expect("HMAC accepts 32-byte key");
+        <HmacSha256 as hmac::KeyInit>::new_from_slice(hmac_key).expect("HMAC accepts 32-byte key");
     mac.update(line_bytes);
     hex::encode(mac.finalize().into_bytes())
 }
