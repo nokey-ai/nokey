@@ -686,7 +686,6 @@ fn a_credential_goes_only_to_the_server_it_was_stored_for() {
 
 #[cfg(feature = "remote-vault")]
 #[test]
-#[ignore = "N7: a confirmed login is audited as unconfirmed"]
 fn audit_records_how_a_login_was_confirmed() {
     let h = Harness::new();
     h.config("remote:\n  type: vault\n  address: https://v.example.com\n");

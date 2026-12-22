@@ -24,8 +24,19 @@ pub fn confirm_human(
     pin_follows: bool,
     deps: &mut RuntimeDeps,
 ) -> Result<(), CliError> {
+    confirm_human_by(store, reason, pin_follows, deps).map(|_| ())
+}
+
+/// Like [`confirm_human`], and returns the audit log's name for how the
+/// person confirmed: `presence` or `pin`.
+pub fn confirm_human_by(
+    store: &KeyringStore,
+    reason: &str,
+    pin_follows: bool,
+    deps: &mut RuntimeDeps,
+) -> Result<&'static str, CliError> {
     match (deps.presence_confirm)(reason) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok("presence"),
         Err(err @ PresenceError::Unavailable(_)) => {
             let has_pin = store.has_pin()?;
             if !has_pin {
@@ -34,11 +45,11 @@ pub fn confirm_human(
                 )));
             }
             if pin_follows {
-                return Ok(());
+                return Ok("pin");
             }
             let stored_hash = store.get_pin_hash()?;
             (deps.auth_authenticate)(&stored_hash, Some(store))?;
-            Ok(())
+            Ok("pin")
         }
         Err(err) => Err(CliError::Presence(err)),
     }

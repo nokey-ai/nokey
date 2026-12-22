@@ -4,7 +4,7 @@ use nokey_provider::store::KeyringStore;
 use zeroize::Zeroizing;
 
 use crate::app::{AppContext, AuditEvent};
-use crate::gate::confirm_human;
+use crate::gate::confirm_human_by;
 use crate::keyring::{check_config_loaded, check_remote_built};
 use crate::{CliError, RuntimeDeps};
 
@@ -74,14 +74,12 @@ fn run_login(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     }
     let (store, _) = (deps.open_keyring)(&app.config, None)
         .map_err(|e| CliError::context("failed to open keyring", e))?;
-    if credential_stored(&store)? {
-        confirm_human(
-            &store,
-            "replace the stored remote server credential",
-            false,
-            deps,
-        )?;
-    }
+    let auth_method = if credential_stored(&store)? {
+        let reason = "replace the stored remote server credential";
+        confirm_human_by(&store, reason, false, deps)?
+    } else {
+        "none"
+    };
 
     writeln!(deps.stderr, "Credential for {dest}")?;
     let credential = match dest.auth {
@@ -98,7 +96,7 @@ fn run_login(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
         AuditEvent {
             op: "remote:login",
             command: &dest.to_string(),
-            auth_method: "none",
+            auth_method,
             secret_names: Vec::new(),
             success: stored.is_ok(),
             err_msg: err_msg.as_deref().unwrap_or_default(),
@@ -124,12 +122,8 @@ fn run_logout(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> 
         writeln!(deps.stdout, "No remote server credential is stored.")?;
         return Ok(());
     }
-    confirm_human(
-        &store,
-        "remove the stored remote server credential",
-        false,
-        deps,
-    )?;
+    let reason = "remove the stored remote server credential";
+    let auth_method = confirm_human_by(&store, reason, false, deps)?;
     let removed = store.delete_internal(remote::CREDENTIAL_KEY);
     let err_msg = removed.as_ref().err().map(ToString::to_string);
     app.record_audit(
@@ -137,7 +131,7 @@ fn run_logout(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> 
         AuditEvent {
             op: "remote:logout",
             command: "remote logout",
-            auth_method: "presence",
+            auth_method,
             secret_names: Vec::new(),
             success: removed.is_ok(),
             err_msg: err_msg.as_deref().unwrap_or_default(),
