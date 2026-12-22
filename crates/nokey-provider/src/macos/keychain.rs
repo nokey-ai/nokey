@@ -606,6 +606,12 @@ impl LocalTrustStore for MacOsProvider {
     fn backend_name(&self) -> &'static str {
         "keychain"
     }
+
+    /// Looks for the name only. Reading the value of a dedicated keychain
+    /// asks for Touch ID, even for an item that does not exist.
+    fn has_item(&self, key: &str) -> Result<bool, StoreError> {
+        Ok(self.list_sync()?.iter().any(|k| k == key))
+    }
 }
 
 #[cfg(test)]

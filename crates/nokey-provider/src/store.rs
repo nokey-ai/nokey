@@ -77,6 +77,14 @@ impl KeyringStore {
         Self::new(secrets, trust)
     }
 
+    /// Serves user secrets from `secrets` instead, keeping the trust store and
+    /// its hook.
+    #[must_use]
+    pub fn with_secrets(mut self, secrets: Arc<dyn SecretProvider>) -> Self {
+        self.secrets = secrets;
+        self
+    }
+
     /// Configures an optional namespace for user secret operations.
     #[must_use]
     pub fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
