@@ -523,8 +523,8 @@ may not be.
 # Third audit: revision 3
 
 Audits revision 3 of `agent-identity.md`. Revision 4 of the design
-responds to these findings, keeps the broker at the maintainer's choice,
-and has not been audited. Two reviewers contributed: the
+responds to these findings and keeps the broker at the maintainer's
+choice. The fourth audit, at the end of this file, covers revision 4. Two reviewers contributed: the
 design's author, and an independent reviewer who had not seen the
 author's conclusions. Findings marked *(independent)* came from the
 second; the author re-read the cited code for P1, P9, P10 and P11 before
@@ -799,3 +799,270 @@ the socket.
    comparing are a separate machine or VM holding the secrets, where the
    boundary is a real one, and leaving local unattended use to today's
    `approval: never` rules.
+
+---
+
+# Fourth audit: revision 4
+
+Audits revision 4 of `agent-identity.md`, again with the design's author
+and an independent reviewer working separately. Q3, Q4, Q6 and the first
+part of Q7 were found by both. The rest are marked *(independent)*; the
+author re-read the cited code for Q3, Q5 and Q8. The design was written
+against `c5ef4af`; `main` has since moved to v0.13.0, and one change
+there, #123, bears on Q3.
+
+**Verdict: the brokered profile is still not ready, and the pattern in
+the findings points at a decision, not another round of fixes.** Most of
+this audit's high and medium findings are attacks by a process running
+as the human on a Mac (attacker A3), against state the broker keeps in
+the keychain. The keychain is a file that user owns, can copy, and can
+put back. Revision 4 tries to make revocation and approval hold against
+that attacker and cannot. See "The decision" at the end.
+
+## High
+
+### Q1. Restoring an old copy of the keychain undoes a revocation with no human *(independent)*
+
+*Attacker A3, on the macOS dedicated keychain or the JWE file backend.
+Reasoned; the file location is confirmed.* The dedicated keychain is an
+ordinary file under `~/Library/Keychains` (`dedicated_keychain_path`).
+While an agent is enrolled, A3 copies that file along with
+`revoked.json`, the policy files and the agent audit log. After the human
+revokes the agent or approves a narrower policy, A3 copies them back.
+
+Every item in the restored keychain was written by nokey, so the
+provenance check passes. The record matches the restored set, and the
+anchored audit head matches the restored log. Nothing asks a human. The
+residual risk the design admits, deleting everything and needing fresh
+confirmation, does not cover this: no confirmation happens.
+
+Fix: none that is complete on a single-user machine. A running broker can
+refuse anything older than the newest state it has seen, and broker start
+can show "last approval, N revoked" in its presence dialog. Beyond that
+the design has to say that revocation does not hold against a same-user
+process and that rotating the upstream secret is the real revocation.
+
+### Q2. The macOS provenance check cannot be built as described *(independent)*
+
+*Attacker A3. Confirmed in code; the OS behaviour remains untested.*
+
+- "Access list exactly nokey's signing identity" describes the
+  trusted-application list, which the creator of an item sets. Any
+  process can create an item with that list. The signal that depends on
+  the creator is the partition list.
+- The FFI does not expose what the check needs. `trust_status` answers
+  only for two fixed requirement strings and `partition_list` returns
+  partition IDs.
+- Every call finds the item again by name, and no item reference crosses
+  the FFI, so there is a gap between checking an item and reading it. A
+  process that can delete items can swap one in that gap.
+- Older releases still adopt items. Revision 4 removes `__nokey_` items
+  from adoption and staged restore in new binaries only. Any older
+  release, run once by the attacker, still adds nokey's partition to an
+  item whose list names the Developer ID requirement, and still
+  re-creates a `__nokey_staged__X` as `X` (`handover.rs`,
+  `buildtrust.rs`). A planted record could be laundered that way.
+
+Fix: one FFI call that checks and reads through a single item reference
+with interaction disabled; require the partition list to be exactly
+nokey's team ID; run the phase 0 test with the oldest capable release
+available to the attacker. If laundering works, the record needs to be
+authenticated by something older binaries cannot be made to write, or
+the brokered profile is not offered on macOS.
+
+### Q3. An agent request raises an authentication prompt whenever the keychain has locked *(both reviewers)*
+
+*Attacker A1, and with no attacker at all. Confirmed in code.* The
+dedicated keychain locks on sleep and after 5 idle minutes
+(`apply_keychain_settings`). Revision 4 has the broker re-read the
+approval record from the keychain at most every 2 seconds, read a secret
+per request and write the audit head per request. After #123 on `main`,
+every uncached read on a locked keychain first asks for Touch ID; at the
+commit the design was written against, the same read would have raised
+the keychain password dialog instead.
+
+Either way, an agent can make an authentication prompt appear on the
+human's screen by sending a request after an idle spell, and chooses
+when. Section 7 says agents have no way to raise prompts. The read is
+shared, so while it waits every agent waits. If the human declines, every
+agent is denied. "Unattended" is not true on macOS as designed.
+
+Fix: the broker reads with interaction disabled and treats a locked
+keychain as its own state: deny, record once, never prompt. Then decide
+openly between two behaviours: agents stop when the keychain locks, or
+the broker keeps the keychain unlocked for as long as it runs, which
+also changes what Touch ID protects for every other nokey command.
+
+### Q4. The old approval stays in the keyring and stays honoured by old releases *(both reviewers)*
+
+*Attacker A3 on macOS. Confirmed in code.* Revision 4 stops writing
+`__nokey_policy_digest__` and never removes it. Keychain items trust
+nokey's team ID, not a version (`DEVELOPER_ID_PARTITION`), so any older
+signed release still reads the keychain, and it accepts any policy file
+whose digest equals that key (`approved_policy_digest`, `load_approved`).
+The policy that was approved at upgrade time is therefore approved for
+old binaries permanently. After the human removes an `approval: never`
+rule, A3 puts the old file back, or points the config directory at a
+copy, and runs an old release. Today a new approval overwrites the
+digest, so revision 4 creates this.
+
+At the upgrade itself, the forced re-approval has no trusted base, so the
+human gets no diff and expects a formality.
+
+Fix: the first hardened approval overwrites the old key with a value that
+can never match. State the rule for every later schema change. At the
+one-time re-approval, use the old digest to say whether the file has
+changed since the last approval.
+
+More broadly, every past release remains usable against the same
+keychain. Any gate fixed in a later version is still open to an attacker
+who runs the earlier one. That is a property of the product today and is
+outside this design, but it limits what any hardening here can claim.
+
+### Q5. `agent revoke` can bless a tampered revoked set, and can be blocked *(both; the blocking part independent)*
+
+*Attacker A3. Reasoned from the design; the lock is confirmed.*
+
+- **Blessing.** Revoke needs no human and rewrites the approval record.
+  The design does not say it first checks `revoked.json` against the
+  record. If it does not, A3 removes an entry from the file and runs
+  `nokey agent revoke dummy`; nokey writes a record matching the edited
+  file and the removed agent is live again.
+- **Wrong identity.** The design does not say where revoke takes the
+  thumbprint from. If it reads the live `policies.yaml`, A3 changes the
+  agent's thumbprint there first and the real key is never recorded.
+- **Blocking.** Section 6 item 9 holds one lock from reading the record
+  to writing it, across the presence dialog.
+  `FileLockGuard::acquire_exclusive` is a blocking lock with no timeout.
+  A pending `policy approve`, or any process holding the lock file, makes
+  `agent revoke` wait indefinitely. The fallback for a failed write never
+  runs, because a wait is not a failure.
+- **Approval then fails.** Revoke leaves the agent in `policies.yaml`,
+  and approval refuses a policy containing a revoked agent. After any
+  revoke, the next approval fails until the file is edited by hand.
+
+Fix: revoke verifies the set against the record before changing it, and
+deletes the record on mismatch; takes identities only from
+`policies.approved.yaml` when that file matches the recorded digest;
+never creates a record; uses a bounded lock and deletes the record on
+timeout. Approval re-reads after its dialog instead of holding a lock
+through it. Revoke also removes the agent's entry from `policies.yaml`,
+or approval treats a revoked entry as absent.
+
+## Medium
+
+### Q6. One agent can stop every agent through the audit log *(both reviewers)*
+
+*Attacker A1, including after it has been revoked.* Agent entries share
+one file, and when it is full every agent is denied. Denial entries are
+written when a connection closes, and the broker closes connections after
+a few denials, so a reconnect loop writes entries at connection rate with
+no regard to `requests_per_hour`. A revoked or expired agent can still
+connect and be denied, so it can still fill the log.
+
+Separately, `record_in` appends the entry and then saves the head. With
+the head in the keychain, the second step fails whenever the keychain is
+locked or the broker is killed, and the next read looks like tampering,
+which the design answers by denying agents. No repair is specified. Each
+request also costs a keychain write.
+
+Fix: one log, cap and chain per agent; a denial budget per agent that
+survives reconnects; no entries for a revoked agent beyond one an hour;
+anchor the head every so many entries and define how one unanchored
+trailing entry is accepted after a crash.
+
+### Q7. The streaming redactor leaks whether a guess is a prefix of the secret *(independent)*
+
+*Attacker A1. Confirmed in code that the hold-back depends on content.*
+`Redactor::pending_len` withholds trailing bytes only when they begin a
+secret. An agent that can get input reflected just before a pause can
+tell from the timing whether its guess is a correct prefix, and recover a
+secret one character at a time. The 16-byte floor in revision 4 does not
+bound this. Whether the delay is observable through the broker was not
+tested.
+
+Fix: for agent responses hold back a constant number of bytes regardless
+of content, or buffer the whole response up to a size cap.
+
+### Q8. The per-agent directory does not fit Unix permissions or Mac containers *(independent)*
+
+*Attacker A2. Reasoned.* "Owned by the broker, writable by no one else,
+readable by exactly one other account" cannot be expressed with mode
+bits, and a non-root broker cannot assign a group it is not in. No
+location is given, and the natural ones are not reachable by another
+account. A shim credential written by the broker into a directory the
+agent can traverse is either world-readable or unreadable by the agent.
+Tools given the proxy URL on their command line expose the credential to
+other accounts. On macOS, a host socket in a bind-mounted directory
+cannot be connected to from a Linux container VM; the forwarder creates
+the guest-side socket somewhere the "only the broker can write" rule no
+longer holds.
+
+Fix: name the path, the ancestor ownership check and the access-control
+mechanism per OS; have the shim generate its own credential; say that on
+macOS only a separate-account sandbox is supported until the guest side
+of a forwarded socket is specified.
+
+### Q9. The web-content rule lets same-site requests through *(both reviewers)*
+
+*Attacker A4. Reasoned.* Only `Origin`, a cross-site `Sec-Fetch-Site` and
+`OPTIONS` are refused. An image or script request from a sibling
+subdomain of the granted host is same-site and carries no `Origin`. A
+page served by the granted host itself is same-origin. Older engines send
+no fetch metadata at all.
+
+Fix: refuse any request that carries `Origin`, `Referer` or any
+`Sec-Fetch-*` header, unless the grant opts in to browser use.
+
+## Low
+
+- **Q10. Contradictions and gaps.** *(independent)* Section 14's table
+  points L1 at section 6 item 6; dangling grants are item 7. Section 4
+  allows a private address "if the approval summary showed it", but
+  nothing stores that; it needs a key in the grant. The header allowlist
+  drops `Transfer-Encoding` without saying bodies are re-framed. "No
+  long-lived streams" sets no maximum response time. The 16-byte floor
+  must be checked when the secret is injected, not only at approval.
+  Extra headers a grant names must be shown at approval and may not
+  include routing overrides.
+
+## What held up *(checked by the independent reviewer)*
+
+- nokey cannot be made to copy trust items between stores.
+- An old binary cannot write the versioned record.
+- An older runtime parser skips `agents:` and fails closed.
+- Read-only bind mounts do not block socket connections on Linux, so the
+  per-agent mount works there.
+- Header smuggling through the scoped allowlist, and address rebinding
+  past the connected-address check, were not found.
+- Forging on Linux or Windows gains nothing.
+
+## The decision
+
+Four audits have now found high-severity problems in the broker, and in
+this one Q1, Q2, Q4 and Q5 share a cause. The design tries to make
+approval and revocation hold against a process running as the human on
+the same Mac. That process can copy and restore the keychain, run any
+past release, hold locks and edit every file involved. On Linux and
+Windows the design already concedes this attacker everything.
+
+Two things are being defended against it, and they are not equally
+defensible:
+
+1. **Forging a new approval.** This is worth holding, because if it falls
+   the human gate falls for every secret, with or without agents. It
+   concerns today's product too. It comes down to Q2 and the macOS test.
+   If that test fails and cannot be fixed, there should be no broker on
+   macOS.
+2. **Undoing a revocation or a narrowing.** Q1 shows this cannot be made
+   to hold on a single-user machine: there is nowhere to keep "the newest
+   state" that this attacker cannot roll back.
+
+The recommendation is to stop defending the second. State in the design
+that the broker protects against the agent and other sandboxes only, that
+any process running as you can use and can restore whatever an agent was
+ever granted, and that revoking means rotating the secret upstream. That
+removes the revoked-set file, its binding to the record, the locking
+rules and the anti-deletion machinery, and with them Q1, Q5 and part of
+Q6. What is left to fix is smaller and concrete: Q3 (a functional
+blocker on macOS), Q4, Q6, Q7, Q8 and Q9.
