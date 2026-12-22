@@ -1,7 +1,10 @@
 use std::str::FromStr;
 
 use async_trait::async_trait;
-use linux_keyutils::{Key, KeyError, KeyRing, KeyRingIdentifier, KeyType, Links};
+use linux_keyutils::{
+    Key, KeyError, KeyPermissions, KeyPermissionsBuilder, KeyRing, KeyRingIdentifier, KeyType,
+    Links, Permission,
+};
 use nokey_core::error::StoreError;
 use nokey_core::trust::InternalKvStore;
 use zeroize::Zeroizing;
@@ -198,9 +201,36 @@ impl KeyctlProvider {
             return Err(ProviderError::InvalidKey("key cannot be empty".to_string()));
         }
         let ring = self.open_keyring()?;
-        ring.add_key(key, value)
-            .map(|_| ())
-            .map_err(|e| map_key_error(key, e))
+        if self.scope == KeyctlScope::Thread {
+            let added = ring
+                .add_key(key, value)
+                .map_err(|e| map_key_error(key, e))?;
+            return added
+                .set_perms(new_key_perms())
+                .map_err(|e| map_key_error(key, e));
+        }
+
+        // A new key gets the kernel's default permissions: everything for a
+        // process that possesses it, view only for the rest of the user. In the
+        // user keyring nothing possesses it unless the session keyring links
+        // the user keyring (a desktop login does; a service, container or CI
+        // runner may not), so the key could be stored but never read back.
+        // Permissions can only be changed by a possessor, so add the key to
+        // this thread's keyring, which this thread always possesses, set them
+        // there, then link it into the target keyring. The link replaces any
+        // key of the same name already there.
+        let staging = KeyRing::from_special_id(KeyRingIdentifier::Thread, true)
+            .map_err(|e| ProviderError::Backend(format!("accessing thread keyring failed: {e}")))?;
+        let added = staging
+            .add_key(key, value)
+            .map_err(|e| map_key_error(key, e))?;
+        let linked = added
+            .set_perms(new_key_perms())
+            .and_then(|()| ring.link_key(added));
+        // Drop the staging link either way. If this fails, the copy goes when
+        // the thread exits; the target keyring already holds the key.
+        let _ = staging.unlink_key(added);
+        linked.map_err(|e| map_key_error(key, e))
     }
 
     /// Synchronously removes `key` from the keyring.
@@ -228,6 +258,17 @@ impl KeyctlProvider {
         }
         Ok(results)
     }
+}
+
+/// Permissions for keys nokey adds: everything for a possessor, and view,
+/// read and search for the owning user, so the user's own processes can find
+/// and read them even where nothing possesses the keyring. Group and others
+/// get nothing.
+fn new_key_perms() -> KeyPermissions {
+    KeyPermissionsBuilder::builder()
+        .posessor(Permission::ALL)
+        .user(Permission::VIEW | Permission::READ | Permission::SEARCH)
+        .build()
 }
 
 fn map_key_error(key: &str, err: KeyError) -> ProviderError {

@@ -452,7 +452,6 @@ fn linux_provider_delegates_internal_kv_store() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[ignore = "bug: keys added to the user keyring are unreadable unless the session keyring links it (CI, services)"]
 async fn async_round_trip_on_user_keyring() {
     let p = user_provider("async");
     let key = unique("ASYNC_KEY");
@@ -549,7 +548,6 @@ async fn async_errors_propagate_from_sync_layer() {
 }
 
 #[tokio::test]
-#[ignore = "bug: keys added to the user keyring are unreadable unless the session keyring links it (CI, services)"]
 async fn linux_provider_delegates_secret_provider() {
     let linux = LinuxProvider::Keyctl(user_provider("linux-async"));
     let key = unique("LINUX_KEY");
