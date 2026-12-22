@@ -105,11 +105,8 @@ jobs:
             goarch: arm64
             ext: tar.gz
             bin: nokey
-          # Intel runners are a separate pool, so a shortage of Apple silicon
-          # runners does not hold up both macOS builds. GitHub retires them in
-          # fall 2027; cross-compile on macos-latest after that.
           - target: x86_64-apple-darwin
-            os: macos-15-intel
+            os: macos-latest
             goos: darwin
             goarch: amd64
             ext: tar.gz
@@ -297,16 +294,14 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
-            os: macos-latest
             goos: darwin
             goarch: arm64
             bin: nokey
           - target: x86_64-apple-darwin
-            os: macos-15-intel
             goos: darwin
             goarch: amd64
             bin: nokey
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     timeout-minutes: 60
     # The signing certificate and notarization key live in the "release"
     # environment, which needs the maintainer's approval and only accepts v*
