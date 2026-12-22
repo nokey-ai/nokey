@@ -322,7 +322,9 @@ rejected, and the pinned claims shown verbatim next to the ID.
 
 Audits revision 2 of `agent-identity.md`, concentrating on the mechanisms
 it introduced. Same attackers and same meaning of "confirmed" and
-"reasoned" as above. The design has not been changed in response.
+"reasoned" as above. Revision 3 of the design responds to these findings
+and lists where at the end of its section 14; revision 3 has not been
+audited.
 
 **Verdict: phases 0 and 1 can start once N2 and N11 are folded in.
 Phases 2 and later should wait** for decisions on N1 and N3 and for the
