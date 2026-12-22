@@ -1756,7 +1756,7 @@ dependencies = [
  "chrono",
  "crypto_secretbox",
  "hex",
- "hmac 0.12.1",
+ "hmac 0.13.0",
  "proptest",
  "rand 0.10.5",
  "regex",
