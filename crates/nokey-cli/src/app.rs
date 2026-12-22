@@ -73,6 +73,9 @@ pub enum Commands {
     /// Approve changes to policies.yaml
     Policy(commands::policy::PolicyArgs),
 
+    /// Manage the credential for the remote server in config.yaml
+    Remote(commands::remote::RemoteArgs),
+
     /// Show nokey health check and configuration status
     Status(commands::status::StatusArgs),
 
@@ -278,6 +281,7 @@ pub fn run_cli(args: impl IntoIterator<Item = OsString>, deps: &mut RuntimeDeps)
         Commands::Audit(args) => commands::audit::run(&app, &args, deps).map(|()| 0),
         Commands::Config(args) => commands::config::run(&app, &args, deps).map(|()| 0),
         Commands::Policy(args) => commands::policy::run(&app, &args, deps).map(|()| 0),
+        Commands::Remote(args) => commands::remote::run(&app, &args, deps).map(|()| 0),
         Commands::Status(args) => commands::status::run(&app, &args, deps).map(|()| 0),
         Commands::Keychain(args) => commands::keychain::run(&app, &args, deps).map(|()| 0),
         Commands::Completion(args) => commands::completion::run(&args, deps).map(|()| 0),
