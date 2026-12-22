@@ -17,6 +17,7 @@ use chrono::Utc;
 use nokey_core::approval;
 #[cfg(unix)]
 use nokey_core::backup::{self, CURRENT_VERSION, Payload};
+#[cfg(unix)]
 use nokey_core::policy;
 #[cfg(unix)]
 use nokey_provider::file::{FileProvider, StaticPasswordPrompt};
