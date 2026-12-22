@@ -12,6 +12,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_yaml_ng::Value;
 
 use crate::error::StoreError;
 use crate::trust::InternalKvStore;
@@ -30,50 +31,34 @@ pub const DEFAULT_PREFIX: &str = "nokey";
 const DEFAULT_APPROLE_MOUNT: &str = "approle";
 const MAX_PATH_BYTES: usize = 256;
 
-/// The `remote:` block as written. Every field is optional here so that
-/// [`RemoteConfig::resolve`] can name what is missing.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct RemoteConfig {
-    #[serde(rename = "type")]
-    pub kind: Option<String>,
-    pub address: Option<String>,
-    pub namespace: Option<String>,
-    pub mount: Option<String>,
-    pub kv_version: Option<u8>,
-    pub prefix: Option<String>,
-    pub auth: Option<String>,
-    pub auth_mount: Option<String>,
-}
-
-/// A `remote:` block that is present in the file, readable or not.
+/// A `remote:` block that is present in the file, valid or not.
 ///
-/// The lenient loader falls back to the default config when the file does not
-/// parse. A block that failed to parse there would look like no block, and
-/// secrets would come from the local keyring, so the error is kept instead.
+/// An invalid block must not look like no block, which would mean the local
+/// keyring, so it keeps its error. The errors name settings and never repeat a
+/// value: people put credentials in the wrong place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum RemoteBlock {
-    Parsed(RemoteConfig),
+    Valid(RemoteDestination),
     Invalid(String),
 }
 
 impl<'de> Deserialize<'de> for RemoteBlock {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = serde_yaml_ng::Value::deserialize(deserializer)?;
-        Ok(match serde_yaml_ng::from_value(value) {
-            Ok(cfg) => Self::Parsed(cfg),
-            Err(e) => Self::Invalid(e.to_string()),
+        let block = Value::deserialize(deserializer)?;
+        Ok(match parse_block(&block) {
+            Ok(dest) => Self::Valid(dest),
+            Err(err) => Self::Invalid(err),
         })
     }
 }
 
 impl RemoteBlock {
-    /// Validates the block and fills in the defaults.
+    /// The destination the block names, defaults filled in.
     pub fn resolve(&self) -> Result<RemoteDestination, String> {
         match self {
-            Self::Parsed(cfg) => cfg.resolve(),
-            Self::Invalid(err) => Err(format!("remote: {err}")),
+            Self::Valid(dest) => Ok(dest.clone()),
+            Self::Invalid(err) => Err(err.clone()),
         }
     }
 }
@@ -116,57 +101,87 @@ pub struct RemoteDestination {
     pub auth: RemoteAuth,
 }
 
-impl RemoteConfig {
-    fn resolve(&self) -> Result<RemoteDestination, String> {
-        let kind = match self.kind.as_deref().unwrap_or_default() {
-            "vault" => RemoteKind::Vault,
-            "openbao" => RemoteKind::OpenBao,
-            "" => return Err("remote.type is required (vault or openbao)".to_string()),
-            aws if aws.to_ascii_lowercase().starts_with("aws") => {
-                return Err(format!(
-                    "remote.type {aws:?} is not supported: nokey cannot sign AWS requests yet (supported: vault, openbao)"
-                ));
-            }
-            other => {
-                return Err(format!(
-                    "remote.type {other:?} is not supported (supported: vault, openbao)"
-                ));
-            }
-        };
-        let address = check_address(self.address.as_deref().unwrap_or_default())
-            .map_err(|e| format!("remote.address {e}"))?;
-        let namespace = match self.namespace.as_deref() {
-            None | Some("") => None,
-            Some(ns) => Some(check_path("namespace", ns)?),
-        };
-        let kv_version = self.kv_version.unwrap_or(2);
-        if !matches!(kv_version, 1 | 2) {
-            return Err(format!(
-                "remote.kv_version {kv_version} is invalid (1 or 2)"
-            ));
+const FIELDS: [&str; 8] = [
+    "type",
+    "address",
+    "namespace",
+    "mount",
+    "kv_version",
+    "prefix",
+    "auth",
+    "auth_mount",
+];
+
+fn parse_block(block: &Value) -> Result<RemoteDestination, String> {
+    let Value::Mapping(map) = block else {
+        return Err("remote must be a block of settings such as type and address".to_string());
+    };
+    for key in map.keys() {
+        let key = key.as_str().unwrap_or_default();
+        if FIELDS.contains(&key) {
+            continue;
         }
-        let auth = match (self.auth.as_deref(), self.auth_mount.as_deref()) {
-            (None | Some("token"), None) => RemoteAuth::Token,
-            (None | Some("token"), Some(_)) => {
-                return Err("remote.auth_mount applies only to auth: approle".to_string());
-            }
-            (Some("approle"), mount) => RemoteAuth::AppRole {
-                mount: check_path("auth_mount", mount.unwrap_or(DEFAULT_APPROLE_MOUNT))?,
-            },
-            (Some(_), _) => {
-                return Err("remote.auth is invalid (supported: token, approle)".to_string());
-            }
+        // Repeat the name only if it reads like one: it may be a URL.
+        let named = (1..=32).contains(&key.len())
+            && key.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+        let name = if named {
+            format!(" `{key}`")
+        } else {
+            String::new()
         };
-        Ok(RemoteDestination {
-            kind,
-            address,
-            namespace,
-            mount: check_path("mount", self.mount.as_deref().unwrap_or(DEFAULT_MOUNT))?,
-            kv_version,
-            prefix: check_path("prefix", self.prefix.as_deref().unwrap_or(DEFAULT_PREFIX))?,
-            auth,
-        })
+        return Err(format!(
+            "remote has an unknown setting{name} (known: {})",
+            FIELDS.join(", ")
+        ));
     }
+    let text = |field: &str| match map.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(format!("remote.{field} must be text")),
+    };
+
+    let kind = match text("type")?.unwrap_or_default() {
+        "vault" => RemoteKind::Vault,
+        "openbao" => RemoteKind::OpenBao,
+        "" => return Err("remote.type is required (vault or openbao)".to_string()),
+        other if other.to_ascii_lowercase().starts_with("aws") => {
+            return Err("remote.type is not supported: nokey cannot sign AWS requests yet (supported: vault, openbao)".to_string());
+        }
+        _ => return Err("remote.type is not supported (supported: vault, openbao)".to_string()),
+    };
+    let address = check_address(text("address")?.unwrap_or_default())
+        .map_err(|e| format!("remote.address {e}"))?;
+    let namespace = match text("namespace")? {
+        None | Some("") => None,
+        Some(ns) => Some(check_path("namespace", ns)?),
+    };
+    let kv_version = match map.get("kv_version") {
+        None | Some(Value::Null) => 2,
+        Some(v) if v.as_u64() == Some(1) => 1,
+        Some(v) if v.as_u64() == Some(2) => 2,
+        Some(_) => return Err("remote.kv_version must be 1 or 2".to_string()),
+    };
+    let auth = match (text("auth")?, text("auth_mount")?) {
+        (None | Some("token"), None) => RemoteAuth::Token,
+        (None | Some("token"), Some(_)) => {
+            return Err("remote.auth_mount applies only to auth: approle".to_string());
+        }
+        (Some("approle"), mount) => RemoteAuth::AppRole {
+            mount: check_path("auth_mount", mount.unwrap_or(DEFAULT_APPROLE_MOUNT))?,
+        },
+        (Some(_), _) => {
+            return Err("remote.auth is not supported (supported: token, approle)".to_string());
+        }
+    };
+    Ok(RemoteDestination {
+        kind,
+        address,
+        namespace,
+        mount: check_path("mount", text("mount")?.unwrap_or(DEFAULT_MOUNT))?,
+        kv_version,
+        prefix: check_path("prefix", text("prefix")?.unwrap_or(DEFAULT_PREFIX))?,
+        auth,
+    })
 }
 
 impl RemoteDestination {
@@ -474,7 +489,7 @@ mod tests {
             ("  auth: oidc\n", "remote.auth"),
             ("  auth_mount: x\n", "auth: approle"),
             ("  auth: approle\n  auth_mount: a?b\n", "remote.auth_mount"),
-            ("  token: fake-token-value\n", "unknown field `token`"),
+            ("  token: fake-token-value\n", "unknown setting `token`"),
         ] {
             let err = resolve(&format!("{base}{extra}")).unwrap_err();
             assert!(err.contains(want), "{extra}: {err}");
@@ -548,7 +563,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "N6: a value from the block is printed"]
     fn errors_name_the_field_and_never_the_value() {
         let base = "remote:\n  type: vault\n  address: https://v.example.com\n";
         for (yaml, field) in [

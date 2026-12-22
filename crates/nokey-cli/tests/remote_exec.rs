@@ -309,7 +309,7 @@ fn invalid_and_unsupported_blocks_never_reach_the_local_keyring() {
     let h = Harness::new();
     for (block, want) in [
         ("remote:\n  type: aws-sm\n", "sign AWS requests"),
-        ("remote: true\n", "remote:"),
+        ("remote: true\n", "remote must be a block"),
         ("remote: {}\n", "remote.type is required"),
         (
             "remote:\n  type: vault\n  address: http://v.example.com\n",
