@@ -191,6 +191,14 @@ impl MacOsProvider {
         Ok(())
     }
 
+    /// Builds a hook for `KeyringStore::with_unlock_hook` that unlocks the
+    /// dedicated keychain with Touch ID when that is active.
+    #[must_use]
+    pub fn unlock_hook(&self) -> Arc<dyn Fn() -> Result<(), ProviderError> + Send + Sync> {
+        let provider = self.clone();
+        Arc::new(move || provider.unlock_if_needed_for_read())
+    }
+
     /// Builds a one-time trust-build + Developer ID handover hook suitable for
     /// `KeyringStore::with_trust_build_hook`. Returns `None` for login-keychain
     /// providers.
@@ -263,7 +271,11 @@ impl MacOsProvider {
     }
 
     fn unlock_with_touch_id(&self, kc_path: &Path, kc_str: &str) -> Result<(), ProviderError> {
-        if self.touch_id_authenticated.load(Ordering::Acquire) {
+        // The keychain locks again on sleep and when idle, so an earlier
+        // unlock only counts while it is still unlocked.
+        if self.touch_id_authenticated.load(Ordering::Acquire)
+            && settings::keychain_unlocked(kc_path)
+        {
             return Ok(());
         }
         if self.biometrics_only_when_locked && settings::keychain_unlocked(kc_path) {

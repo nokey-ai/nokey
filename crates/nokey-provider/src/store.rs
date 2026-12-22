@@ -19,6 +19,7 @@ pub const KEYCHAIN_MIGRATED_KEY: &str = "__nokey_keychain_migrated__";
 pub const MIGRATED_TO_DEDICATED_KEY: &str = "__nokey_migrated_to_dedicated__";
 
 type TrustBuildHook = Arc<dyn Fn() + Send + Sync>;
+type UnlockHook = Arc<dyn Fn() -> Result<(), ProviderError> + Send + Sync>;
 
 /// High-level secret and trust-anchor store coordinating a [`SecretProvider`]
 /// (user-facing secrets) and a [`LocalTrustStore`] (strictly local `__nokey_*`
@@ -35,6 +36,7 @@ pub struct KeyringStore {
     trust: Arc<dyn LocalTrustStore>,
     namespace: Option<String>,
     cache: RwLock<BTreeMap<String, Zeroizing<Vec<u8>>>>,
+    unlock_hook: Option<UnlockHook>,
     trust_build_hook: Option<TrustBuildHook>,
     trust_build_once: Once,
 }
@@ -58,6 +60,7 @@ impl KeyringStore {
             trust,
             namespace: None,
             cache: RwLock::new(BTreeMap::new()),
+            unlock_hook: None,
             trust_build_hook: None,
             trust_build_once: Once::new(),
         }
@@ -90,6 +93,15 @@ impl KeyringStore {
         self
     }
 
+    /// Attaches a hook that unlocks the backend. It runs before the trust-build
+    /// hook on every uncached read, so it must be cheap once unlocked. If it
+    /// fails, the read fails and the trust-build hook does not run.
+    #[must_use]
+    pub fn with_unlock_hook(mut self, hook: UnlockHook) -> Self {
+        self.unlock_hook = Some(hook);
+        self
+    }
+
     /// Returns capabilities of the underlying user-secret provider.
     #[must_use]
     pub fn capabilities(&self) -> ProviderCapabilities {
@@ -118,6 +130,30 @@ impl KeyringStore {
         if let Some(hook) = &self.trust_build_hook {
             self.trust_build_once.call_once(|| hook());
         }
+    }
+
+    /// Unlocks the backend, then runs the trust-build hook once. The order
+    /// matters: the trust-build hook reads item access lists, which makes macOS
+    /// ask for the keychain password while the keychain is locked.
+    fn prepare_read(&self) -> Result<(), ProviderError> {
+        if let Some(unlock) = &self.unlock_hook {
+            unlock()?;
+        }
+        self.run_trust_build_once();
+        Ok(())
+    }
+
+    /// [`Self::prepare_read`] for async callers: the unlock can wait on a person,
+    /// so it runs off the async worker threads.
+    async fn prepare_read_async(&self) -> Result<(), ProviderError> {
+        if let Some(unlock) = &self.unlock_hook {
+            let unlock = Arc::clone(unlock);
+            tokio::task::spawn_blocking(move || unlock())
+                .await
+                .map_err(|e| ProviderError::Backend(format!("unlock task failed: {e}")))??;
+        }
+        self.run_trust_build_once();
+        Ok(())
     }
 
     fn check_user_key_readable(key: &str) -> Result<(), ProviderError> {
@@ -194,7 +230,7 @@ impl KeyringStore {
             }
         }
 
-        self.run_trust_build_once();
+        self.prepare_read_async().await?;
         let val = self.secrets.get_raw(self.namespace.as_deref(), key).await?;
 
         let mut cache = self
@@ -243,7 +279,7 @@ impl KeyringStore {
         }
 
         if !misses.is_empty() {
-            self.run_trust_build_once();
+            self.prepare_read_async().await?;
             let fetched = self
                 .secrets
                 .get_many_raw(self.namespace.as_deref(), &misses)
@@ -340,7 +376,7 @@ impl KeyringStore {
             )));
         }
 
-        self.run_trust_build_once();
+        self.prepare_read_async().await?;
         let val = self
             .secrets
             .get_raw(self.namespace.as_deref(), old_key)
@@ -419,7 +455,7 @@ impl KeyringStore {
     /// Retrieves a UTF-8 `__nokey_*` entry from `LocalTrustStore`.
     pub fn get_internal(&self, key: &str) -> Result<String, StoreError> {
         Self::check_internal_key(key)?;
-        self.run_trust_build_once();
+        self.prepare_read()?;
         self.trust.get_internal(key)
     }
 
@@ -438,7 +474,7 @@ impl KeyringStore {
     /// Retrieves raw bytes for a `__nokey_*` entry from `LocalTrustStore`.
     pub fn get_internal_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
         Self::check_internal_key(key)?;
-        self.run_trust_build_once();
+        self.prepare_read()?;
         self.trust.get_internal_bytes(key)
     }
 
@@ -761,6 +797,55 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(store.list().await.unwrap(), vec!["OPENAI_API_KEY"]);
+    }
+
+    fn store_recording_hooks(
+        unlock_ok: bool,
+    ) -> (KeyringStore, Arc<std::sync::Mutex<Vec<&'static str>>>) {
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (c1, c2) = (Arc::clone(&calls), Arc::clone(&calls));
+        let store = KeyringStore::with_shared(Arc::new(crate::memory::MemoryProvider::new()))
+            .with_trust_build_hook(Arc::new(move || c1.lock().unwrap().push("trust")))
+            .with_unlock_hook(Arc::new(move || {
+                c2.lock().unwrap().push("unlock");
+                if unlock_ok {
+                    Ok(())
+                } else {
+                    Err(ProviderError::Cancelled("no".into()))
+                }
+            }));
+        (store, calls)
+    }
+
+    #[tokio::test]
+    async fn unlock_runs_before_trust_build_on_every_read_path() {
+        let (store, calls) = store_recording_hooks(true);
+        let _ = store.get("A").await;
+        assert_eq!(*calls.lock().unwrap(), ["unlock", "trust"]);
+
+        let (store, calls) = store_recording_hooks(true);
+        let _ = store.get_many(&["A".to_string()]).await;
+        assert_eq!(*calls.lock().unwrap(), ["unlock", "trust"]);
+
+        let (store, calls) = store_recording_hooks(true);
+        assert!(!store.has_pin().unwrap());
+        assert_eq!(*calls.lock().unwrap(), ["unlock", "trust"]);
+
+        let (store, calls) = store_recording_hooks(true);
+        store.set("A", "value").await.unwrap();
+        store.rename("A", "B").await.unwrap();
+        assert_eq!(*calls.lock().unwrap(), ["unlock", "trust"]);
+    }
+
+    #[tokio::test]
+    async fn failed_unlock_fails_the_read_and_skips_trust_build() {
+        let (store, calls) = store_recording_hooks(false);
+        assert!(matches!(
+            store.get("A").await,
+            Err(ProviderError::Cancelled(_))
+        ));
+        assert!(store.has_pin().is_err());
+        assert_eq!(*calls.lock().unwrap(), ["unlock", "unlock"]);
     }
 
     #[tokio::test]
