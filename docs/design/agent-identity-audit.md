@@ -1,7 +1,9 @@
 # Attack audit of the agent identity proposal
 
-Audits `agent-identity.md` as an attacker would, against `main` at
-`c5ef4af`. Each finding says what the attacker does, why it works, and
+Audits **revision 1** of `agent-identity.md` as an attacker would, against
+`main` at `c5ef4af`. Revision 2 of the design responds to every finding
+here and lists where at the end of its section 14; it has not itself been
+re-audited. Each finding says what the attacker does, why it works, and
 what would close it. "Confirmed" means checked in this repository's code;
 "reasoned" means it follows from how the platform behaves and was not
 executed here.
