@@ -2,8 +2,8 @@
 
 Audits **revision 1** of `agent-identity.md` as an attacker would, against
 `main` at `c5ef4af`. Revision 2 of the design responds to every finding
-here and lists where at the end of its section 14; it has not itself been
-re-audited. Each finding says what the attacker does, why it works, and
+here and lists where at the end of its section 14; the second audit at the end
+of this file covers that revision. Each finding says what the attacker does, why it works, and
 what would close it. "Confirmed" means checked in this repository's code;
 "reasoned" means it follows from how the platform behaves and was not
 executed here.
@@ -315,3 +315,203 @@ rejected, and the pinned claims shown verbatim next to the ID.
 7. Test on macOS whether a same-user process can plant a `__nokey_`
    item that nokey will read. The answer decides how much the approval
    anchor is worth on the one platform where it may be strong. (H6)
+
+---
+
+# Second audit: revision 2
+
+Audits revision 2 of `agent-identity.md`, concentrating on the mechanisms
+it introduced. Same attackers and same meaning of "confirmed" and
+"reasoned" as above. The design has not been changed in response.
+
+**Verdict: phases 0 and 1 can start once N2 and N11 are folded in.
+Phases 2 and later should wait** for decisions on N1 and N3 and for the
+macOS test in the design's section 13.
+
+## Status of the first audit's findings
+
+| Finding | Status in revision 2 |
+|---|---|
+| H1, H2, H5, M1, M2, M3, M4, L1, L3 | Resolved |
+| H3 `unix` forgeable | Resolved for `unix`; the replacement default has its own weakness, N1 |
+| H4 `use` does not contain | Partly: scoping and redaction can be stepped around, N4 and N8 |
+| H6 approval weak or forgeable | Partly: the hardening can be bypassed, N2 and N6 |
+| H7 revocation and stale policy | Resolved in intent; the storage format needs N2, detection needs N9 |
+| M5 audit fails open | Partly: the log can be rolled, N5 |
+| M6 misleading summary | Resolved, subject to N6 |
+| L2 | Unchanged, as stated |
+
+## High
+
+### N1. An agent grant is also a grant to every process that controls the sandbox
+
+*Attacker A3. Reasoned.* The design says the principal is the sandbox.
+It does not say who else can get into the sandbox. When the human's own
+account starts the container or VM, any process running as that account
+can enter it (`docker exec`, reading the VM's disk), copy or use the
+agent's key, or sit between the shim and the broker socket and relay the
+signed nonce, since nothing binds the proof to the channel.
+
+On Linux and Windows this changes nothing, because A3 can already read
+the keyring. On macOS it is a regression: today A3 cannot read a secret
+without Touch ID, and after an agent is enrolled A3 can obtain everything
+that agent was granted, unattended. A hardware-backed key in the sandbox
+does not help, because A3 uses it in place.
+
+It also reverses the ranking in revision 2: `unix` with a real separate
+account is the stronger method against A3, since A3 cannot become that
+account, while `key` in a container the human runs is the weaker one.
+
+Fix: state this in sections 1 and 5 and in the approval summary. On
+macOS, recommend running the sandbox under a separate account, or on
+another machine, when grants matter. Treat `key` in a self-run container
+as protecting against the agent and other sandboxes only.
+
+### N2. Approving with an older binary bypasses the hardening and erases revocations
+
+*Attacker A3, or an accident. Confirmed for current behaviour.* Phase 0
+hardens `nokey policy approve`. An older nokey left on the machine, or
+placed earlier on `PATH`, still prints the raw file and stores a plain
+digest under `__nokey_policy_digest__` (`approve_policy`). The human sees
+the old generic dialog, and the new broker then honours the `agents:`
+section under that digest. None of the hidden-character check, diff,
+dialog detail or per-agent confirmation took place.
+
+The same path undoes revocation. Revision 2 stores the revoked set inside
+the digest item. An older binary reads that item as a digest, finds it
+does not match, asks for approval and overwrites it with a plain digest.
+
+Fix: agents are honoured only under a new, versioned approval record
+(for example `__nokey_policy_approval_v2__`) that only a hardened binary
+writes, holding the digest, the revoked set and the approval time. An
+older binary's approval changes the old key only, the new record goes
+stale, and agents are denied. The approval time is also what makes "at
+most 90 days after approval" checkable later (N10).
+
+### N3. The broker is a way out of the sandbox's network
+
+*Attacker A1. Confirmed for current behaviour.* The proxy forwards
+requests to hosts with no matching rule unless `block_unmatched` is set,
+and its default is `false` (`crates/nokey-proxy/src/server.rs`). Revision
+2 does not say which the broker uses. If it forwards, a sandbox with no
+network access gains the host's: the internet, the host's loopback
+services, the local network and cloud metadata addresses.
+
+Fix: for agents the broker refuses every host that is not a literal host
+in that agent's `use` grants, on port 443 unless the grant names another,
+and refuses a granted name that resolves to a loopback, link-local or
+private address unless the approval summary showed it as such.
+
+## Medium
+
+### N4. Method and path limits can be stepped around
+
+*Attacker A1. Reasoned.*
+
+- Many services honour `X-HTTP-Method-Override` or a `_method` field, so
+  a permitted `POST` becomes a `DELETE`.
+- Single-endpoint APIs put everything under one path: a GraphQL endpoint,
+  or APIs that select the operation in the query string or body. A path
+  prefix means nothing there.
+- Revision 2 rejects dot segments, encoded slashes and repeated slashes.
+  Encoded dots, backslashes, `;` path parameters and null bytes are other
+  ways upstream servers normalise a path differently from the broker.
+- A prefix with no trailing slash, `/repos/acme/app`, also matches
+  `/repos/acme/app-other`.
+- The design does not say an `Authorization` header sent by the agent is
+  replaced, not added to.
+
+Fix: strip method-override headers; for a scoped grant accept only paths
+made of unreserved characters and `/`; require prefixes to end in `/` or
+match exactly; replace headers the grant injects; show a scoped grant as
+"limited by path, which this service may not respect" unless the service
+is known to be path-shaped.
+
+### N5. The agent can roll evidence out of the audit log
+
+*Attacker A1. Confirmed.* `apply_retention_policy_at`
+(`crates/nokey-core/src/audit.rs`) drops the oldest entries beyond
+`max_entries`, which defaults to 1000. Every agent request, including
+each denial, is audited, and denials are not rate limited. An agent can
+push its earlier entries out with a thousand cheap requests.
+
+Fix: limit and aggregate denials per agent, close the connection after a
+small number, and exempt agent entries from the count-based limit so only
+the time-based one applies.
+
+### N6. A text diff can miss a change in meaning
+
+*Attacker A3. Reasoned.* YAML anchors and aliases let one line far from
+an agent's entry change that agent's grants, and `policy.rs` does not
+reject them. A text diff shows the changed line with nothing tying it to
+the agent, and "confirm each changed agent" is undefined if it is judged
+on text. Separately, deleting `policies.approved.yaml` forces the
+"no trusted base" path, which revision 2 does not constrain.
+
+Fix: `parse_strict` rejects anchors, aliases, merge keys and tags. Decide
+which agents changed by comparing parsed policies. With no trusted base,
+treat every agent as new.
+
+### N7. Profile A in CI is recommended but cannot exist
+
+*Design gap.* Section 4 says that to keep values from an agent in CI,
+run nokey in a separate container as Profile A. The broker needs a human
+to start it, a presence-approved policy and a local keyring, none of
+which an ephemeral runner has.
+
+Fix: remove the sentence and say that the first release offers no
+containment in CI, or design a federated broker as separate work.
+
+### N8. Response redaction is easy to defeat
+
+*Attacker A1. Reasoned.* Against an endpoint that echoes the header, a
+`Range` request returns the value in pieces shorter than the redactor
+matches. A server may compress despite being asked not to. Values can
+come back in response headers or trailers, which the design does not
+mention.
+
+Fix: drop `Range` on requests to agents' grants, refuse or decode
+compressed responses, and redact headers and trailers. Keep describing
+redaction as defence in depth.
+
+## Low
+
+- **N9.** `PolicyStore::maybe_reload` notices a change by modification
+  time and size. "Deny agents while the file differs from the approved
+  digest" should hash the file, since both can be preserved.
+- **N10.** "At most 90 days after approval" needs the approval time
+  stored. Covered by N2.
+- **N11.** Unspecified details: a fixed context string in the signed
+  message so the key cannot be made to sign anything else; connection and
+  time limits before authentication; that a federated invocation ignores
+  the local policy file; and that `--addr` must be `https`. The existing
+  remote client already refuses redirects (confirmed in
+  `crates/nokey-provider/src/remote/http.rs`); whether it refuses plain
+  `http` was not checked.
+
+## A correction in the design's favour
+
+Revision 2's third conclusion says that where a same-user process can
+write trust items, it can forge an enrolment, and asks for a dedicated
+broker account on Linux and Windows. By the design's own table, every
+backend with writable trust items also has readable secrets. Forging an
+approval there gains the attacker nothing they lack. The dedicated
+account is worth having for secrecy in general, but it is not a
+precondition for enrolment, and the open item about unlocking its keyring
+need not block phase 2. The macOS test remains the one that matters,
+because that is the only platform where reading is protected and writing
+may not be.
+
+## Changes to make
+
+1. Versioned approval record written only by hardened binaries; goes in
+   phase 0. (N2, N10)
+2. State who else is the agent, and re-rank `key` and `unix`. (N1)
+3. Broker refuses all hosts outside the agent's grants. (N3)
+4. Tighten scoping and redaction and describe both as best effort. (N4,
+   N8)
+5. Protect agent audit entries from count-based pruning. (N5)
+6. Reject YAML indirection and compare parsed policies. (N6)
+7. Drop the claim of containment in CI. (N7)
+8. Hash the policy per request for agents; fill in the unspecified
+   details. (N9, N11)

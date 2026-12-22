@@ -3,7 +3,9 @@
 Status: proposal, revision 2, not implemented. Written against `main` at
 `c5ef4af` (v0.12.1). Revision 1 was audited from an attacker's view in
 `agent-identity-audit.md`; this revision answers every finding there, and
-section 14 maps each one to the change that addresses it.
+section 14 maps each one to the change that addresses it. A second audit,
+appended to the same file, found further problems in this revision that
+are not yet addressed here.
 
 ## 1. Summary
 
