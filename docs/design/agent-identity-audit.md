@@ -522,7 +522,9 @@ may not be.
 
 # Third audit: revision 3
 
-Audits revision 3 of `agent-identity.md`. Two reviewers contributed: the
+Audits revision 3 of `agent-identity.md`. Revision 4 of the design
+responds to these findings, keeps the broker at the maintainer's choice,
+and has not been audited. Two reviewers contributed: the
 design's author, and an independent reviewer who had not seen the
 author's conclusions. Findings marked *(independent)* came from the
 second; the author re-read the cited code for P1, P9, P10 and P11 before

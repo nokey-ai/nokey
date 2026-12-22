@@ -1,12 +1,17 @@
 # Agent identity: unattended access without weakening the human gate
 
-Status: proposal, revision 3, not implemented. Written against `main` at
-`c5ef4af` (v0.12.1). Revisions 1 and 2 were each audited from an
-attacker's view in `agent-identity-audit.md`. This revision answers both
-audits; the tables at the end of section 14 map every finding to the
-change that addresses it. A third audit, in the same file, found further
-problems in this revision, mostly in the brokered profile, and recommends
-not building the broker as designed. They are not addressed here.
+Status: proposal, revision 4, not implemented. Written against `main` at
+`c5ef4af` (v0.12.1). Revisions 1, 2 and 3 were each audited from an
+attacker's view in `agent-identity-audit.md`. This revision answers all
+three audits; the tables at the end of section 14 map every finding to
+the change that addresses it. Revision 4 has not itself been audited.
+
+The third audit recommended not building the local broker as designed.
+The maintainer chose to keep it. This revision therefore narrows the
+broker instead of adding to it: each agent gets its own endpoint and
+certificate authority, streaming upgrades are gone, scoped grants pass
+only a fixed set of headers, and revocation and audit get their own
+files with fixed-size anchors.
 
 ## 1. Summary
 
@@ -55,7 +60,7 @@ Checked against the storage backends in `crates/nokey-provider`:
 
 | Backend | Same-user process reads secrets without nokey? | Same-user process writes nokey's trust items? |
 |---|---|---|
-| macOS dedicated keychain | No prompt-free read: item ACLs trust only nokey's signing identity. | Can delete them (README). Planting one that nokey reads is **untested**; see section 13. |
+| macOS dedicated keychain | No prompt-free read: item ACLs trust only nokey's signing identity. | Can delete them (README). nokey does not check who created an item it reads, so planting may work; **untested**. See section 6, item 8. |
 | Linux Secret Service | Yes | Yes |
 | Linux `keyctl` (user scope) | Yes | Yes |
 | Windows Credential Manager | Yes | Yes |
@@ -71,10 +76,11 @@ Three conclusions:
 3. **Forged approval matters on one platform.** Wherever a same-user
    process can write trust items it can also read the secrets, so forging
    an enrolment gains it nothing. The exception would be macOS, where
-   reading is protected and planting an item may not be. That test
-   (section 13) decides how strong enrolment is there. A dedicated
-   account for the broker on Linux and Windows is good practice for
-   secrecy in general but is not a precondition for enrolment.
+   reading is protected. The code there looks items up by name alone
+   (`get_sync` in `crates/nokey-provider/src/macos/keychain.rs`), so
+   whether an approval can be forged depends on an OS behaviour that has
+   not been tested. Phase 0 adds a provenance check and makes that test
+   an exit criterion. This also concerns today's policy digest.
 
 ## 3. Standards this follows
 
@@ -108,15 +114,33 @@ drafts are not final and should be re-read before this ships.
  └──────────────────────────────┘       └────────────────────────────────┘
 ```
 
-- **Broker.** `nokey broker` owns keyring access and listens on a Unix
-  domain socket only. It terminates the agent's TLS with the existing
-  name-constrained CA, applies policy and injects headers.
-- **Shim.** `nokey agent proxy` runs inside the sandbox. It listens on
-  the sandbox's loopback, authenticates to the broker (by the agent's
-  key, or by its account under `unix`), and relays bytes. It holds no secret and makes no decision. This
-  exists because the current proxy accepts loopback TCP only
-  (`validate_listen_addr`) and ordinary HTTP clients cannot use a proxy
-  over a Unix socket.
+- **Broker.** `nokey broker` owns keyring access and listens on Unix
+  domain sockets only. It terminates the agent's TLS, applies policy and
+  injects headers.
+- **One endpoint per agent.** Each enrolled agent has its own directory,
+  owned by the broker's account and not writable by anyone else, holding
+  that agent's socket, its CA certificate and the shim credential. The
+  directory is mounted read-only into exactly one sandbox, or made
+  readable by exactly one account. A sandbox cannot reach or replace
+  another agent's socket, and a connection on a socket can only ever be
+  that socket's agent.
+- **One CA per agent**, constrained to the hosts in that agent's `use`
+  grants, with its key in the keyring. Today a single CA covers all proxy
+  rules and is replaced whenever a new host is not covered
+  (`crates/nokey-proxy/src/ca.rs`); shared, that would invalidate every
+  sandbox's trust whenever one agent changed.
+- **Shim.** `nokey agent proxy` runs inside the sandbox, listens on the
+  sandbox's loopback, authenticates to the broker (by the agent's key, or
+  by its account under `unix`), and relays bytes. It makes no decision.
+  **It requires the shim credential** in the proxy URL, as the existing
+  proxy requires its per-start credential. Loopback carries no caller
+  identity, so without this any local process sharing the network
+  namespace could use the shim, which would void `unix` attestation.
+  The shim exists because the current proxy accepts loopback TCP only
+  and ordinary HTTP clients cannot use a proxy over a Unix socket.
+- **No upgraded or long-lived streams.** The broker refuses WebSocket and
+  other upgrades on every agent grant and cuts any response still open
+  when a re-check (section 8) fails.
 - **The principal is the sandbox and everyone who controls it.**
   Anything inside that can reach the shim or read the key acts as the
   agent. So does any process on the host that can enter the sandbox,
@@ -165,9 +189,12 @@ What this profile is, stated without the overreach of revision 1:
 
 Rules for nokey's part:
 
-- **Selected per invocation with flags, never from `config.yaml` or the
-  environment**, for example
+- **The backend address, role and token source are chosen per
+  invocation with flags, never from `config.yaml`**, for example
   `nokey exec --federated vault --addr … --role … --token-from github-actions`.
+  The token itself comes from the platform, which for GitHub Actions
+  means environment variables, and the HTTP client honours the usual
+  proxy variables; TLS to the backend stays end to end.
   A process that can edit the human's config therefore cannot redirect
   the human's own commands to another server, which would leak the
   platform token and substitute values under trusted names. An attacker
@@ -197,7 +224,7 @@ keeps today's behaviour.
 
 | Method | What is verified | Keeps out |
 |---|---|---|
-| `unix` | The kernel-reported peer UID on the socket, on every connection. | Other sandboxes, and other processes on the host, including those running as you. Needs a real, separate local account connecting directly. |
+| `unix` | The kernel-reported peer UID on the agent's socket, on every connection. | Other sandboxes, and other processes on the host, **provided your account cannot become the agent's account without a human factor**. Passwordless `sudo -u` or membership of the `docker` group removes that. Needs a real, separate local account connecting directly. |
 | `key` | A signature by the enrolled Ed25519 or P-256 key over a fresh broker nonce, at the start of each connection. | Other sandboxes only. Works through containers, VMs and socket forwarders, but whoever controls the sandbox can use the key (section 4). |
 
 Revision 2 made `key` the default. Against processes running as the
@@ -219,15 +246,20 @@ the process that holds the keyring.
   single use. Authentication covers that connection only and lapses
   after 10 minutes, after which the shim proves possession again.
   Nothing is issued that could be copied and replayed.
-- The proof is not bound to the channel, so a process that controls the
-  socket path on the host can relay it. That process is already counted
-  as the agent (section 4).
+- The proof is not bound to the channel. With one socket per agent in a
+  directory only the broker can write, the only parties able to stand in
+  the middle are the broker's own account and whoever controls the
+  sandbox, and both are already counted as the agent (section 4).
 
 **`unix`**
 - Refused at enrolment and at connection time if the UID is 0, equals the
-  broker's, or falls in any range in `/etc/subuid`. Rootless containers
+  broker's, or falls in any subordinate UID range. Rootless containers
   map into those ranges, and any process of the owning user can take any
-  UID in them with `newuidmap`.
+  UID in them with `newuidmap`. Ranges are taken from every configured
+  source, not only `/etc/subuid`; if they cannot be listed, `unix` is
+  refused.
+- Enrolment warns when it can see that the approving account has
+  passwordless `sudo` to the agent's account or is in the `docker` group.
 - Not valid through Docker Desktop, Lima, SSH forwarding or any other
   relay: the broker sees the relay's UID, usually its own, and refuses.
   Use `key`.
@@ -246,15 +278,18 @@ weaknesses that exist today.
    prints the raw bytes, so terminal escape sequences can hide a line.
    It also refuses YAML anchors, aliases, merge keys and tags, which let
    one line change the meaning of another far away.
-2. **Record approvals in a new, versioned item.** A hardened binary
-   writes `__nokey_policy_approval_v2__`, holding the digest, the revoked
-   set (section 9) and the approval time, and also keeps the old
-   `__nokey_policy_digest__` up to date for older binaries. **The
-   `agents:` section is honoured only under the versioned record.** An
-   older nokey still on the machine prints the raw file and writes only
-   the old item, so an approval made with it leaves the versioned record
-   stale and every agent denied. Without this, the rest of this section
-   could be skipped by running an old binary.
+2. **Record approvals in a new, versioned item, and use only that.** A
+   hardened binary writes `__nokey_policy_approval_v2__`: a schema
+   version, the policy digest, the approval time, and the digest and
+   count of the revoked set (section 9). It is a fixed size, well under
+   the 2560-byte limit of a Windows credential. Hardened binaries honour
+   **only** this record, for every section of the policy, and stop
+   writing the old `__nokey_policy_digest__`. An older binary can still
+   approve an old-format policy for its own use, without these checks;
+   it cannot approve one with an `agents:` section, because its
+   `parse_strict` rejects the unknown key. On first run after upgrading,
+   an existing approval is not carried over: the policy counts as
+   unapproved until it is approved once through the hardened flow.
 3. **Show a diff.** After a successful approval nokey saves a copy as
    `policies.approved.yaml`. At the next approval it uses that copy as
    the base only if its SHA-256 equals the recorded digest.
@@ -269,6 +304,17 @@ weaknesses that exist today.
 7. **Refuse dangling grants.** Approval fails if a grant names a secret
    that is not stored, because `set` asks for no confirmation when
    creating a new name and anyone could fill it.
+8. **Check who created a trust item (macOS).** Before trusting any
+   `__nokey_` item, require its access list to be exactly nokey's signing
+   identity, and leave `__nokey_` items out of the build-trust adoption
+   (`trust_build`) and the staged-item restore in the handover pass. Then
+   test on a Mac whether a same-user process can still plant an item
+   nokey accepts. **Phase 0 is not done until that test passes.** If it
+   cannot be made to pass, the brokered profile is not offered on macOS.
+9. **Serialise.** `policy approve`, `agent revoke` and `agent unrevoke`
+   hold one file lock (`nokey_core::filelock`) from reading the record to
+   writing it, so a revocation made while a presence dialog is open
+   cannot be overwritten.
 
 ## 7. Enrolment and policy
 
@@ -298,6 +344,14 @@ agents:
 - **Default deny, both ways.** An agent gets only its own `use` and
   `read` entries. Top-level `rules` and `proxy.rules` never apply to an
   agent, and agent grants never apply to anyone else.
+- **Strict at run time.** The broker parses the `agents:` section
+  strictly and denies an agent whose entry contains a key it does not
+  know, and refuses an approval record with a newer schema version. The
+  lenient runtime parser would otherwise drop a restriction added by a
+  later release and serve the wider grant.
+- **No two agents share an identity.** Two entries with the same key
+  thumbprint or UID are rejected.
+- **`limits` is required**, with a ceiling on `requests_per_hour`.
 - **`use`.** One literal host per entry. Globs are refused because a
   pattern over a shared domain would send the header to another tenant.
   The broker replaces any header of the same name the agent sent.
@@ -308,11 +362,25 @@ agents:
     digits, `-`, `.`, `_`, `~` and `/`, with no dot segments or repeated
     slashes. Percent-encoding, backslashes and `;` are refused, since
     upstream servers normalise them differently from the broker.
-  - Method-override headers such as `X-HTTP-Method-Override` are
-    stripped. Override fields inside a request body cannot be.
+  - A grant with `methods` or `paths` forwards only a fixed list of
+    request headers (`Accept`, `Content-Type`, `Content-Length`,
+    `User-Agent`, plus any the grant names). Headers that change how a
+    server routes a request, such as `X-HTTP-Method-Override` and
+    `X-Original-URL`, are too many to list and strip one by one.
+    Override fields inside a request body cannot be removed.
   - On a service that puts every operation behind one path, such as a
     GraphQL endpoint or an API that selects the action in the query
     string, `paths` limits nothing.
+- **Never forwarded, on any grant:** `TRACE`, which echoes request
+  headers; upgrades; and requests that come from web content, recognised
+  by an `Origin` header, a cross-site `Sec-Fetch-Site`, or an `OPTIONS`
+  preflight. Without the last rule, any page loaded in a browser inside
+  the sandbox could send requests to a granted host and have the header
+  added.
+- **Not for short secrets.** A `use` grant is refused for a secret under
+  16 bytes. Redaction marks any reflected text equal to the secret, so an
+  agent that can get input reflected could test many guesses in one
+  request. Long but guessable secrets remain exposed to this.
 - **Response redaction, also best effort.** The broker drops `Range`
   from the request so a value cannot be fetched in pieces, asks for an
   unencoded response and refuses one that arrives compressed anyway, and
@@ -345,29 +413,38 @@ sandbox-claude   key ES256 NzbLsXh8…RGC9Xs   until 2027-03-22
 A `use` entry with no `methods` or `paths` is shown as "full API access
 as this credential, including creating new credentials if the service
 allows it". One with them adds "limits depend on how this service routes
-requests". When the sandbox is to run under the approving account, the
-summary also says "every program running as you can act as this agent".
+requests". Every `key` agent's summary also says "every program running
+as you can act as this agent unless the sandbox runs under another
+account", since nokey cannot know who will run the sandbox.
 
 ## 8. Serving a request
 
 For each request on an authenticated connection, in this order:
 
 1. Confirm the connection's authentication is still fresh.
-2. Hash `policies.yaml` and compare it with the versioned approval
-   record. **If they differ, deny every agent.** Today a changed and
-   unapproved file leaves the previous policy in force
-   (`PolicyStore::maybe_reload`), which is reasonable when the fallback
-   is a prompt and wrong when the result is that a removed agent keeps
-   access. That function also detects change by modification time and
-   size, both of which can be preserved, so agents are checked by hash.
+2. Re-read the approval record, hash `policies.yaml` and the revoked-set
+   file, and compare. **If anything differs or is missing, deny every
+   agent.** Results may be reused for at most 2 seconds, so a revocation,
+   an expiry or a policy change takes effect within that time without
+   any signal from the command that made it. The same check runs on that
+   interval for every response still being streamed, and a failure cuts
+   it. Today a changed and unapproved file leaves the previous policy in
+   force (`PolicyStore::maybe_reload`), and that function looks at the
+   file's modification time and size only, so it would notice neither a
+   careful edit nor a revocation.
 3. Check the agent is enrolled, not expired and not revoked.
 4. Match the request against the agent's grants and rate limit.
 5. **Write the audit entry. If that fails, deny.**
 6. Only then read the secret and inject or release it.
 
 Denials are counted per agent. After a small number in a row the broker
-closes the connection, and further denials within the hour are recorded
-as one aggregated entry, so an agent cannot fill the log.
+closes the connection. Further denials within the hour go into one
+aggregated entry that lists each distinct host, method and path prefix
+tried, up to a fixed number and then a count, and is written when the
+connection closes or the hour ends.
+
+A granted host is checked against the address actually connected to, not
+only the one first resolved.
 
 Nothing is issued to the agent that outlives the connection. Agent
 authorisation state is separate from the MCP `TokenStore`, whose
@@ -376,21 +453,35 @@ session token can never satisfy an agent request.
 
 ## 9. Revocation
 
-- `nokey agent revoke <id>` records the agent's ID **and** its key
-  thumbprint or UID, and drops its connections. Re-adding the same key
-  under a new ID stays revoked.
-- The revoked set is stored **inside the versioned approval record**
-  (section 6), not beside it. Deleting that item removes the approval
-  itself, so every agent is denied. An older binary cannot rewrite it.
-  Revocation therefore cannot be undone by deleting something with OS
-  tools or by approving with an old nokey.
-- Revoking only tightens, so it needs no presence check. Lifting a
-  revocation needs `policy approve`.
+- `nokey agent revoke <id>` adds the agent's ID **and** its key
+  thumbprint or UID to the revoked set. Re-adding the same key under a
+  new ID stays revoked. A running broker sees it within 2 seconds
+  (section 8).
+- **Where it lives.** The set is a file, `revoked.json`. The approval
+  record holds its digest and entry count. A missing or altered file no
+  longer matches the record, so every agent is denied. The record stays
+  a fixed size however many revocations there are.
+- **A revocation that cannot be recorded still stops the agent.** If the
+  write fails, the command deletes the approval record, which denies
+  every agent, and says so.
+- **Approval never lifts a revocation.** `policy approve` carries the
+  revoked set forward unchanged and refuses a policy that still contains
+  a revoked ID, thumbprint or UID, saying which.
+- **Lifting is its own command.** `nokey agent unrevoke <id>` needs
+  `confirm_human`, with the agent named in the dialog. Revoking only
+  tightens and needs no presence check.
+- **If the record is missing**, approval says that revocations may have
+  been lost, shows any `revoked.json` and audit entries that survive, and
+  confirms every agent individually. A process that deletes the record,
+  the file and the audit log together can erase the memory of a
+  revocation; the human then sees that agent as new and has to confirm
+  it by name. Removing a revoked agent from `policies.yaml` at the next
+  edit avoids relying on that.
 - **Revoking an agent does not undo what it did.** If its grants allowed
   creating credentials upstream, rotate the upstream secret too.
   `nokey agent revoke` prints this.
-- `nokey agent list` shows each agent, method, grants, expiry and last
-  use.
+- `nokey agent list` shows each agent, method, grants, expiry, last use
+  and whether it is revoked.
 
 ## 10. Audit
 
@@ -404,10 +495,19 @@ path prefix matched. `auth_method` is `agent`.
   the secret is read (section 8). This differs from
   `AppContext::record_audit`, which downgrades a failed write to a
   warning.
+- **Agent entries go in their own file**, with their own chain, pruned by
+  age and capped in size. The main log compacts when its count reaches
+  twice `max_entries` and drops the oldest first (`record_in`), which
+  would either let an agent push history out or, with agent entries
+  exempted, force a full rewrite on every write.
+- **When the agent log is full, agent requests are denied** until a human
+  archives it. An agent that floods the log stops itself, not the record.
+- **The chain head is anchored in the trust store.** Today
+  `load_chain_head` returns an empty head when its file is missing, so
+  deleting the log and the head together leaves an empty log and no
+  warning. For the agent log, a missing or shorter file under a non-zero
+  anchored head is reported as tampering and agents are denied.
 - Every agent-derived string is quoted when printed.
-- Agent entries are pruned by age only. The count limit (`max_entries`,
-  1000 by default) drops the oldest entries first, which would let an
-  agent push its own history out with cheap requests.
 - Profile B produces no durable nokey audit. The backend's log is the
   record.
 
@@ -416,9 +516,9 @@ path prefix matched. `auth_method` is `agent`.
 | Invariant | Effect |
 |---|---|
 | Human approval comes only from the OS presence dialog or a fresh PIN. | Holds, and approval is hardened (section 6). An agent's proof of identity is never accepted where a human is required. |
-| Files can only add gates. | Holds. Grants need the versioned approval record; revocation lives in it; federated mode cannot be switched on from a file. |
+| Files can only add gates. | Holds. Grants need the versioned approval record; the revoked set is bound to it and only a presence-gated command lifts a revocation; federated mode cannot be switched on from a file. |
 | Policy and filtering before values. | Holds, with audit added before values. |
-| Fail closed. | Holds, with new cases: unapproved policy change, unknown, expired or revoked agent, failed audit write, token with no or long expiry. |
+| Fail closed. | Holds, with new cases: unapproved policy change, unknown, expired or revoked agent, failed or full audit log, unknown key in an agent entry, newer record schema, missing revoked-set file, token with no or long expiry. |
 | Names, never values. | Holds. |
 
 One scoped exception: a federated invocation (Profile B) has no human
@@ -429,18 +529,22 @@ keyring.
 
 | Threat | Response | Residual risk |
 |---|---|---|
-| Another sandbox claims to be the agent | Key proof per connection; `unix` only for real separate accounts outside subordinate UID ranges. | Anything inside the agent's sandbox is the agent. |
-| A process running as the human acts as the agent | A separate account for the sandbox, with `unix` attestation. | With a self-run container and `key`, not prevented; stated at approval. A regression on macOS relative to today. |
+| Another sandbox claims to be the agent or takes over its connection | One socket per agent in a directory only the broker writes, mounted into one sandbox; key proof or peer UID per connection. | Anything inside the agent's sandbox is the agent. |
+| A local process uses the shim | The shim requires its credential. | A process that can read the agent account's files. |
+| A process running as the human acts as the agent | A separate account for the sandbox, with `unix` attestation, where the human's account cannot become it unprompted. | With a self-run container and `key`, or with passwordless `sudo` or `docker` group membership, not prevented; stated at approval. A regression on macOS relative to today. |
+| Web content in the sandbox sends requests to a granted host | Requests with `Origin`, cross-site `Sec-Fetch-Site`, or `OPTIONS` are refused. | Non-browser tools that follow a redirect to a granted host. |
 | The sandbox uses the broker to reach the network | Broker forwards only to granted literal hosts and refuses private addresses. | None known. |
 | The agent goes around nokey (Profile B) | None possible; stated. | By design in Profile B. No containment in CI in the first release. |
 | Config edited to redirect to a hostile backend | Federated mode from flags only; backend selection added to the config floor. | An attacker running their own command gets only what they could already get. |
-| Misdirected agent misuses its access | Literal hosts, method and path limits, rate limits, expiry, truthful summary. | Full power of the credential at the host. Limits are best effort and mean nothing on single-endpoint APIs. |
+| Misdirected agent misuses its access | Literal hosts, method and path limits with a header allowlist, no `TRACE`, no upgrades, required rate limits, expiry, truthful summary. | Full power of the credential at the host. Limits are best effort and mean nothing on single-endpoint APIs. |
+| A newer restriction ignored by an older broker | Strict parsing of agent entries; record schema version. | None known. |
 | Value recovered through `use` | Redaction of body, headers and trailers; no ranges; no compressed responses. | Custom encodings; an upstream that issues new credentials. |
 | Policy edited to add or widen an agent | Inert until approved; no hidden characters or YAML indirection; changes judged on parsed policy; per-agent confirmation; dialog detail. | A human who approves without reading. |
-| Approval made with an older binary | Agents honoured only under the versioned record that hardened binaries write. | None known. |
-| Approval forged by writing trust items | Gains nothing where secrets are readable anyway. | Open on macOS until tested (section 13). |
-| Revocation undone or ignored | Revoked set inside the versioned record; agents denied whenever the file's hash differs from it. | None known. |
-| Unaudited access, or history pushed out of the log | Audit written first, failure denies; denials aggregated; agent entries pruned by age only. | Profile B relies on the backend. |
+| Approval made with an older binary | Hardened binaries honour only the versioned record, for every section; older binaries cannot parse `agents:`. | An old binary still approves old-format policies for itself. |
+| Approval forged by planting a trust item | Gains nothing where secrets are readable anyway. On macOS, provenance check plus a test that gates phase 0. | macOS: unknown until the test is run. |
+| Revocation undone, lost or not noticed | Approval never lifts one; explicit `unrevoke` with presence; set bound to the record by digest; one lock for all writers; broker re-checks within 2 seconds, including open responses. | Record, set file and audit log all deleted together: the agent then needs fresh confirmation by name. |
+| Unaudited access, or history removed | Audit written first, failure denies; separate agent log that denies when full; chain head anchored in the trust store; aggregated denials list what was tried. | Profile B relies on the backend. |
+| Redaction used to confirm guesses | `use` refused for secrets under 16 bytes. | Long but guessable secrets. |
 | Agent runs code as the human through the broker | No command execution for agents. | None known. |
 | Clock tampering extends expiry | Not addressed. | Requires control of the broker host's clock. |
 
@@ -448,15 +552,11 @@ keyring.
 
 Open technical items:
 
-1. **Test on macOS whether a same-user process can plant a `__nokey_`
-   item that nokey will read.** If it can, enrolment there can be forged
-   and Profile A should not ship on macOS until that is closed. To be
-   done before phase 2.
-2. **Method and path limits for upgraded connections** such as
-   WebSockets, where only the opening request can be matched. Until
-   settled, the broker refuses upgrades on scoped grants.
-3. **A broker for CI** running on federated identity, if containment in
+1. **The macOS planting test** (section 6, item 8). It gates phase 0.
+2. **A broker for CI** running on federated identity, if containment in
    CI is wanted.
+3. **Upgraded connections.** Refused for agents in this revision. If
+   they are wanted later they need their own design.
 
 Decisions for the maintainer:
 
@@ -473,27 +573,30 @@ Decisions for the maintainer:
 
 ## 14. Delivery in phases
 
-0. **Approval hardening** (section 6), including the versioned approval
-   record. Stands alone; fixes current weaknesses.
+0. **Approval hardening** (section 6): the single versioned record, the
+   macOS provenance check and its test, the one-time re-approval on
+   upgrade. Stands alone; fixes current weaknesses.
 1. **Federated mode** (Profile B): JWT and web-identity authenticators
    for the remote providers with no stored credential, platform token
    sources, flag-only selection, token lifetime checks, backend selection
    in the config floor.
 2. **Policy model**: `agents:` schema and validation, summary,
-   `nokey agent enroll | list | revoke`, revocation in the versioned record,
-   audit fields. No runtime effect.
-3. **Broker, shim, `unix` and `key` attestation, `use` delivery** on
-   Linux and macOS, with host blocking, deny-while-unapproved and
-   audit-before-release.
+   `nokey agent enroll | list | revoke | unrevoke`, the revoked-set
+   file, the separate agent audit log. No runtime effect.
+3. **Broker and shim**: per-agent endpoints and CAs, `unix` and `key`
+   attestation, `use` delivery on Linux and macOS, with host blocking,
+   the 2-second re-check and audit-before-release.
 4. **`read`, if wanted.**
 5. **Windows.**
 
 Each phase needs tests for every fail-closed branch, property tests for
-isolation between agents and other callers and for path matching,
-an integration test that an approval by a pre-hardening binary leaves
-agents denied, and
+isolation between agents and other callers and for path matching, and
 integration tests that an unenrolled, expired, revoked or wrongly
-authenticated caller is refused.
+authenticated caller is refused. Specific cases the audits call for: a
+hardened binary ignores an approval written under the old key; an
+approval never shrinks the revoked set; a second process cannot use the
+shim without its credential; an agent entry with an unknown key is
+denied; a revocation reaches a running broker and cuts an open response.
 
 How the first audit's findings were addressed:
 
@@ -521,7 +624,7 @@ How the second audit's findings were addressed:
 | Finding | Where |
 |---|---|
 | N1 whoever controls the sandbox is the agent | Sections 1, 4, 5 and 7; decision 2 in section 13. Stated and mitigated, not eliminated |
-| N2 older binary bypasses hardening and erases revocations | Section 6, item 2; section 9 |
+| N2 older binary bypasses hardening and erases revocations | Section 6, item 2; section 9. The third audit showed the attack does not exist as described (P11) |
 | N3 broker as a route onto the network | Section 4, Profile A |
 | N4 method and path limits stepped around | Section 7, tightened and described as best effort |
 | N5 audit history rolled out | Sections 8 and 10 |
@@ -532,3 +635,23 @@ How the second audit's findings were addressed:
 | N10 expiry needs the approval time | Section 6, item 2; section 7 |
 | N11 unspecified details | Sections 4 and 5 |
 | Correction on forged approval | Section 2, conclusion 3 |
+
+How the third audit's findings were addressed:
+
+| Finding | Where |
+|---|---|
+| P1 macOS trusts any item with the right name | Section 2; section 6, item 8. Code check specified; the OS test is still to be run and gates phase 0 |
+| P2 revocation undone by the next approval | Section 9; section 6, item 9 |
+| P3 shim is an open loopback port | Section 4, shim credential |
+| P4 newer restriction dropped by an older broker | Section 7, strict at run time |
+| P5 socket replaced by another sandbox | Section 4, one endpoint per agent |
+| P6 broker does not learn of revocation; streams outlive it | Section 8, step 2; section 4, no upgrades |
+| P7 web content gets the credential | Section 7, never forwarded |
+| P8 header-based routing overrides | Section 7, header allowlist; `TRACE` refused |
+| P9 audit does not fit the log; log removable without trace | Section 10 |
+| P10 record size limit | Section 6, item 2; section 9 |
+| P11 two approval anchors | Section 6, item 2. The N2 correction is reflected there |
+| P12 separate account reachable by `sudo` or `docker` | Section 5. Stated and warned about, not prevented |
+| P13 one CA for every sandbox | Section 4, one CA per agent |
+| P14 redaction confirms guesses | Section 7, length floor. Partly: guessable long secrets remain |
+| P15 loose ends | Sections 4, 5, 7 and 8 |
