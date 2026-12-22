@@ -612,3 +612,47 @@ async fn approle_login_rejects_success_without_auth_block() {
         other => panic!("unexpected {other:?}"),
     }
 }
+
+// ---------------------------------------------------------------- env proxies
+
+/// Set by [`cleartext_requests_ignore_proxy_variables`] for its child process.
+const CHILD_BASE: &str = "NOKEY_TEST_PROXY_CHILD_BASE";
+
+/// `HTTP_PROXY` is read once per process, so the request runs in a child.
+#[tokio::test]
+async fn proxy_variable_child() {
+    let Ok(base) = std::env::var(CHILD_BASE) else {
+        return;
+    };
+    let req = Request::new(Method::GET, "/v1/x").header("x-vault-token", SECRET);
+    assert_eq!(client(&base).send(req).await.unwrap().status, 200);
+}
+
+#[tokio::test]
+async fn cleartext_requests_ignore_proxy_variables() {
+    let target = MockServer::start().await;
+    let proxy = MockServer::start().await;
+    for server in [&target, &proxy] {
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(server)
+            .await;
+    }
+    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap());
+    child.args(["--exact", "proxy_variable_child"]);
+    child.env(CHILD_BASE, target.uri());
+    for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        child.env(name, proxy.uri());
+    }
+    for name in ["NO_PROXY", "no_proxy", "REQUEST_METHOD"] {
+        child.env_remove(name);
+    }
+    let out = child.output().await.unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        proxy.received_requests().await.unwrap().len(),
+        0,
+        "the token went to the proxy in cleartext"
+    );
+    assert_eq!(target.received_requests().await.unwrap().len(), 1);
+}
