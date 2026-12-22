@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.13.0] - 2026-12-22
+## [0.13.1] - 2026-12-22
+
+0.13.0 was tagged but never published, so this release also contains
+everything planned for it.
 
 ### Breaking Changes
 - A `policies.yaml` rule that matches but sets no `approval`, in a file with
