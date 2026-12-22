@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks by itself, and what Linux and Windows releases do not cover yet.
 
 ### Fixed
+- macOS with the dedicated keychain: nokey unlocks the keychain with Touch ID
+  before it checks which builds each item trusts. It used to check first, so
+  whenever the keychain had locked (on sleep, or after 5 idle minutes) macOS
+  asked for the keychain password and Touch ID came second. A nokey process
+  that outlives the unlock now asks for Touch ID again instead of leaving
+  macOS to ask for the password.
 - `nokey keychain to-dedicated` and `from-dedicated` now check each copied
   secret by reading it back from the destination keychain. They used to
   compare it with nokey's own cached copy, so a bad write went unnoticed.
