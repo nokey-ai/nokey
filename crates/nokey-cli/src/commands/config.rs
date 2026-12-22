@@ -103,6 +103,12 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
     for (name, value) in dest.iter().flat_map(RemoteDestination::describe) {
         writeln!(deps.stderr, "{name}: {value}")?;
     }
+    if dest.as_ref().is_some_and(RemoteDestination::is_cleartext) {
+        writeln!(
+            deps.stderr,
+            "Warning: with http, any program on this machine can take that port while the server is stopped, and would then get the credential."
+        )?;
+    }
     let source = match &dest {
         Some(dest) => dest.to_string(),
         None => "the local keyring".to_string(),

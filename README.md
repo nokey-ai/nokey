@@ -581,7 +581,12 @@ Removing an approved block counts as a change too: otherwise an edit could make
 nokey read and store secrets in the local keyring without telling you.
 
 **Address.** It must be `https://host[:port]`, without a path, a user name or a
-password. `http` is accepted only for `localhost` and other loopback addresses.
+password. For a server on this machine you can use `http` with an IP address:
+`http://127.0.0.1:8200` or `http://[::1]:8200`, whichever the server listens
+on. `http://localhost` is refused, because it means both addresses and another
+program can listen on the one your server does not use. Even with an IP address,
+any program on this machine can take the port while the server is stopped, and
+nokey would then send it the credential. Use `https` to rule that out.
 The server certificate must chain to a public root: a private CA is not
 supported yet. nokey does not follow redirects.
 

@@ -402,6 +402,7 @@ fn unapproved_then_approved_then_changed() {
         "remote.prefix: nokey".into(),
         "remote.auth: token".into(),
         "approved until now: the local keyring".into(),
+        "any program on this machine can take that port".into(),
     ] {
         assert!(screen.contains(&line), "{line}: {screen}");
     }

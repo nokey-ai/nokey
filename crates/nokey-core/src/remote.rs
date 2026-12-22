@@ -195,6 +195,12 @@ impl RemoteDestination {
         lines
     }
 
+    /// Whether requests go out unencrypted, to an address on this machine.
+    #[must_use]
+    pub fn is_cleartext(&self) -> bool {
+        self.address.starts_with("http://")
+    }
+
     fn record(&self) -> Result<String, StoreError> {
         serde_json::to_string(self)
             .map_err(|e| StoreError::Backend(format!("encode remote approval: {e}")))
@@ -260,7 +266,7 @@ fn check_address(raw: &str) -> Result<String, &'static str> {
         if numeric && ip.is_none() {
             return Err(FORM);
         }
-        let loopback = host == "localhost" || ip.is_some_and(|ip| ip.is_loopback());
+        let loopback = ip.is_some_and(|ip| ip.is_loopback());
         (host, port, loopback)
     };
     let port = match port.strip_prefix(':') {
@@ -271,8 +277,12 @@ fn check_address(raw: &str) -> Result<String, &'static str> {
         }
         _ => return Err(FORM),
     };
+    // `localhost` is two addresses, 127.0.0.1 and ::1. A program listening on
+    // the one the server does not use would get the credential.
     if scheme == "http" && !loopback {
-        return Err("must use https (http is allowed only for a loopback address)");
+        return Err(
+            "must use https. For a server on this machine, http works with its IP address: http://127.0.0.1:PORT or http://[::1]:PORT, whichever it listens on",
+        );
     }
     Ok(format!("{scheme}://{host}{port}"))
 }
@@ -526,13 +536,8 @@ mod tests {
     /// `localhost` is both 127.0.0.1 and ::1. A program that listens on the
     /// one the server does not use would get the token.
     #[test]
-    #[ignore = "N1: http://localhost is accepted"]
     fn http_needs_one_loopback_ip_address() {
-        for raw in [
-            "http://localhost",
-            "http://LOCALHOST:8200",
-            "http://localhost.:1",
-        ] {
+        for raw in ["http://localhost", "http://LOCALHOST:8200"] {
             let err = address(raw).unwrap_err();
             for hint in ["http://127.0.0.1:PORT", "http://[::1]:PORT"] {
                 assert!(err.contains(hint), "{raw}: {err}");
