@@ -818,13 +818,17 @@ Any program running as you can edit `policies.yaml`, including an AI agent, so n
 nokey policy approve
 ```
 
-It prints the file, checks that it loads (unknown keys are refused), asks for Touch ID, the login password or your PIN, and records the file's SHA-256 in the keyring. Until you approve an edit:
+It prints the file, what changed since the version you last approved, and how many rules it has, then asks for Touch ID, the login password or your PIN, and records the file's SHA-256 in the keyring. It refuses a file with unknown keys, or one that could look different from what it does: hidden or control characters, and YAML anchors, aliases, tags and merge keys. To show changes it keeps a copy in `policies.approved.yaml`, which it ignores if anything else has edited it.
+
+Until you approve an edit:
 
 - `nokey exec` and `nokey proxy start` refuse to run, naming the file.
 - A running MCP server keeps the version it last applied. If it never applied one, it uses no policy, so every secret access asks for approval.
 - `nokey status` reports the policy as not approved.
 
 Deleting an approved file doesn't lift its rules. `nokey policy approve` with no file approves running without one.
+
+Upgrading from 0.13 or earlier: run `nokey policy approve` once more. Approvals made by older versions are no longer honoured.
 
 ### Full Reference
 
@@ -1042,7 +1046,7 @@ always checked and reported as `{"config": {...}, "policy": {...}}`, each with
   PIN hash) except through `nokey auth`, but a process running as you may
   can still delete them with the OS's own tools: on macOS,
   `security delete-generic-password` deletes an item from the unlocked
-  dedicated keychain without a prompt. Deleting the approved policy digest
+  dedicated keychain without a prompt. Deleting the policy approval
   and `policies.yaml` leaves no policy, and with no policy every secret
   access asks for Touch ID, the login password or a fresh PIN, so this
   adds prompts rather than removing them. Deleting the PIN hash does

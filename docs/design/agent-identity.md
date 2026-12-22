@@ -303,6 +303,11 @@ holds the secrets.
 
 ## 6. Hardening approval first
 
+Status: items 1 to 5 are implemented, with the parts of 8 and 9 that apply
+before agents exist: a rule summary above the prompt, and denials that no
+longer suggest approving more. "Today" below means before that change. Items
+6 and 7, and the grant checks in item 9, wait for `agents:` entries.
+
 These changes stand alone and close weaknesses that exist today. Items 1
 to 9 apply to every platform. They make sure that what the human approves
 is what they were shown.

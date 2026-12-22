@@ -15,7 +15,8 @@ use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
 use nokey_cli::{KeyringHandle, RuntimeDeps, run_cli_args};
-use nokey_core::policy::{self, DIGEST_KEY};
+use nokey_core::approval::{self, RECORD_KEY};
+use nokey_core::policy;
 use nokey_provider::memory::MemoryProvider;
 use nokey_provider::remote::auth::TokenAuth;
 use nokey_provider::remote::vault::{Flavour, VaultKvConfig, VaultKvProvider};
@@ -101,9 +102,12 @@ fn exec_reads_remote_secrets_and_keeps_trust_anchors_local() {
         };
         fs::write(dir.path().join("policies.yaml"), POLICY).unwrap();
         fs::write(dir.path().join("config.yaml"), "audit:\n  enabled: true\n").unwrap();
-        open()
-            .set_internal(DIGEST_KEY, &policy::digest(POLICY.as_bytes()))
-            .unwrap();
+        approval::store(
+            &open(),
+            &policy::digest(POLICY.as_bytes()),
+            chrono::Utc::now(),
+        )
+        .unwrap();
         let before = server.audited_paths().len();
 
         let run = |args: &[&str]| {
@@ -156,7 +160,7 @@ fn exec_reads_remote_secrets_and_keeps_trust_anchors_local() {
         // The trust anchors (policy digest, audit key) were written during
         // this test. None of them went to the server.
         let seen = server.audited_paths()[before..].to_vec();
-        assert!(trust.has_item(DIGEST_KEY).unwrap(), "{binary}");
+        assert!(trust.has_item(RECORD_KEY).unwrap(), "{binary}");
         assert!(
             seen.iter().all(|p| !p.contains("__nokey")),
             "{binary}: a trust anchor reached the server: {seen:?}"

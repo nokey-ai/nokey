@@ -163,7 +163,7 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
                 deps,
             );
             return Err(CliError::Message(format!(
-                "{check_err}\n\nEdit {}/policies.yaml to allow this, then run 'nokey policy approve'",
+                "{check_err}\n\nOnly the user can change this, in {}/policies.yaml",
                 config_dir.display()
             )));
         }
@@ -186,7 +186,7 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
                 deps,
             );
             return Err(CliError::Message(format!(
-                "{msg}\n\nEdit {}/policies.yaml to drop token_required for this command, then run 'nokey policy approve'",
+                "{msg}\n\nOnly the user can change this, in {}/policies.yaml",
                 config_dir.display()
             )));
         }

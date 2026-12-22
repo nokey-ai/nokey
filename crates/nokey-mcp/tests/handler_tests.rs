@@ -789,7 +789,8 @@ async fn policy_denial_hint_and_hot_reload() {
     let txt = result_text(&r2);
     assert!(txt.contains("policy denied"));
     assert!(txt.contains(&pol_path.display().to_string()));
-    assert!(txt.contains("commands: [\"echo\"]"));
+    assert!(txt.contains("Only the user can change this"));
+    assert!(!txt.contains("policy approve"));
 }
 
 #[derive(Clone)]

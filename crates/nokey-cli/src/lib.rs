@@ -1,5 +1,6 @@
 pub mod app;
 pub mod commands;
+pub mod diff;
 pub mod gate;
 pub mod keyring;
 
