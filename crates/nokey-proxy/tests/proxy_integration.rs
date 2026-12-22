@@ -1125,7 +1125,10 @@ async fn stop_closes_listener_immediately() {
         let srv = ProxyServer::new(ca, vec![], BTreeMap::new(), None);
         let addr = srv.start("127.0.0.1:0").await.unwrap();
         srv.stop().await;
-        assert!(TcpStream::connect(addr).await.is_err());
+        // Windows retries a refused loopback connect for about 2s, so bound the
+        // wait. A listener that was still open would accept well within it.
+        let conn = tokio::time::timeout(Duration::from_millis(200), TcpStream::connect(addr)).await;
+        assert!(!matches!(conn, Ok(Ok(_))));
     }
 }
 
