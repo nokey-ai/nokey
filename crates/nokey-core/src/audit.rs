@@ -886,7 +886,13 @@ fn migrate_from_keyring(
         hmac: last_hmac,
         count,
     };
-    save_chain_head(&ch_path, &head).map_err(|e| e.to_string())?;
+    // Without its checkpoint the migrated log must not stay: a later load
+    // would see the file, skip the migration, and never write the checkpoint
+    // or drop the legacy copy. Remove it so the next load retries in full.
+    if let Err(e) = save_chain_head(&ch_path, &head) {
+        let _ = std::fs::remove_file(file_path);
+        return Err(e.to_string());
+    }
 
     let _ = store.delete_internal(AUDIT_LOG_KEY);
     Ok(())
@@ -1747,6 +1753,42 @@ mod tests {
             "{err}"
         );
         assert_eq!(store.get_internal_bytes(AUDIT_LOG_KEY).unwrap(), blob);
+    }
+
+    /// A migration that fails to save its checkpoint must not leave the
+    /// migrated `audit.log` behind: a later load would see the file, skip the
+    /// migration, and never write the checkpoint or drop the legacy log.
+    #[test]
+    fn failed_checkpoint_save_leaves_no_log_and_the_next_load_retries() {
+        let dir = TempDir::new().unwrap();
+        let key = [9u8; 32];
+        let store = store_with_key(key);
+        let legacy = serde_json::json!({ "entries": [entry_at("old", Utc::now())] });
+        let blob = legacy_blob(legacy.to_string().as_bytes(), &key);
+        store.set_internal_bytes(AUDIT_LOG_KEY, &blob).unwrap();
+        let ch = dir.path().join(CHAIN_HEAD_FILE_NAME);
+        std::fs::create_dir(&ch).unwrap();
+        std::fs::write(ch.join("inside"), b"x").unwrap();
+
+        let ctx = AuditContext::new();
+        ctx.load_in(&store, dir.path()).unwrap_err();
+        assert!(
+            !dir.path().join(AUDIT_LOG_FILE_NAME).exists(),
+            "a migrated log without its checkpoint was left behind"
+        );
+
+        // Once the checkpoint can be written, the next load migrates in full.
+        std::fs::remove_dir_all(&ch).unwrap();
+        let log = ctx.load_in(&store, dir.path()).unwrap();
+        let cmds: Vec<&str> = log.entries.iter().map(|e| e.command.as_str()).collect();
+        assert_eq!(cmds, ["old"]);
+        assert!(log.warnings.is_empty(), "{:?}", log.warnings);
+        assert!(
+            store
+                .get_internal_bytes(AUDIT_LOG_KEY)
+                .unwrap_err()
+                .is_not_found()
+        );
     }
 
     #[test]
