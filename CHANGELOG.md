@@ -57,6 +57,17 @@ everything planned for it.
   binaries, and no command or config setting selects them yet. The AWS one
   doesn't sign requests, so it can't talk to AWS itself.
 
+### Added
+- A `remote:` block in `config.yaml` keeps user secrets on a HashiCorp Vault
+  or OpenBao server. It needs a build with the `remote-vault` cargo feature,
+  which release builds do not have; any other build refuses to use secrets
+  while the block is there. The PIN, approvals and audit key stay in the local
+  keyring, as does the server credential: `nokey remote login` stores it from a
+  hidden prompt and `nokey remote logout` removes it. nokey contacts the server
+  only after `nokey config approve` has recorded the whole block. Changing or
+  removing an approved block stops every command that needs a secret until you
+  approve again.
+
 ### Changed
 - SECURITY.md has a "Verifying Releases" section: how to check an
   archive's checksum, its build provenance with `gh attestation verify`, and
@@ -100,6 +111,9 @@ everything planned for it.
   install, so Gatekeeper checks the binary on first run. Release binaries
   have been signed with Developer ID and notarized since 0.12.0, so
   Gatekeeper accepts them; stripping the flag only skipped that check.
+- With the `remote-vault` feature, a request to an `http://` server no longer
+  goes through the proxy in `HTTP_PROXY` or `ALL_PROXY`, which would have seen
+  the token in cleartext.
 
 ## [0.12.1] - 2026-12-16
 

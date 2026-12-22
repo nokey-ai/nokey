@@ -45,6 +45,12 @@ auth:
 #   enabled: false
 #   max_entries: 1000
 #   retention_days: 90
+
+# Keep secrets on a Vault or OpenBao server (needs a build with the
+# remote-vault feature, 'nokey remote login' and 'nokey config approve')
+# remote:
+#   type: vault
+#   address: https://vault.example.com:8200
 "#;
 
 const STARTER_POLICIES: &str = r#"# nokey policies — controls which commands can access which secrets.

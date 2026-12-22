@@ -436,6 +436,9 @@ logging on once it has been used. Keyring selection (`default_backend`,
 `service_name`, `keyring.*`) is not covered: the approval itself lives in the
 keyring that config selects.
 
+The `remote` block needs the same approval, but nokey never falls back from
+it: see [Remote server](#remote-server-vault-or-openbao).
+
 ### Full Configuration Example
 
 ```yaml
@@ -509,6 +512,9 @@ keyring:
 require_auth: false  # Deprecated, kept for backward compatibility
 ```
 
+For the optional `remote` block, see
+[Remote server](#remote-server-vault-or-openbao).
+
 ### Keyring Backend Options
 
 Available backends:
@@ -528,6 +534,59 @@ nokey --backend file set API_KEY
 export NOKEY_BACKEND=file
 nokey set API_KEY
 ```
+
+### Remote server (Vault or OpenBao)
+
+nokey can keep your secrets in the KV engine of a HashiCorp Vault or OpenBao
+server. Release builds do not include this. Build it from source:
+
+```bash
+cargo build --release --locked -p nokey-cli --features remote-vault
+```
+
+A build without the feature refuses to read or write secrets while
+`config.yaml` has a `remote` block.
+
+```yaml
+remote:
+  type: vault                # vault or openbao
+  address: https://vault.example.com:8200
+  # namespace: team          # server namespace (default: none)
+  # mount: secret            # KV mount
+  # kv_version: 2            # 1 or 2
+  # prefix: nokey            # folder under the mount
+  # auth: token              # token or approle
+  # auth_mount: approle      # AppRole mount, only with auth: approle
+```
+
+Then, in a terminal:
+
+```bash
+nokey config approve   # shows the server, asks for Touch ID, the login password or your PIN
+nokey remote login     # reads the token, or role ID and secret ID, from a hidden prompt
+nokey list
+```
+
+`nokey set NAME` writes `<mount>/<prefix>/NAME` with the value in the field
+`value`. Your PIN, the approvals, the audit key and the server credential stay
+in the local keyring that `default_backend` selects. `nokey remote logout`
+removes the credential from it.
+
+**Approval.** Any program running as you can edit `config.yaml`. An edited
+`address` would send your credential to another server, and an edited `mount`,
+`prefix` or `namespace` would swap your secrets. So nokey sends nothing unless
+the whole block, defaults included, is the one you approved. After any change
+every command that needs a secret fails until you run `nokey config approve`.
+Removing an approved block counts as a change too: otherwise an edit could make
+nokey read and store secrets in the local keyring without telling you.
+
+**Address.** It must be `https://host[:port]`, without a path, a user name or a
+password. `http` is accepted only for `localhost` and other loopback addresses.
+The server certificate must chain to a public root: a private CA is not
+supported yet. nokey does not follow redirects.
+
+`keychain to-dedicated`, `from-dedicated`, `migrate` and `prune-orphan` work on
+the macOS keychain, not on the server. AWS Secrets Manager cannot be selected.
 
 ### macOS: dedicated keychain + Touch ID (recommended, v0.5.0+)
 
