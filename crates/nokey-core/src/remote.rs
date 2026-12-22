@@ -395,7 +395,6 @@ mod tests {
             ("https://V.Example.com:8200/", "https://v.example.com:8200"),
             ("HTTPS://v.example.com", "https://v.example.com"),
             ("http://127.0.0.1:8200", "http://127.0.0.1:8200"),
-            ("http://localhost:8200", "http://localhost:8200"),
             ("http://[::1]:8200", "http://[::1]:8200"),
             ("https://10.0.0.5", "https://10.0.0.5"),
         ] {
@@ -521,6 +520,69 @@ mod tests {
                 !matches_record(Some(&dest), Some(&record)).unwrap(),
                 "{changed}"
             );
+        }
+    }
+
+    /// `localhost` is both 127.0.0.1 and ::1. A program that listens on the
+    /// one the server does not use would get the token.
+    #[test]
+    #[ignore = "N1: http://localhost is accepted"]
+    fn http_needs_one_loopback_ip_address() {
+        for raw in [
+            "http://localhost",
+            "http://LOCALHOST:8200",
+            "http://localhost.:1",
+        ] {
+            let err = address(raw).unwrap_err();
+            for hint in ["http://127.0.0.1:PORT", "http://[::1]:PORT"] {
+                assert!(err.contains(hint), "{raw}: {err}");
+            }
+        }
+        assert!(address("http://127.9.9.9:8200").is_ok());
+        assert!(address("https://localhost:8200").is_ok());
+    }
+
+    #[test]
+    #[ignore = "N6: a value from the block is printed"]
+    fn errors_name_the_field_and_never_the_value() {
+        let base = "remote:\n  type: vault\n  address: https://v.example.com\n";
+        for (yaml, field) in [
+            (
+                "remote: https://user:Hunter2@v.example.com\n".to_string(),
+                "remote",
+            ),
+            ("remote: [Hunter2]\n".into(), "remote"),
+            ("remote:\n  type: Hunter2\n".into(), "remote.type"),
+            ("remote:\n  type: aws-Hunter2\n".into(), "remote.type"),
+            ("remote:\n  type: [Hunter2]\n".into(), "remote.type"),
+            (
+                format!("{base}  kv_version: Hunter2\n"),
+                "remote.kv_version",
+            ),
+            (format!("{base}  kv_version: 777\n"), "remote.kv_version"),
+            (
+                format!("{base}  namespace: {{Hunter2: x}}\n"),
+                "remote.namespace",
+            ),
+            (format!("{base}  mount: 777\n"), "remote.mount"),
+            (format!("{base}  prefix: Hunter2?\n"), "remote.prefix"),
+            (format!("{base}  auth: Hunter2\n"), "remote.auth"),
+            (
+                format!("{base}  auth: approle\n  auth_mount: \"Hunter2 \"\n"),
+                "remote.auth_mount",
+            ),
+            (format!("{base}  address2: Hunter2\n"), "remote"),
+            (format!("{base}  https://user:Hunter2@h: x\n"), "remote"),
+            (format!("{base}  token: Hunter2\n"), "token"),
+        ] {
+            let lenient = resolve(&yaml).unwrap_err();
+            let strict = config::parse_strict(yaml.as_bytes())
+                .unwrap_err()
+                .to_string();
+            for err in [lenient, strict] {
+                assert!(err.contains(field), "{yaml}: {err}");
+                assert!(!err.contains("Hunter2") && !err.contains("777"), "{err}");
+            }
         }
     }
 }

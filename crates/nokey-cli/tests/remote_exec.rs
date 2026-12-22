@@ -58,9 +58,15 @@ struct Run {
     injected: Vec<BTreeMap<String, String>>,
 }
 
+/// The part of the config that picks a keyring: service name, dedicated.
+type Keyrings = BTreeMap<(String, bool), Arc<MemoryProvider>>;
+
 struct Harness {
     dir: tempfile::TempDir,
+    /// The default keyring.
     trust: Arc<MemoryProvider>,
+    /// Every other keyring a config has named.
+    keyrings: Arc<Mutex<Keyrings>>,
     presence: Arc<Mutex<VecDeque<Result<(), PresenceError>>>>,
     /// Reasons shown in the presence dialog.
     asked: Arc<Mutex<Vec<String>>>,
@@ -72,9 +78,14 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
+        let trust = Arc::new(MemoryProvider::new());
         let h = Self {
             dir: tempfile::tempdir().unwrap(),
-            trust: Arc::new(MemoryProvider::new()),
+            trust: trust.clone(),
+            keyrings: Arc::new(Mutex::new(BTreeMap::from([(
+                ("nokey".to_string(), false),
+                trust,
+            )]))),
             presence: Arc::default(),
             asked: Arc::default(),
             typed: Arc::default(),
@@ -95,32 +106,25 @@ impl Harness {
         fs::write(self.dir.path().join("config.yaml"), yaml).unwrap();
     }
 
-    fn run(&self, args: &[&str]) -> Run {
-        let injected: Arc<Mutex<Vec<BTreeMap<String, String>>>> = Arc::default();
-        let (stdout, stderr) = (SharedBuf::default(), SharedBuf::default());
+    fn deps(&self, stdout: &SharedBuf, stderr: &SharedBuf) -> RuntimeDeps {
         let mut deps = RuntimeDeps::production();
         deps.config_dir = Some(self.dir.path().to_path_buf());
         deps.env_backend = Some(None);
-        deps.is_macos = args.first() == Some(&"keychain");
+        deps.is_macos = false;
         deps.stdout = Box::new(stdout.clone());
         deps.stderr = Box::new(stderr.clone());
-        let trust = self.trust.clone();
+        let keyrings = self.keyrings.clone();
         deps.open_keyring = Box::new(move |cfg, keychain| {
-            let local = KeyringStore::with_shared(trust.clone());
+            let name = (
+                cfg.service_name.clone(),
+                keychain.unwrap_or(cfg.keyring.dedicated == Some(true)),
+            );
+            let provider = keyrings.lock().unwrap().entry(name).or_default().clone();
+            let local = KeyringStore::with_shared(provider);
             if keychain.is_some() {
                 return Ok((local, KeyringHandle::noop()));
             }
             Ok((select_secrets(cfg, local), KeyringHandle::noop()))
-        });
-        let captured = injected.clone();
-        deps.exec_run = Box::new(move |_cmd, _args, secrets, _extra, _redact| {
-            captured.lock().unwrap().push(
-                secrets
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.as_str().to_string()))
-                    .collect(),
-            );
-            Ok(0)
         });
         let (presence, asked) = (self.presence.clone(), self.asked.clone());
         deps.presence_confirm = Box::new(move |reason| {
@@ -136,7 +140,25 @@ impl Harness {
             ))
         });
         deps.read_stdin_line = Box::new(|| Ok("fake-backup-password\n".to_string()));
+        deps.auth_authenticate = Box::new(|_, _| Ok(()));
+        deps
+    }
 
+    fn run(&self, args: &[&str]) -> Run {
+        let injected: Arc<Mutex<Vec<BTreeMap<String, String>>>> = Arc::default();
+        let (stdout, stderr) = (SharedBuf::default(), SharedBuf::default());
+        let mut deps = self.deps(&stdout, &stderr);
+        deps.is_macos = args.first() == Some(&"keychain");
+        let captured = injected.clone();
+        deps.exec_run = Box::new(move |_cmd, _args, secrets, _extra, _redact| {
+            captured.lock().unwrap().push(
+                secrets
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().to_string()))
+                    .collect(),
+            );
+            Ok(0)
+        });
         let mut argv = vec!["nokey"];
         argv.extend_from_slice(args);
         let code = run_cli_args(argv, &mut deps);
@@ -406,7 +428,7 @@ fn unapproved_then_approved_then_changed() {
     let port = fake.server.address().port();
     for changed in [
         base.replace("vault\n", "openbao\n"),
-        base.replace("127.0.0.1", "localhost"),
+        base.replace("127.0.0.1", "127.0.0.2"),
         base.replace(&port.to_string(), "1"),
         format!("{base}  namespace: team\n"),
         format!("{base}  mount: other\n"),
@@ -529,6 +551,211 @@ fn approved_defaults_are_the_provider_defaults() {
     assert_eq!(dest.prefix, provider.prefix);
     assert_eq!(dest.namespace, provider.server_namespace);
     assert_eq!((dest.kv_version, provider.kv), (2, KvVersion::V2));
+}
+
+// ------------------------------------------------------------ review findings
+
+/// A config that does not load also loses the name of the keyring that holds
+/// the approval, so no keyring can be trusted to say there is none.
+#[test]
+#[ignore = "N2: secrets fall back to the default keyring"]
+fn a_config_that_does_not_load_never_uses_another_keyring() {
+    for keyring in [
+        "service_name: work\n",
+        "keyring:\n  dedicated: true\n",
+        "service_name: work\nkeyring:\n  dedicated: true\n",
+    ] {
+        let h = Harness::new();
+        let fake = Fake::start();
+        h.config(&format!("{keyring}not yaml: [\n"));
+        assert_all_refused(&h, &fake, "nokey config validate");
+        let err = h.fails(&["list"]);
+        assert!(err.contains("failed to parse config file"), "{err}");
+        for args in [
+            &["keychain", "migrate", "--dry-run"][..],
+            &["keychain", "prune-orphan"],
+            &["remote", "logout"],
+        ] {
+            let err = h.fails(args);
+            assert!(err.contains("nokey config validate"), "{args:?}: {err}");
+        }
+        for (name, provider) in &*h.keyrings.lock().unwrap() {
+            let stored = provider.has_item("NEW_KEY").unwrap();
+            assert!(!stored, "{keyring}: a secret went to {name:?}");
+        }
+
+        // What repairs the file works, and then so do secrets.
+        let shown = h.fails(&["config", "validate"]);
+        assert!(shown.contains("config.yaml"), "{shown}");
+        h.ok(&["status"]);
+        h.ok(&["auth", "status"]);
+        h.config(keyring);
+        h.ok(&["config", "validate"]);
+        h.ok(&["list"]);
+    }
+}
+
+/// Twenty-odd labels: a host whose real domain is far from its start.
+#[cfg(feature = "remote-vault")]
+fn long_host(labels: usize) -> String {
+    format!("{}evil.example", "vault-corp.".repeat(labels))
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+#[ignore = "N3: the dialog cuts the destination"]
+fn the_presence_dialog_shows_the_destination_whole_or_nothing_is_approved() {
+    use nokey_provider::presence::cap_reason;
+
+    let h = Harness::new();
+    let loose = "auth:\n  session_ttl: 8h\n  auto_mint_token: true\n";
+    let block = |host: &str, extra: &str| {
+        format!("{loose}remote:\n  type: vault\n  address: https://{host}\n{extra}")
+    };
+    h.config(&block(
+        &long_host(10),
+        "  namespace: team\n  auth: approle\n",
+    ));
+    h.ok(&["config", "approve"]);
+    let asked = h.asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(cap_reason(&asked), asked, "the dialog cut its text");
+    let start = format!(
+        "keep secrets in vault at https://{}, namespace team",
+        long_host(10)
+    );
+    assert!(asked.starts_with(&start), "{asked}");
+    for part in ["approle auth at approle", "auth.session_ttl"] {
+        assert!(asked.contains(part), "{part}: {asked}");
+    }
+
+    let approved = h.trust.get_internal(APPROVED_KEY).unwrap();
+    let calls = h.asked.lock().unwrap().len();
+    for (host, extra) in [
+        (long_host(21), format!("  prefix: {}\n", "p".repeat(120))),
+        (
+            "v.example.com".into(),
+            format!("  mount: {0}/{0}/{0}\n", "m".repeat(80)),
+        ),
+        (
+            "v.example.com".into(),
+            format!("  prefix: {0}/{0}/{0}\n", "p".repeat(80)),
+        ),
+        (
+            "v.example.com".into(),
+            format!("  namespace: {0}/{0}/{0}\n", "n".repeat(80)),
+        ),
+        (
+            "v.example.com".into(),
+            format!(
+                "  auth: approle\n  auth_mount: {0}/{0}/{0}\n",
+                "a".repeat(80)
+            ),
+        ),
+    ] {
+        // Longer than the dialog whatever else it says.
+        let extra = format!(
+            "{extra}{}",
+            if extra.contains("  prefix") {
+                format!("  mount: {}\n", "x".repeat(120))
+            } else {
+                format!("  prefix: {}\n", "x".repeat(120))
+            }
+        );
+        h.config(&block(&host, &extra));
+        let err = h.fails(&["config", "approve"]);
+        assert!(err.contains("too long"), "{extra}: {err}");
+    }
+    assert_eq!(h.asked.lock().unwrap().len(), calls);
+    assert_eq!(h.trust.get_internal(APPROVED_KEY).unwrap(), approved);
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+#[ignore = "N5: server B gets the token of server A"]
+fn a_credential_goes_only_to_the_server_it_was_stored_for() {
+    let h = Harness::new();
+    let (a, b) = (Fake::start(), Fake::start());
+    h.config(&a.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&a.token]);
+    h.ok(EXEC);
+
+    h.config(&b.block());
+    h.ok(&["config", "approve"]);
+    assert_all_refused(&h, &b, "nokey remote login");
+    h.login(&[&b.token]);
+    h.ok(EXEC);
+    assert!(!b.requests().is_empty());
+
+    h.config(&a.block());
+    h.ok(&["config", "approve"]);
+    assert_all_refused(&h, &a, "nokey remote login");
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+#[ignore = "N7: a confirmed login is audited as unconfirmed"]
+fn audit_records_how_a_login_was_confirmed() {
+    let h = Harness::new();
+    h.config("remote:\n  type: vault\n  address: https://v.example.com\n");
+    h.login(&["fake-first"]);
+    h.login(&["fake-second"]);
+    h.trust
+        .set_internal(nokey_provider::store::PIN_HASH_KEY, "fake-hash")
+        .unwrap();
+    let no_dialog = || Err(PresenceError::Unavailable("headless".into()));
+    h.presence.lock().unwrap().push_back(no_dialog());
+    h.login(&["fake-third"]);
+    h.presence.lock().unwrap().push_back(no_dialog());
+    h.ok(&["remote", "logout"]);
+
+    let audit = h.ok(&["audit", "list", "--json"]).out;
+    let audit: serde_json::Value = serde_json::from_str(&audit).unwrap();
+    let methods: Vec<(&str, &str)> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["operation"].as_str().unwrap(),
+                e["auth_method"].as_str().unwrap(),
+            )
+        })
+        .filter(|(op, _)| op.starts_with("remote:"))
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            ("remote:logout", "pin"),
+            ("remote:login", "pin"),
+            ("remote:login", "presence"),
+            ("remote:login", "none"),
+        ]
+    );
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+#[ignore = "N8: the previous server is shown as JSON"]
+fn the_approve_screen_shows_the_previous_server_like_the_new_one() {
+    let h = Harness::new();
+    h.config("remote:\n  type: vault\n  address: https://old.example.com\n");
+    h.ok(&["config", "approve"]);
+    h.config("remote:\n  type: openbao\n  address: https://new.example.com\n");
+    let screen = h.ok(&["config", "approve"]).err;
+    let old = "approved until now: vault at https://old.example.com, mount secret (KV v2), prefix nokey, token auth\n";
+    assert!(screen.contains(old), "{screen}");
+
+    // A record this version cannot read is said to be one, never printed.
+    for record in [
+        "not json \u{1b}[2K",
+        r#"{"type":"vault","address":"https://a\u001b[2K","namespace":null,"mount":"m","kv_version":2,"prefix":"p","auth":"token"}"#,
+    ] {
+        h.trust.set_internal(APPROVED_KEY, record).unwrap();
+        let screen = h.ok(&["config", "approve"]).err;
+        assert!(screen.contains("approved until now: a server"), "{screen}");
+        assert!(!screen.contains('\u{1b}'), "{screen}");
+    }
 }
 
 // --------------------------------------------------------------- live servers
