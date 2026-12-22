@@ -221,7 +221,12 @@ fn resolve_go_bin() -> Option<&'static Path> {
                     "NOKEY_REQUIRE_GO_ORACLE is set, but Go oracle could not be resolved: {reason}"
                 );
             }
-            eprintln!("SKIP differential_cli: {reason}");
+            // libtest captures `eprintln!` and drops it for passing tests, so a
+            // skip would look like a pass. A direct stderr write is not captured.
+            let thread = std::thread::current();
+            let test = thread.name().unwrap_or("differential_cli");
+            let line = format!("SKIP {test}: {reason}\n");
+            let _ = std::io::stderr().write_all(line.as_bytes());
             None
         }
     }
