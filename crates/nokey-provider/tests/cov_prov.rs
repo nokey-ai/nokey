@@ -823,7 +823,7 @@ fn file_prompt_cancel_and_empty_password_are_not_cached() {
 
     // Debug output names the dir and nothing else.
     let dbg = format!("{fp:?}");
-    assert!(dbg.contains("FileProvider") && !dbg.contains("pw\""));
+    assert_eq!(dbg, format!("FileProvider {{ dir: {:?} }}", dir.path()));
 }
 
 #[test]
