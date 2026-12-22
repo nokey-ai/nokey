@@ -4,7 +4,9 @@ Status: proposal, revision 3, not implemented. Written against `main` at
 `c5ef4af` (v0.12.1). Revisions 1 and 2 were each audited from an
 attacker's view in `agent-identity-audit.md`. This revision answers both
 audits; the tables at the end of section 14 map every finding to the
-change that addresses it. Revision 3 has not itself been audited.
+change that addresses it. A third audit, in the same file, found further
+problems in this revision, mostly in the brokered profile, and recommends
+not building the broker as designed. They are not addressed here.
 
 ## 1. Summary
 
