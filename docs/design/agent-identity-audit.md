@@ -526,7 +526,9 @@ Audits revision 3 of `agent-identity.md`. Revision 4 of the design
 responds to these findings and keeps the broker at the maintainer's
 choice. The fourth audit, at the end of this file, covers revision 4.
 Revision 5 takes that audit's recommendation to narrow the threat model.
-The fifth audit, at the end of this file, covers revision 5. Two reviewers contributed: the
+The fifth audit, at the end of this file, covers revision 5. Revision 6
+answers it for Linux, puts the macOS broker on hold, and has not been
+audited. Two reviewers contributed: the
 design's author, and an independent reviewer who had not seen the
 author's conclusions. Findings marked *(independent)* came from the
 second; the author re-read the cited code for P1, P9, P10 and P11 before
