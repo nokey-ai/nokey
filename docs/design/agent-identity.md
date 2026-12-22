@@ -7,7 +7,8 @@ view in `agent-identity-audit.md`. After the fourth audit the maintainer
 narrowed the threat model (section 2). This revision is rewritten around
 that decision and is shorter than revision 4 because of it. The table at
 the end of section 14 maps every audit finding to where it now stands.
-Revision 5 has not itself been audited.
+A fifth audit, in the same file, found further problems in this
+revision that are not addressed here; three need testing on a Mac.
 
 ## 1. Summary
 

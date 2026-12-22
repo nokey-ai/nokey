@@ -525,8 +525,8 @@ may not be.
 Audits revision 3 of `agent-identity.md`. Revision 4 of the design
 responds to these findings and keeps the broker at the maintainer's
 choice. The fourth audit, at the end of this file, covers revision 4.
-Revision 5 takes that audit's recommendation to narrow the threat model
-and has not been audited. Two reviewers contributed: the
+Revision 5 takes that audit's recommendation to narrow the threat model.
+The fifth audit, at the end of this file, covers revision 5. Two reviewers contributed: the
 design's author, and an independent reviewer who had not seen the
 author's conclusions. Findings marked *(independent)* came from the
 second; the author re-read the cited code for P1, P9, P10 and P11 before
@@ -1068,3 +1068,155 @@ removes the revoked-set file, its binding to the record, the locking
 rules and the anti-deletion machinery, and with them Q1, Q5 and part of
 Q6. What is left to fix is smaller and concrete: Q3 (a functional
 blocker on macOS), Q4, Q6, Q7, Q8 and Q9.
+
+---
+
+# Fifth audit: revision 5
+
+Audits revision 5 of `agent-identity.md`, with the design's author and an
+independent reviewer working separately. Attacks that revision 5 concedes
+(a process running as the human using, keeping or restoring an agent's
+grants) are not reported. R3, R4 and R7 were found by both. R1, R2, R5 and
+R6 are the reviewer's; the author re-read the cited code for R4. Nothing was run on a Mac, so every statement about macOS behaviour is
+reasoned.
+
+**Verdict: the narrowing worked for everything except the one line it
+kept, and that line does not hold on macOS as designed.** Revision 5 says
+a process running as the human must not be able to forge an approval. R1
+and R2, withheld below until tested, question that. R3 is a further route
+that revision 5 itself introduced. R4 shows the check the design relies on would also
+reject legitimate items. On Linux the design is now consistent and the
+remaining findings are ordinary ones.
+
+## High
+
+### R1 and R2. Withheld
+
+Two findings about whether an approval can be obtained on macOS without
+the presence check are withheld from this public file until they have
+been tested on a Mac. The maintainer has the details.
+
+### R3. A revoked agent's entry can be rewritten and approved unseen *(both reviewers)*
+
+*Attacker: a process running as the human. Reasoned from the design.
+Introduced by revision 5.* Section 9 says approval treats a revoked agent
+as absent. The approval digest still covers the whole file. The attacker
+adds an agent, or rewrites a revoked one with its own key and wider
+grants, and makes sure it is listed in `agents.revoked`. At the human's
+next routine approval that entry is skipped: no per-agent confirmation,
+no mention in the dialog. The attacker then deletes the line from the
+revocation file, which needs no presence. The broker now serves an
+enrolment no human confirmed. This is the conceded attacker reaching the
+one thing that was not conceded.
+
+Fix: revocation must not change what approval checks or shows. Every
+agent entry, revoked or not, gets the same validation and confirmation,
+and `unrevoke` shows the agent's current summary in its dialog.
+
+### R4. "Partition list exactly nokey's team ID" is false for legitimate items *(both reviewers)*
+
+*Code confirmed.* Before any read, `KeyringStore` runs the build-trust
+hook, and `trust_running_build`
+(`crates/nokey-provider/src/macos/buildtrust.rs`) adds the running
+build's `cdhash:` entry to every item that lacks it, for any
+certificate-signed build. Entries are only ever added. So:
+
+- existing trust items already carry extra entries and fail an exact
+  check from day one;
+- running any earlier release once, by anyone, adds its entry to the new
+  record, after which every hardened binary rejects it;
+- a build from source has no team ID at all and can never pass. Skipping
+  the check for such builds would be a bypass.
+
+The "has the file changed since your last approval" line in item 4 reads
+the old digest, which for the same reason cannot be checked, so a planted
+old digest can make the upgrade approval say "unchanged".
+
+Fix: the partition list is the wrong authenticator. State which builds the brokered profile supports, and do
+not show a line derived from an item that cannot be authenticated.
+
+## Medium
+
+### R5. The browser test refuses ordinary clients *(independent)*
+
+*Reasoned from client behaviour, not tested.* Section 7 refuses any
+request carrying `Origin`, `Referer` or a `Sec-Fetch-` header. Node's
+built-in `fetch` sends `sec-fetch-mode` on every request, and Go's HTTP
+client adds `Referer` when following a redirect. Many agents and tools
+would be refused, people would set `browser: true` everywhere, and the
+defence would be gone.
+
+Fix: refuse on `Sec-Fetch-Site` or `Sec-Fetch-Dest`, or on `Origin`;
+treat a lone `Sec-Fetch-Mode` as not a browser; strip `Referer` instead
+of refusing.
+
+### R6. Long responses cannot complete *(independent)*
+
+A response is cut at 5 minutes and `Range` is removed, so a large
+download or a long model stream can never finish or resume. A constant
+hold-back with no flush delays the end of every streamed event until the
+next arrives. Redaction changes body length, so `Content-Length` has to
+be dropped and the body re-chunked, which the design does not say. The
+existing proxy has no response redaction (`crates/nokey-proxy/src/server.rs`),
+so this is all new code.
+
+Fix: replace the fixed cut with an idle timeout, and re-run the
+revocation and expiry check every 2 seconds while a response streams,
+ending it on failure. State the added latency and the re-framing.
+
+### R7. The broker keeps serving a secret that was deleted or replaced *(both reviewers)*
+
+*Attacker: the enrolled agent. Reasoned from sections 4 and 8.* The
+broker loads secrets once and afterwards checks only the policy hash and
+the revocation file. After `nokey delete TOKEN` or `nokey set TOKEN`, it
+goes on injecting the old value until restarted, with no limit on how
+long it runs. Also, a secret deleted after approval and created again
+later is silently covered by the standing grant at the next start, and
+what happens at start when a granted secret is missing or too short is
+not specified.
+
+Fix: `set`, `delete` and `rename` append the name to a deny-only file the
+broker reads on each check; agents whose grants name it are denied until
+restart. The start dialog lists grants whose secret is missing. Give the
+broker a maximum lifetime.
+
+## Low
+
+- **R8. Contradictions and gaps.** *(independent, except the first)*
+  - Sections 1 and 3 say agents hold no long-lived credential, but the
+    `key` method is a private key in the sandbox valid for up to 90
+    days. A container that is discarded after each run loses it and
+    needs a new approval.
+  - `nokey agent enroll` is listed in section 14 and defined nowhere;
+    `agent unrevoke` is missing from the human-only list.
+  - The container row gives no socket mode. For a non-root or remapped
+    container user the socket must be connectable by others, which lets
+    any local account that can reach it hold connection slots.
+  - A malformed `agents.revoked` must deny everyone; unspecified.
+  - Revoking does not end responses already in progress.
+  - The old approval key must be overwritten at every approval,
+    including when the policy is already approved, or an approval made
+    with an old binary after a downgrade stays honoured.
+  - An older proxy still running keeps the rules it loaded at start
+    (`commands/proxy.rs`).
+
+## What held up *(checked by the independent reviewer)*
+
+- The agent and other sandboxes cannot reach the revocation file, audit
+  logs or chain heads.
+- Old binaries treat the overwritten approval key as "not approved" and
+  still need presence to approve.
+- Backup and restore drop `__nokey_` items.
+- An older parser ignores `agents:`; the strict parser rejects it.
+- A network attacker gets nothing beyond denial of service.
+
+## Recommendation
+
+1. **Stop revising on paper and test on a Mac.** R1, R2 and the planting
+   question behind Q2 can only be settled by running them. The results
+   decide whether a Mac broker is possible.
+2. **Build the broker for Linux first.** There the design is consistent:
+   a same-user process is conceded everything, so R1, R2 and R4 do not
+   apply. What remains is R3, R5, R6, R7 and R8, each with a concrete fix.
+3. **Phase 0 and the federated profile are unaffected** apart from item
+   10 and the exit criterion, which need the Mac results.
