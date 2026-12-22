@@ -597,7 +597,6 @@ fn long_host(labels: usize) -> String {
 
 #[cfg(feature = "remote-vault")]
 #[test]
-#[ignore = "N3: the dialog cuts the destination"]
 fn the_presence_dialog_shows_the_destination_whole_or_nothing_is_approved() {
     use nokey_provider::presence::cap_reason;
 
@@ -730,7 +729,6 @@ fn audit_records_how_a_login_was_confirmed() {
 
 #[cfg(feature = "remote-vault")]
 #[test]
-#[ignore = "N8: the previous server is shown as JSON"]
 fn the_approve_screen_shows_the_previous_server_like_the_new_one() {
     let h = Harness::new();
     h.config("remote:\n  type: vault\n  address: https://old.example.com\n");

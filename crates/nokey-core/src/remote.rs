@@ -63,7 +63,7 @@ impl RemoteBlock {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RemoteKind {
     Vault,
@@ -80,8 +80,8 @@ impl RemoteKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum RemoteAuth {
     Token,
     AppRole { mount: String },
@@ -89,7 +89,8 @@ pub enum RemoteAuth {
 
 /// A validated destination with every default filled in. This is what gets
 /// approved, and the provider is built from nothing else.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RemoteDestination {
     #[serde(rename = "type")]
     pub kind: RemoteKind,
@@ -328,6 +329,20 @@ pub fn approved(store: &dyn InternalKvStore) -> Result<Option<String>, StoreErro
         Err(err) if err.is_not_found() => Ok(None),
         Err(err) => Err(err),
     }
+}
+
+/// Says what `record` (from [`approved`]) approves, for the approval screen.
+#[must_use]
+pub fn describe_record(record: Option<&str>) -> String {
+    let Some(record) = record else {
+        return "the local keyring".to_string();
+    };
+    serde_json::from_str::<RemoteDestination>(record)
+        .map(|dest| dest.to_string())
+        .ok()
+        // Nothing validated the record's strings: keep escapes off the screen.
+        .filter(|text| text.chars().all(|c| c == ' ' || c.is_ascii_graphic()))
+        .unwrap_or_else(|| "a server this nokey version cannot name".to_string())
 }
 
 /// Whether `record` (from [`approved`]) approves exactly `dest`.

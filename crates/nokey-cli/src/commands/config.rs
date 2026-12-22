@@ -4,6 +4,7 @@ use clap::{Args, Subcommand};
 use nokey_core::floor::{self, ConfigFloor};
 use nokey_core::remote::RemoteDestination;
 use nokey_core::{config, policy, remote};
+use nokey_provider::presence::MAX_REASON_BYTES;
 use serde::Serialize;
 
 use crate::app::{AppContext, AuditEvent};
@@ -117,7 +118,7 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
         writeln!(
             deps.stderr,
             "\nThis changes where secrets are stored.\n  approved until now: {}\n  from now on:        {source}",
-            approved_dest.as_deref().unwrap_or("the local keyring")
+            remote::describe_record(approved_dest.as_deref())
         )?;
         if dest.is_some() {
             writeln!(
@@ -128,16 +129,28 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
     }
     writeln!(deps.stderr, "---")?;
 
-    let mut reason = if loosened.is_empty() {
+    let mut audited: Vec<String> = loosened.iter().map(ToString::to_string).collect();
+    let loosening = loosened.join(", ");
+    let reason = if dest_changed {
+        audited.push(format!("remote: {source}"));
+        // The dialog cuts a long text at the end, and says so with one mark
+        // that is easy to miss. Name the server first, and cut nothing.
+        let mut reason = format!("keep secrets in {source}");
+        if !loosened.is_empty() {
+            reason.push_str(&format!("; config.yaml also loosens {loosening}"));
+        }
+        if reason.len() > MAX_REASON_BYTES {
+            return Err(CliError::Message(format!(
+                "the remote: block is too long to show whole in the approval dialog ({} bytes, at most {MAX_REASON_BYTES}), so it cannot be approved. Shorten its address or paths",
+                reason.len()
+            )));
+        }
+        reason
+    } else if loosened.is_empty() {
         "approve the security settings in config.yaml".to_string()
     } else {
-        format!("approve config.yaml loosening {}", loosened.join(", "))
+        format!("approve config.yaml loosening {loosening}")
     };
-    let mut audited: Vec<String> = loosened.iter().map(ToString::to_string).collect();
-    if dest_changed {
-        reason.push_str(&format!(" and keep secrets in {source}"));
-        audited.push(format!("remote: {source}"));
-    }
     confirm_human(&store, &reason, false, deps)?;
     floor::store(&store, &proposed)?;
     remote::approve(&store, dest.as_ref())?;
