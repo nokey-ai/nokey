@@ -1,20 +1,36 @@
 name: CI
 
 on:
+  # No check on main is required today. If one becomes required, replace
+  # paths-ignore: a skipped workflow leaves a required check pending forever.
   push:
-    branches: [main, rust-rewrite]
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "openwiki/**"]
   pull_request:
-    branches: [main, rust-rewrite]
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "openwiki/**"]
 
 permissions:
   contents: read
 
+# A new push replaces a pull request's running CI. On main the running commit
+# finishes, so it can save its caches, and only the newest push waits.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Incremental state and full debuginfo mostly add cache size here. Line tables
+# keep file and line numbers in panic backtraces. Keep these in step with the
+# test-and-lint job in release.yml, which restores the same caches.
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   fmt:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -27,22 +43,26 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       CARGO_LLVM_COV_VERSION: "0.9.4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Cache Cargo dependencies and target
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Only main saves. Pull request caches cannot be shared, and saving them
+      # pushed the repository over its cache limit. main skips restore-keys, so
+      # a new lockfile starts clean and old artifacts do not pile up.
+      - name: Restore Cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: ${{ runner.os }}-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ matrix.os }}-
+          key: v2-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('v2-{0}-', matrix.os) || '' }}
 
       - name: Lint with clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -75,11 +95,19 @@ jobs:
       - name: Lint with remote providers enabled
         run: cargo clippy --workspace --all-targets --locked --features nokey-provider/remote-vault,nokey-provider/remote-aws-sm,nokey-cli/remote-vault,nokey-cli/remote-aws-sm -- -D warnings
 
+      # The coverage run on ubuntu already includes these two suites.
       - name: Test remote providers
+        if: matrix.os != 'ubuntu-latest'
         run: cargo test --locked -p nokey-provider --features remote-vault,remote-aws-sm --lib --test conformance --test remote_faults
 
       - name: Test nokey exec over a remote provider
+        if: matrix.os != 'ubuntu-latest'
         run: cargo test --locked -p nokey-cli --features remote-vault --test remote_exec
+
+      # Coverage enables both providers, so check here that one alone builds.
+      - name: Lint nokey-cli with only remote-vault
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo clippy -p nokey-cli --all-targets --locked --features remote-vault -- -D warnings
 
       - name: Upload coverage artifact
         if: matrix.os == 'ubuntu-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -88,8 +116,20 @@ jobs:
           name: coverage-report-rust
           path: coverage/cobertura.xml
 
+      - name: Save Cargo cache
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       CARGO_DENY_VERSION: "0.22.3"
     steps:
@@ -119,6 +159,7 @@ jobs:
 
   differential:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,27 +175,39 @@ jobs:
           go-version: "1.26.11"
           cache: false
 
-      - name: Cache Cargo dependencies and target
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: ${{ runner.os }}-differential-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-differential-
+          key: v2-differential-${{ hashFiles('**/Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'v2-differential-' || '' }}
 
       - name: Run differential tests against Go oracle
         env:
           NOKEY_REQUIRE_GO_ORACLE: "1"
         run: cargo test -p nokey-cli --test differential_cli --locked
 
+      - name: Save Cargo cache
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
   upload-coverage-rust:
     needs: test-and-lint
     if: ${{ !cancelled() && needs.test-and-lint.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       code-quality: write
