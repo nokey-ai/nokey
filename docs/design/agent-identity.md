@@ -110,8 +110,8 @@ drafts are not final and should be re-read before this ships.
   domain socket only. It terminates the agent's TLS with the existing
   name-constrained CA, applies policy and injects headers.
 - **Shim.** `nokey agent proxy` runs inside the sandbox. It listens on
-  the sandbox's loopback, authenticates to the broker with the agent's
-  key, and relays bytes. It holds no secret and makes no decision. This
+  the sandbox's loopback, authenticates to the broker (by the agent's
+  key, or by its account under `unix`), and relays bytes. It holds no secret and makes no decision. This
   exists because the current proxy accepts loopback TCP only
   (`validate_listen_addr`) and ordinary HTTP clients cannot use a proxy
   over a Unix socket.
@@ -430,7 +430,7 @@ keyring.
 | Another sandbox claims to be the agent | Key proof per connection; `unix` only for real separate accounts outside subordinate UID ranges. | Anything inside the agent's sandbox is the agent. |
 | A process running as the human acts as the agent | A separate account for the sandbox, with `unix` attestation. | With a self-run container and `key`, not prevented; stated at approval. A regression on macOS relative to today. |
 | The sandbox uses the broker to reach the network | Broker forwards only to granted literal hosts and refuses private addresses. | None known. |
-| The agent goes around nokey (Profile B) | None possible; stated. Use Profile A across a container boundary to prevent it. | By design in Profile B. |
+| The agent goes around nokey (Profile B) | None possible; stated. | By design in Profile B. No containment in CI in the first release. |
 | Config edited to redirect to a hostile backend | Federated mode from flags only; backend selection added to the config floor. | An attacker running their own command gets only what they could already get. |
 | Misdirected agent misuses its access | Literal hosts, method and path limits, rate limits, expiry, truthful summary. | Full power of the credential at the host. Limits are best effort and mean nothing on single-endpoint APIs. |
 | Value recovered through `use` | Redaction of body, headers and trailers; no ranges; no compressed responses. | Custom encodings; an upstream that issues new credentials. |
