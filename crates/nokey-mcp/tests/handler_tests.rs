@@ -592,7 +592,7 @@ async fn exec_timeout_kills_process_tree_and_grandchild_pipe_hold() {
             no_session_requester(),
             &obj(json!({
                 "command": "sh",
-                "args": ["-c", "sleep 30 & echo started; wait"],
+                "args": ["-c", "sleep 10 & echo started; wait"],
                 "timeout_seconds": 1
             })),
         )

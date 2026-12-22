@@ -175,7 +175,9 @@ fn open_macos(
 
         let mut store = KeyringStore::with_shared(provider.clone());
         if dedicated && let Some(hook) = provider.trust_build_hook() {
-            store = store.with_trust_build_hook(hook);
+            store = store
+                .with_unlock_hook(provider.unlock_hook())
+                .with_trust_build_hook(hook);
         }
         let handle = KeyringHandle::with_migrate(move || provider.migrate_all_items());
         Ok((store, handle))

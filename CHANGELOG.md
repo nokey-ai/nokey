@@ -7,14 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-22
+
+0.13.0 was tagged but never published, so this release also contains
+everything planned for it.
+
 ### Breaking Changes
 - A `policies.yaml` rule that matches but sets no `approval`, in a file with
   no top-level `approval`, now asks for approval, as `approval: always` does.
   It used to skip the prompt, so forgetting the field let a command read
   secrets silently. Only an explicit `approval: never`, on the rule or at the
   top level, skips the prompt now. If you relied on the old default, add
-  `approval: never` to those rules and run `nokey policy approve`. Proxy
-  rules are unchanged: they never prompt.
+  `approval: never` to those rules and run `nokey policy approve`. Without a
+  terminal or a dialog to ask in, the request is refused: that includes every
+  MCP request on Linux and Windows. Proxy rules are unchanged: they never
+  prompt.
+
+### Added
+- Source builds only: experimental Vault, OpenBao and AWS Secrets Manager
+  providers in `nokey-provider`, behind the `remote-vault` and
+  `remote-aws-sm` cargo features. Both are off by default and not in release
+  binaries, and no command or config setting selects them yet. The AWS one
+  doesn't sign requests, so it can't talk to AWS itself.
 
 ### Changed
 - SECURITY.md has a "Verifying Releases" section: how to check an
@@ -22,7 +36,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the macOS Developer ID signature and notarization, what `nokey update`
   checks by itself, and what Linux and Windows releases do not cover yet.
 
+### Fixed
+- macOS with the dedicated keychain: nokey unlocks the keychain with Touch ID
+  before it checks which builds each item trusts. It used to check first, so
+  whenever the keychain had locked (on sleep, or after 5 idle minutes) macOS
+  asked for the keychain password and Touch ID came second. A nokey process
+  that outlives the unlock now asks for Touch ID again instead of leaving
+  macOS to ask for the password.
+- `nokey keychain to-dedicated` and `from-dedicated` now check each copied
+  secret by reading it back from the destination keychain. They used to
+  compare it with nokey's own cached copy, so a bad write went unnoticed.
+- If saving the checkpoint fails while the old keyring audit log is moved to
+  `audit.log`, nokey now removes the partial result and tries again next
+  time. It used to leave `audit.log` without a checkpoint and never delete
+  the old copy from the keyring.
+- The proxy accepts a stored CA whose subject uses the TeletexString type
+  with printable ASCII text, instead of replacing it with a new CA. CAs that
+  nokey made were never affected.
+
 ### Security
+- With the Linux `keyctl` backend, which nokey also falls back to when no
+  Secret Service is running, any process running as you can now read the
+  keys nokey stores, including its own entries such as the PIN hash. Before,
+  only a process whose session keyring was linked to your user keyring
+  could. CI runners, and likely services and containers, lack that link, so
+  nokey could store a secret there but not read it back. Other users still
+  get no access. Keys stored before this release keep their old permissions
+  until they are stored again. If nokey can't read a secret there after
+  upgrading, run `nokey set` for it again. Replacing a secret asks for your
+  PIN; `nokey auth setup` sets one if you have none. If the PIN, the policy
+  approval or the audit key was also stored before the upgrade, nokey can't
+  read it there and refuses the change. A reboot empties the kernel keyring,
+  so you can then set the PIN, store every secret and approve the policy
+  again.
 - The Homebrew cask no longer strips the macOS quarantine flag after
   install, so Gatekeeper checks the binary on first run. Release binaries
   have been signed with Developer ID and notarized since 0.12.0, so

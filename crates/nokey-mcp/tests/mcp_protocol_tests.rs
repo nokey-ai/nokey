@@ -386,7 +386,7 @@ async fn mcp_timeout_returns_is_error_and_structured_content() {
                 "name": "exec",
                 "arguments": {
                     "command": "sh",
-                    "args": ["-c", "echo hi $K; sleep 10"],
+                    "args": ["-c", "echo hi $K; sleep 3"],
                     "timeout_seconds": 1
                 }
             }

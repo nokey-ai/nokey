@@ -1718,7 +1718,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-cli"
-version = "0.12.1"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1737,7 +1737,7 @@ dependencies = [
  "rpassword",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
@@ -1749,14 +1749,14 @@ dependencies = [
 
 [[package]]
 name = "nokey-core"
-version = "0.12.1"
+version = "0.13.1"
 dependencies = [
  "argon2",
  "base64 0.23.1",
  "chrono",
  "crypto_secretbox",
  "hex",
- "hmac 0.12.1",
+ "hmac 0.13.0",
  "proptest",
  "rand 0.10.5",
  "regex",
@@ -1766,7 +1766,7 @@ dependencies = [
  "serde_ignored",
  "serde_json",
  "serde_yaml_ng",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "subtle",
  "tempfile",
  "thiserror 2.0.21",
@@ -1775,7 +1775,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-exec"
-version = "0.12.1"
+version = "0.13.1"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -1791,14 +1791,14 @@ dependencies = [
 
 [[package]]
 name = "nokey-macos-sys"
-version = "0.12.1"
+version = "0.13.1"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "nokey-mcp"
-version = "0.12.1"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "hex",
@@ -1809,7 +1809,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1819,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-provider"
-version = "0.12.1"
+version = "0.13.1"
 dependencies = [
  "aes-gcm",
  "aes-kw",
@@ -1842,14 +1842,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
  "wiremock",
  "zeroize",
 ]
 
 [[package]]
 name = "nokey-proxy"
-version = "0.12.1"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1882,7 +1882,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-update"
-version = "0.12.1"
+version = "0.13.1"
 dependencies = [
  "flate2",
  "hex",
@@ -1890,7 +1890,7 @@ dependencies = [
  "self-replace",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
@@ -2691,9 +2691,9 @@ dependencies = [
 
 [[package]]
 name = "rmcp"
-version = "3.13.0"
+version = "3.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3649431065fbd379791432dfdf5568c27223f07b1ee12f3f911242c8766f2fe7"
+checksum = "1bc956cc52c2f4e749a22e0f8f88749ced0622a9743ea897dedc1ecf182c5036"
 dependencies = [
  "futures",
  "indexmap",
@@ -2706,7 +2706,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -2719,9 +2718,9 @@ dependencies = [
 
 [[package]]
 name = "rmcp-macros"
-version = "3.13.0"
+version = "3.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03d22c4a0b99627a9517664b6d23ca9f641cc0c1aa25a3a48d100056592874fb"
+checksum = "2db4246be2b9c4c8bfd529716053cdd6de80d682c3b0a9bd5624d74022d05d7b"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -3110,9 +3109,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "signal-hook"
-version = "0.3.18"
+version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+checksum = "49f7447afd772ca79ad17ae0a3972a6b0df0cb4b80990fd82707593e9e012a74"
 dependencies = [
  "libc",
  "signal-hook-registry",
@@ -3852,15 +3851,6 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]
