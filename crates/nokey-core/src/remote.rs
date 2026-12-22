@@ -1,0 +1,526 @@
+//! The `remote:` block of `config.yaml`: which Vault or OpenBao server holds
+//! the user secrets, and the approval that lets nokey talk to it.
+//!
+//! `config.yaml` is a file any program running as the user can rewrite. If
+//! nokey followed an edited `address`, it would hand the server credential to
+//! whoever made the edit; an edited namespace, mount or prefix would swap the
+//! secrets. So the whole destination, defaults filled in, must match the
+//! record that `nokey config approve` stored under [`APPROVED_KEY`]. Unlike
+//! the settings in [`crate::floor`], a destination has no stricter side to
+//! fall back to: any difference, a removed block included, is refused.
+
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::error::StoreError;
+use crate::trust::InternalKvStore;
+
+/// Keyring key holding the approved [`RemoteDestination`] as JSON. Absent
+/// when no remote is approved.
+pub const APPROVED_KEY: &str = "__nokey_remote_approved__";
+
+/// Keyring keys holding the server credential.
+pub const TOKEN_KEY: &str = "__nokey_remote_token__";
+pub const ROLE_ID_KEY: &str = "__nokey_remote_role_id__";
+pub const SECRET_ID_KEY: &str = "__nokey_remote_secret_id__";
+
+pub const DEFAULT_MOUNT: &str = "secret";
+pub const DEFAULT_PREFIX: &str = "nokey";
+const DEFAULT_APPROLE_MOUNT: &str = "approle";
+const MAX_PATH_BYTES: usize = 256;
+
+/// The `remote:` block as written. Every field is optional here so that
+/// [`RemoteConfig::resolve`] can name what is missing.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RemoteConfig {
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub address: Option<String>,
+    pub namespace: Option<String>,
+    pub mount: Option<String>,
+    pub kv_version: Option<u8>,
+    pub prefix: Option<String>,
+    pub auth: Option<String>,
+    pub auth_mount: Option<String>,
+}
+
+/// A `remote:` block that is present in the file, readable or not.
+///
+/// The lenient loader falls back to the default config when the file does not
+/// parse. A block that failed to parse there would look like no block, and
+/// secrets would come from the local keyring, so the error is kept instead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum RemoteBlock {
+    Parsed(RemoteConfig),
+    Invalid(String),
+}
+
+impl<'de> Deserialize<'de> for RemoteBlock {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_yaml_ng::Value::deserialize(deserializer)?;
+        Ok(match serde_yaml_ng::from_value(value) {
+            Ok(cfg) => Self::Parsed(cfg),
+            Err(e) => Self::Invalid(e.to_string()),
+        })
+    }
+}
+
+impl RemoteBlock {
+    /// Validates the block and fills in the defaults.
+    pub fn resolve(&self) -> Result<RemoteDestination, String> {
+        match self {
+            Self::Parsed(cfg) => cfg.resolve(),
+            Self::Invalid(err) => Err(format!("remote: {err}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RemoteKind {
+    Vault,
+    OpenBao,
+}
+
+impl RemoteKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Vault => "vault",
+            Self::OpenBao => "openbao",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RemoteAuth {
+    Token,
+    AppRole { mount: String },
+}
+
+/// A validated destination with every default filled in. This is what gets
+/// approved, and the provider is built from nothing else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RemoteDestination {
+    #[serde(rename = "type")]
+    pub kind: RemoteKind,
+    pub address: String,
+    pub namespace: Option<String>,
+    pub mount: String,
+    pub kv_version: u8,
+    pub prefix: String,
+    pub auth: RemoteAuth,
+}
+
+impl RemoteConfig {
+    fn resolve(&self) -> Result<RemoteDestination, String> {
+        let kind = match self.kind.as_deref().unwrap_or_default() {
+            "vault" => RemoteKind::Vault,
+            "openbao" => RemoteKind::OpenBao,
+            "" => return Err("remote.type is required (vault or openbao)".to_string()),
+            aws if aws.to_ascii_lowercase().starts_with("aws") => {
+                return Err(format!(
+                    "remote.type {aws:?} is not supported: nokey cannot sign AWS requests yet (supported: vault, openbao)"
+                ));
+            }
+            other => {
+                return Err(format!(
+                    "remote.type {other:?} is not supported (supported: vault, openbao)"
+                ));
+            }
+        };
+        let address = check_address(self.address.as_deref().unwrap_or_default())
+            .map_err(|e| format!("remote.address {e}"))?;
+        let namespace = match self.namespace.as_deref() {
+            None | Some("") => None,
+            Some(ns) => Some(check_path("namespace", ns)?),
+        };
+        let kv_version = self.kv_version.unwrap_or(2);
+        if !matches!(kv_version, 1 | 2) {
+            return Err(format!(
+                "remote.kv_version {kv_version} is invalid (1 or 2)"
+            ));
+        }
+        let auth = match (self.auth.as_deref(), self.auth_mount.as_deref()) {
+            (None | Some("token"), None) => RemoteAuth::Token,
+            (None | Some("token"), Some(_)) => {
+                return Err("remote.auth_mount applies only to auth: approle".to_string());
+            }
+            (Some("approle"), mount) => RemoteAuth::AppRole {
+                mount: check_path("auth_mount", mount.unwrap_or(DEFAULT_APPROLE_MOUNT))?,
+            },
+            (Some(_), _) => {
+                return Err("remote.auth is invalid (supported: token, approle)".to_string());
+            }
+        };
+        Ok(RemoteDestination {
+            kind,
+            address,
+            namespace,
+            mount: check_path("mount", self.mount.as_deref().unwrap_or(DEFAULT_MOUNT))?,
+            kv_version,
+            prefix: check_path("prefix", self.prefix.as_deref().unwrap_or(DEFAULT_PREFIX))?,
+            auth,
+        })
+    }
+}
+
+impl RemoteDestination {
+    /// The destination's `config.yaml` names and values, for the approval
+    /// screen.
+    #[must_use]
+    pub fn describe(&self) -> Vec<(&'static str, String)> {
+        let mut lines = vec![
+            ("remote.type", self.kind.as_str().to_string()),
+            ("remote.address", self.address.clone()),
+            (
+                "remote.namespace",
+                self.namespace.clone().unwrap_or_else(|| "(none)".into()),
+            ),
+            ("remote.mount", self.mount.clone()),
+            ("remote.kv_version", self.kv_version.to_string()),
+            ("remote.prefix", self.prefix.clone()),
+        ];
+        match &self.auth {
+            RemoteAuth::Token => lines.push(("remote.auth", "token".into())),
+            RemoteAuth::AppRole { mount } => {
+                lines.push(("remote.auth", "approle".into()));
+                lines.push(("remote.auth_mount", mount.clone()));
+            }
+        }
+        lines
+    }
+
+    fn record(&self) -> Result<String, StoreError> {
+        serde_json::to_string(self)
+            .map_err(|e| StoreError::Backend(format!("encode remote approval: {e}")))
+    }
+}
+
+/// One line that names every field, for the presence dialog and the audit log.
+impl std::fmt::Display for RemoteDestination {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} at {}", self.kind.as_str(), self.address)?;
+        if let Some(ns) = &self.namespace {
+            write!(f, ", namespace {ns}")?;
+        }
+        write!(
+            f,
+            ", mount {} (KV v{}), prefix {}",
+            self.mount, self.kv_version, self.prefix
+        )?;
+        match &self.auth {
+            RemoteAuth::Token => f.write_str(", token auth"),
+            RemoteAuth::AppRole { mount } => write!(f, ", approle auth at {mount}"),
+        }
+    }
+}
+
+/// Accepts `scheme://host[:port]` and nothing else, and returns it in one
+/// spelling. The accepted alphabet is small so that the HTTP client's URL
+/// parser cannot see another host than the one checked here and approved by
+/// the user. Errors never repeat the address: it may hold a password.
+fn check_address(raw: &str) -> Result<String, &'static str> {
+    const FORM: &str = "must be https://host or https://host:port, with no path";
+    if raw.is_empty() {
+        return Err("is required");
+    }
+    let (scheme, rest) = raw.split_once("://").ok_or(FORM)?;
+    let scheme = scheme.to_ascii_lowercase();
+    if !matches!(scheme.as_str(), "https" | "http") {
+        return Err(FORM);
+    }
+    if rest.contains('@') {
+        return Err("must not contain a user name or password");
+    }
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let (host, port, loopback) = if let Some(v6) = rest.strip_prefix('[') {
+        let (ip, port) = v6.split_once(']').ok_or(FORM)?;
+        let ip: Ipv6Addr = ip.parse().map_err(|_| FORM)?;
+        (format!("[{ip}]"), port, ip.is_loopback())
+    } else {
+        let end = rest.find(':').unwrap_or(rest.len());
+        let (host, port) = rest.split_at(end);
+        let host = host.to_ascii_lowercase();
+        let labels_ok = host.len() <= 253
+            && host.split('.').all(|label| {
+                !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            });
+        if !labels_ok {
+            return Err(FORM);
+        }
+        // URL parsers read `127.1`, `0x7f.1` or `2130706433` as IPv4.
+        let last = host.rsplit('.').next().unwrap_or_default();
+        let numeric = last.starts_with("0x") || last.chars().all(|c| c.is_ascii_digit());
+        let ip = host.parse::<Ipv4Addr>().ok();
+        if numeric && ip.is_none() {
+            return Err(FORM);
+        }
+        let loopback = host == "localhost" || ip.is_some_and(|ip| ip.is_loopback());
+        (host, port, loopback)
+    };
+    let port = match port.strip_prefix(':') {
+        None if port.is_empty() => String::new(),
+        Some(p) if p.chars().all(|c| c.is_ascii_digit()) => {
+            let p: u16 = p.parse().map_err(|_| FORM)?;
+            format!(":{p}")
+        }
+        _ => return Err(FORM),
+    };
+    if scheme == "http" && !loopback {
+        return Err("must use https (http is allowed only for a loopback address)");
+    }
+    Ok(format!("{scheme}://{host}{port}"))
+}
+
+/// Checks a `/`-separated server path against the charset the provider
+/// accepts and returns it without outer slashes.
+fn check_path(field: &str, raw: &str) -> Result<String, String> {
+    let path = raw.trim_matches('/');
+    let segment_ok = |seg: &str| {
+        seg.len() <= 128
+            && seg.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+            && seg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    };
+    if path.len() > MAX_PATH_BYTES || !path.split('/').all(segment_ok) {
+        return Err(format!(
+            "remote.{field} is not a valid server path: each segment must match [A-Za-z0-9_][A-Za-z0-9_.-]*, at most {MAX_PATH_BYTES} bytes in all"
+        ));
+    }
+    Ok(path.to_string())
+}
+
+/// Reads the approval record: JSON, or `None` when no remote is approved.
+pub fn approved(store: &dyn InternalKvStore) -> Result<Option<String>, StoreError> {
+    match store.get_internal(APPROVED_KEY) {
+        Ok(record) => Ok(Some(record)),
+        Err(err) if err.is_not_found() => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// Whether `record` (from [`approved`]) approves exactly `dest`.
+///
+/// The records are compared as text. A record from a nokey version with other
+/// fields therefore never counts as an approval of this one's.
+pub fn matches_record(
+    dest: Option<&RemoteDestination>,
+    record: Option<&str>,
+) -> Result<bool, StoreError> {
+    let want = dest.map(RemoteDestination::record).transpose()?;
+    Ok(want.as_deref() == record)
+}
+
+/// Records `dest` as approved; `None` approves the local keyring.
+pub fn approve(
+    store: &dyn InternalKvStore,
+    dest: Option<&RemoteDestination>,
+) -> Result<(), StoreError> {
+    match dest {
+        Some(dest) => store.set_internal(APPROVED_KEY, &dest.record()?),
+        None => match store.delete_internal(APPROVED_KEY) {
+            Err(err) if !err.is_not_found() => Err(err),
+            _ => Ok(()),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config;
+
+    fn resolve(yaml: &str) -> Result<RemoteDestination, String> {
+        config::parse(yaml.as_bytes())
+            .unwrap()
+            .remote
+            .expect("a remote block")
+            .resolve()
+    }
+
+    fn address(addr: &str) -> Result<String, String> {
+        resolve(&format!("remote:\n  type: vault\n  address: {addr:?}\n")).map(|d| d.address)
+    }
+
+    #[test]
+    fn minimal_block_gets_every_default() {
+        let dest =
+            resolve("remote:\n  type: openbao\n  address: https://bao.example.com:8200\n").unwrap();
+        assert_eq!(
+            dest,
+            RemoteDestination {
+                kind: RemoteKind::OpenBao,
+                address: "https://bao.example.com:8200".into(),
+                namespace: None,
+                mount: "secret".into(),
+                kv_version: 2,
+                prefix: "nokey".into(),
+                auth: RemoteAuth::Token,
+            }
+        );
+    }
+
+    #[test]
+    fn full_block_round_trips_every_field() {
+        let dest = resolve(
+            "remote:\n  type: vault\n  address: https://v.example.com/\n  namespace: team/a/\n  mount: kv\n  kv_version: 1\n  prefix: apps/nokey\n  auth: approle\n  auth_mount: ci/approle\n",
+        )
+        .unwrap();
+        assert_eq!(
+            dest.to_string(),
+            "vault at https://v.example.com, namespace team/a, mount kv (KV v1), prefix apps/nokey, approle auth at ci/approle"
+        );
+        let shown = format!("{:?}", dest.describe());
+        for value in [
+            "vault",
+            "https://v.example.com",
+            "team/a",
+            "kv",
+            "1",
+            "ci/approle",
+        ] {
+            assert!(shown.contains(&format!("{value:?}")), "{value}: {shown}");
+        }
+    }
+
+    #[test]
+    fn addresses_are_https_or_loopback_and_one_spelling() {
+        for (raw, want) in [
+            ("https://V.Example.com:8200/", "https://v.example.com:8200"),
+            ("HTTPS://v.example.com", "https://v.example.com"),
+            ("http://127.0.0.1:8200", "http://127.0.0.1:8200"),
+            ("http://localhost:8200", "http://localhost:8200"),
+            ("http://[::1]:8200", "http://[::1]:8200"),
+            ("https://10.0.0.5", "https://10.0.0.5"),
+        ] {
+            assert_eq!(address(raw).as_deref(), Ok(want), "{raw}");
+        }
+        for raw in [
+            "http://v.example.com",
+            "http://10.0.0.5:8200",
+            "http://localhost.evil.example",
+            "http://127.0.0.1.evil.example",
+            "http://[2001:db8::1]",
+        ] {
+            assert!(
+                address(raw).unwrap_err().contains("must use https"),
+                "{raw}"
+            );
+        }
+    }
+
+    /// Spellings that a URL parser could read as another host.
+    #[test]
+    fn ambiguous_addresses_are_rejected() {
+        for raw in [
+            "",
+            "v.example.com:8200",
+            "ftp://v.example.com",
+            "https://",
+            "https:///v.example.com",
+            "https://v.example.com/v1",
+            "https://v.example.com?x=1",
+            "https://v.example.com#x",
+            "http://127.0.0.1\\.evil.example",
+            "http://127.1",
+            "http://2130706433",
+            "http://0x7f.0.0.1",
+            "http://0177.0.0.1",
+            "https://v.example.com:",
+            "https://v.example.com:99999",
+            "https://v.example.com:+80",
+            "https://v%2eexample.com",
+            "https://v\u{0430}ult.example.com",
+            "https://v.example.com\n.evil.example",
+            "https://[::1",
+            "https://[::1]x",
+        ] {
+            assert!(address(raw).is_err(), "{raw:?} was accepted");
+        }
+    }
+
+    #[test]
+    fn userinfo_is_rejected_without_repeating_it() {
+        let err = address("https://user:fake-password@v.example.com").unwrap_err();
+        assert!(err.contains("user name or password"), "{err}");
+        assert!(!err.contains("fake-password"), "{err}");
+    }
+
+    #[test]
+    fn invalid_fields_name_themselves() {
+        let base = "remote:\n  type: vault\n  address: https://v.example.com\n";
+        for (extra, want) in [
+            ("  mount: ../sys\n", "remote.mount"),
+            ("  prefix: \"a b\"\n", "remote.prefix"),
+            ("  prefix: \"\"\n", "remote.prefix"),
+            ("  namespace: a//b\n", "remote.namespace"),
+            ("  namespace: \"a\\e[2K\"\n", "remote.namespace"),
+            ("  kv_version: 3\n", "remote.kv_version"),
+            ("  auth: oidc\n", "remote.auth"),
+            ("  auth_mount: x\n", "auth: approle"),
+            ("  auth: approle\n  auth_mount: a?b\n", "remote.auth_mount"),
+            ("  token: fake-token-value\n", "unknown field `token`"),
+        ] {
+            let err = resolve(&format!("{base}{extra}")).unwrap_err();
+            assert!(err.contains(want), "{extra}: {err}");
+            assert!(!err.contains("fake-token-value"), "{err}");
+        }
+        for kind in ["aws", "aws-sm", "AWS"] {
+            let err = resolve(&format!("remote:\n  type: {kind}\n")).unwrap_err();
+            assert!(err.contains("not supported"), "{err}");
+            assert!(err.contains("sign AWS requests"), "{err}");
+        }
+    }
+
+    /// The lenient loader must not turn an unreadable block into no block.
+    #[test]
+    fn unreadable_blocks_stay_present_and_fail() {
+        for yaml in [
+            "remote: {}\n",
+            "remote: false\n",
+            "remote: vault\n",
+            "remote:\n  type: [vault]\n",
+            "remote:\n  - type: vault\n",
+        ] {
+            assert!(resolve(yaml).is_err(), "{yaml}");
+            assert!(config::parse_strict(yaml.as_bytes()).is_err(), "{yaml}");
+        }
+        assert_eq!(config::parse(b"remote:\n").unwrap().remote, None);
+    }
+
+    #[test]
+    fn every_field_is_part_of_the_record() {
+        let base = "remote:\n  type: vault\n  address: https://v.example.com\n  auth: approle\n";
+        let record = resolve(base).unwrap().record().unwrap();
+        assert!(matches_record(Some(&resolve(base).unwrap()), Some(&record)).unwrap());
+        assert!(!matches_record(Some(&resolve(base).unwrap()), None).unwrap());
+        assert!(!matches_record(None, Some(&record)).unwrap());
+        assert!(matches_record(None, None).unwrap());
+        // Spelling out a default changes nothing.
+        let same = resolve(&format!("{base}  mount: secret\n  kv_version: 2\n")).unwrap();
+        assert!(matches_record(Some(&same), Some(&record)).unwrap());
+
+        for changed in [
+            base.replace("vault\n", "openbao\n"),
+            base.replace("https://v.", "https://w."),
+            base.replace("approle", "token"),
+            format!("{base}  namespace: n\n"),
+            format!("{base}  mount: m\n"),
+            format!("{base}  kv_version: 1\n"),
+            format!("{base}  prefix: p\n"),
+            format!("{base}  auth_mount: a\n"),
+        ] {
+            let dest = resolve(&changed).unwrap();
+            assert!(
+                !matches_record(Some(&dest), Some(&record)).unwrap(),
+                "{changed}"
+            );
+        }
+    }
+}

@@ -3,7 +3,9 @@ use std::path::Path;
 use std::str::FromStr as _;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use nokey_core::config::Config;
+use nokey_core::remote::{self, RemoteDestination};
 use nokey_provider::error::ProviderError;
 use nokey_provider::file::migrate::{
     default_file_backend_dir, legacy_file_backend_dir, migrate_file_backend_dir,
@@ -11,7 +13,7 @@ use nokey_provider::file::migrate::{
 use nokey_provider::file::{FileProvider, PasswordPrompt};
 use nokey_provider::memory::MemoryProvider;
 use nokey_provider::store::KeyringStore;
-use nokey_provider::traits::BackendKind;
+use nokey_provider::traits::{BackendKind, ProviderCapabilities, SecretProvider};
 use zeroize::Zeroizing;
 
 use crate::CliError;
@@ -108,9 +110,175 @@ pub fn use_biometrics(
     bio
 }
 
-/// Opens the configured keyring backend, running one-time legacy file-backend
-/// directory migration first if applicable.
+/// Opens the configured keyring backend, and the remote server for user
+/// secrets if `config.yaml` names one (see [`select_secrets`]).
+///
+/// `dedicated_override` asks for one particular macOS keychain, so user
+/// secrets then come from that keychain whatever the config says.
 pub fn open_keyring(
+    cfg: &Config,
+    dedicated_override: Option<bool>,
+    keychain_unlocked: &dyn Fn(&Path) -> bool,
+) -> Result<(KeyringStore, KeyringHandle), CliError> {
+    let (store, handle) = open_local(cfg, dedicated_override, keychain_unlocked)?;
+    if dedicated_override.is_some() {
+        return Ok((store, handle));
+    }
+    Ok((select_secrets(cfg, store), handle))
+}
+
+/// Points `local` at the remote server in `cfg.remote`, if there is one, for
+/// user secrets. Trust anchors stay in `local`.
+///
+/// When the destination is not exactly the approved one, or cannot be used,
+/// every operation on a user secret fails with the reason and nothing is sent.
+/// Opening still succeeds: `auth`, `audit`, `config approve` and `remote
+/// login` need only the trust store, and some of them are the way out.
+#[must_use]
+pub fn select_secrets(cfg: &Config, local: KeyringStore) -> KeyringStore {
+    let secrets = match remote_secrets(cfg, &local) {
+        Ok(None) => return local,
+        Ok(Some(remote)) => remote,
+        Err(reason) => Arc::new(RefusedSecrets(reason)),
+    };
+    local.with_secrets(secrets)
+}
+
+fn remote_secrets(
+    cfg: &Config,
+    local: &KeyringStore,
+) -> Result<Option<Arc<dyn SecretProvider>>, String> {
+    let Some(block) = &cfg.remote else {
+        // Removing the block switches the source of every secret, so it needs
+        // an approval too. Look for the record without reading it: the usual
+        // answer is that there is none, and that must not cost a prompt.
+        return match local.trust_store().has_item(remote::APPROVED_KEY) {
+            Ok(false) => Ok(None),
+            Ok(true) => Err(
+                "config.yaml has no remote: block, but secrets are approved to come from a remote server. Restore the block, or run 'nokey config approve' in a terminal to use the local keyring"
+                    .to_string(),
+            ),
+            Err(e) => Err(format!(
+                "cannot check whether a remote server is approved: {e}"
+            )),
+        };
+    };
+    let dest = block.resolve()?;
+    check_remote_built()?;
+    let approved = remote::approved(local)
+        .and_then(|record| remote::matches_record(Some(&dest), record.as_deref()))
+        .map_err(|e| format!("cannot read the approved remote server: {e}"))?;
+    if !approved {
+        return Err(format!(
+            "the remote: block in config.yaml ({dest}) is not approved, so nokey did not contact that server. If the block is right, run 'nokey config approve' in a terminal"
+        ));
+    }
+    build_remote(&dest, local).map(Some)
+}
+
+/// Fails in a build that has no remote provider.
+pub(crate) fn check_remote_built() -> Result<(), String> {
+    if cfg!(feature = "remote-vault") {
+        Ok(())
+    } else {
+        Err("config.yaml has a remote: block, but this nokey was not built with remote servers (cargo feature remote-vault)".to_string())
+    }
+}
+
+#[cfg(feature = "remote-vault")]
+fn build_remote(
+    dest: &RemoteDestination,
+    local: &KeyringStore,
+) -> Result<Arc<dyn SecretProvider>, String> {
+    use nokey_core::remote::{RemoteAuth, RemoteKind};
+    use nokey_provider::remote::auth::{AppRoleAuth, Authenticator, TokenAuth};
+    use nokey_provider::remote::vault::{Flavour, KvVersion, VaultKvConfig, VaultKvProvider};
+
+    let trust = local.trust_store().as_ref();
+    let auth: Result<Arc<dyn Authenticator>, ProviderError> = match &dest.auth {
+        RemoteAuth::Token => TokenAuth::from_trust_store(trust, remote::TOKEN_KEY)
+            .map(|a| Arc::new(a) as Arc<dyn Authenticator>),
+        RemoteAuth::AppRole { mount } => {
+            AppRoleAuth::from_trust_store(trust, mount, remote::ROLE_ID_KEY, remote::SECRET_ID_KEY)
+                .map(|a| Arc::new(a) as Arc<dyn Authenticator>)
+        }
+    };
+    let auth = auth.map_err(|e| {
+        if e.is_not_found() {
+            format!("no credential is stored for {dest}. Run 'nokey remote login' in a terminal")
+        } else {
+            format!("cannot read the remote server credential: {e}")
+        }
+    })?;
+    let flavour = match dest.kind {
+        RemoteKind::Vault => Flavour::Vault,
+        RemoteKind::OpenBao => Flavour::OpenBao,
+    };
+    let mut cfg = VaultKvConfig::new(&dest.address, flavour);
+    cfg.server_namespace.clone_from(&dest.namespace);
+    cfg.mount.clone_from(&dest.mount);
+    cfg.kv = match dest.kv_version {
+        1 => KvVersion::V1,
+        _ => KvVersion::V2,
+    };
+    cfg.prefix.clone_from(&dest.prefix);
+    let provider = VaultKvProvider::new(cfg, auth).map_err(|e| format!("{dest}: {e}"))?;
+    Ok(Arc::new(provider))
+}
+
+#[cfg(not(feature = "remote-vault"))]
+fn build_remote(
+    _: &RemoteDestination,
+    _: &KeyringStore,
+) -> Result<Arc<dyn SecretProvider>, String> {
+    Err("this nokey was not built with remote servers".to_string())
+}
+
+/// Stands in for a remote server nokey will not talk to: every operation
+/// fails with the reason.
+struct RefusedSecrets(String);
+
+impl RefusedSecrets {
+    fn refuse<T>(&self) -> Result<T, ProviderError> {
+        Err(ProviderError::Backend(self.0.clone()))
+    }
+}
+
+#[async_trait]
+impl SecretProvider for RefusedSecrets {
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            backend_name: "refused",
+            ..ProviderCapabilities::default()
+        }
+    }
+
+    async fn get_raw(&self, _: Option<&str>, _: &str) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+        self.refuse()
+    }
+
+    async fn set_raw(
+        &self,
+        _: Option<&str>,
+        _: &str,
+        _: &[u8],
+        _: Option<&str>,
+    ) -> Result<(), ProviderError> {
+        self.refuse()
+    }
+
+    async fn delete_raw(&self, _: Option<&str>, _: &str) -> Result<(), ProviderError> {
+        self.refuse()
+    }
+
+    async fn list_keys(&self, _: Option<&str>) -> Result<Vec<String>, ProviderError> {
+        self.refuse()
+    }
+}
+
+/// Opens the configured local backend, running one-time legacy file-backend
+/// directory migration first if applicable.
+fn open_local(
     cfg: &Config,
     dedicated_override: Option<bool>,
     keychain_unlocked: &dyn Fn(&Path) -> bool,

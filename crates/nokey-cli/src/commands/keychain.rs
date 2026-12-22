@@ -163,6 +163,10 @@ pub fn keychain_migration_pending(app: &AppContext, store: &KeyringStore, is_mac
     if dedicated_config_enabled(&app.config) {
         return 0;
     }
+    // The store lists the server's secrets, not the keychain's.
+    if app.config.remote.is_some() {
+        return 0;
+    }
     if store.is_keychain_migrated() || store.is_migrated_to_dedicated() {
         return 0;
     }
@@ -274,7 +278,14 @@ fn run_migrate(
         return Ok(());
     }
 
-    let (store, handle) = (deps.open_keyring)(&app.config, None)?;
+    // With a remote server, the keychain still holds nokey's own items. Name
+    // the keychain, so that the store lists those and not the server's.
+    let keychain = app
+        .config
+        .remote
+        .is_some()
+        .then(|| dedicated_config_enabled(&app.config));
+    let (store, handle) = (deps.open_keyring)(&app.config, keychain)?;
     let keys = app.runtime.block_on(store.all_keys())?;
 
     if keys.is_empty() {
