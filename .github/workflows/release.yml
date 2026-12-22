@@ -11,12 +11,20 @@ on:
 permissions:
   contents: read
 
+# A newer dry run of the same branch replaces the older one. A tag run is
+# never cancelled, because it could stop halfway through publishing. The event
+# name keeps a dry run started from a tag out of the real release's group.
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   fmt:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -29,20 +37,26 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    # Same profile settings as ci.yml, so the caches it saves are usable here.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Cache Cargo dependencies and target
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restore only: a cache saved by a tag or dry run is of little use to
+      # other runs, takes minutes on Windows and uses up the cache limit.
+      - name: Restore Cargo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: ${{ runner.os }}-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ matrix.os }}-
+          key: v2-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: v2-${{ matrix.os }}-
 
       - name: Lint with clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -52,6 +66,7 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       CARGO_DENY_VERSION: "0.22.3"
     steps:
@@ -77,8 +92,9 @@ jobs:
       - name: Check advisories, licenses, bans, and sources
         run: cargo deny check
 
+  # Runs alongside the gates to save time. Nothing is signed or published
+  # until they pass: sign and release both need them.
   build:
-    needs: [fmt, test-and-lint, security]
     strategy:
       fail-fast: false
       matrix:
@@ -120,11 +136,7 @@ jobs:
             ext: zip
             bin: nokey.exe
     runs-on: ${{ matrix.os }}
-    # The signing certificate and notarization key live in the "release"
-    # environment, which needs the maintainer's approval and only accepts v*
-    # tags. A dry run starts from a branch, so it does not use the
-    # environment, cannot read those secrets and signs ad-hoc.
-    environment: ${{ github.event_name == 'push' && matrix.goos == 'darwin' && 'release' || null }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -219,11 +231,101 @@ jobs:
           }
           "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=$linker" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Build release binary
+        shell: bash
+        run: cargo build --release --locked --target "${{ matrix.target }}" -p nokey-cli
+
+      - name: Verify static Linux binary
+        if: matrix.goos == 'linux'
+        shell: bash
+        run: |
+          bin_path="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          file_out=$(file "$bin_path")
+          echo "$file_out"
+          if ! grep -qE 'statically linked|static-pie linked' <<<"$file_out"; then
+            echo "::error::Expected statically linked binary for ${{ matrix.target }}, got: $file_out"
+            exit 1
+          fi
+
+      - name: Package tar.gz archive
+        if: matrix.ext == 'tar.gz' && matrix.goos != 'darwin'
+        shell: bash
+        run: |
+          mkdir -p dist stage
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "stage/${{ matrix.bin }}"
+          chmod 0755 "stage/${{ matrix.bin }}"
+          cp LICENSE README.md stage/
+          archive="nokey_${NOKEY_VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz"
+          tar -C stage -czf "dist/${archive}" "${{ matrix.bin }}" LICENSE README.md
+          tar -tzvf "dist/${archive}"
+
+      - name: Package zip archive
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist, stage | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" "stage/${{ matrix.bin }}"
+          Copy-Item LICENSE, README.md stage/
+          $archive = "nokey_${env:NOKEY_VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
+          Compress-Archive -Path "stage/*" -DestinationPath "dist/$archive" -Force
+
+      - name: Upload release archive artifact
+        if: matrix.goos != 'darwin'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/nokey_*
+          if-no-files-found: error
+
+      - name: Upload unsigned macOS binary
+        if: matrix.goos == 'darwin'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/${{ matrix.bin }}
+          if-no-files-found: error
+
+  # Signing is separate from building so the certificate and the notarization
+  # key are never on a runner that has run dependency build scripts.
+  sign:
+    needs: [fmt, test-and-lint, security, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            goos: darwin
+            goarch: arm64
+            bin: nokey
+          - target: x86_64-apple-darwin
+            goos: darwin
+            goarch: amd64
+            bin: nokey
+    runs-on: macos-latest
+    timeout-minutes: 60
+    # The signing certificate and notarization key live in the "release"
+    # environment, which needs the maintainer's approval and only accepts v*
+    # tags. A dry run starts from a branch, so it does not use the
+    # environment, cannot read those secrets and signs ad-hoc.
+    environment: ${{ github.event_name == 'push' && 'release' || null }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve release version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0-snapshot"
+          fi
+          echo "NOKEY_VERSION=$version" >> "$GITHUB_ENV"
+
       # A tag release must never fall back to ad-hoc signing or skip
       # notarization silently: that would publish binaries macOS blocks and
-      # reset keychain trust for every user. Fail before building instead.
+      # reset keychain trust for every user. Fail before signing instead.
       - name: Require signing credentials for a tag release
-        if: matrix.goos == 'darwin' && github.event_name == 'push'
+        if: github.event_name == 'push'
         shell: bash
         env:
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
@@ -242,11 +344,21 @@ jobs:
             exit 1
           fi
 
+      - name: Download unsigned macOS binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release
+
+      # Artifacts do not keep the executable bit.
+      - name: Restore executable permission
+        shell: bash
+        run: chmod 0755 "target/${{ matrix.target }}/release/${{ matrix.bin }}"
+
       # The Developer ID certificate keeps the macOS keychain trusting nokey
       # across upgrades (see scripts/sign-darwin.sh). Without MACOS_SIGN_P12,
       # as in a dry run, fall back to ad-hoc signing.
       - name: Import macOS code-signing certificate
-        if: matrix.goos == 'darwin'
         shell: bash
         env:
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
@@ -279,9 +391,8 @@ jobs:
           echo "NOKEY_SIGNING_KEYCHAIN=$kc" >> "$GITHUB_ENV"
 
       # notarytool reads the App Store Connect API key from a file. It is
-      # written readable by this user only and removed after the build.
+      # written readable by this user only and removed after signing.
       - name: Stage notarization credentials
-        if: matrix.goos == 'darwin'
         shell: bash
         env:
           MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
@@ -300,24 +411,7 @@ jobs:
             echo "NOKEY_NOTARY_ISSUER_ID=$MACOS_NOTARY_ISSUER_ID"
           } >> "$GITHUB_ENV"
 
-      - name: Build release binary
-        shell: bash
-        run: cargo build --release --locked --target "${{ matrix.target }}" -p nokey-cli
-
-      - name: Verify static Linux binary
-        if: matrix.goos == 'linux'
-        shell: bash
-        run: |
-          bin_path="target/${{ matrix.target }}/release/${{ matrix.bin }}"
-          file_out=$(file "$bin_path")
-          echo "$file_out"
-          if ! grep -qE 'statically linked|static-pie linked' <<<"$file_out"; then
-            echo "::error::Expected statically linked binary for ${{ matrix.target }}, got: $file_out"
-            exit 1
-          fi
-
       - name: Sign and verify macOS binary
-        if: matrix.goos == 'darwin'
         shell: bash
         run: |
           bin_path="target/${{ matrix.target }}/release/${{ matrix.bin }}"
@@ -327,7 +421,7 @@ jobs:
           grep -q "^Identifier=com.nokey-ai.nokey$" <<<"$verify_out"
 
       - name: Clean up temporary macOS keychain and notarization key
-        if: always() && matrix.goos == 'darwin'
+        if: always()
         shell: bash
         run: |
           rm -f "$RUNNER_TEMP/notary-${{ matrix.target }}.p8"
@@ -336,7 +430,6 @@ jobs:
           fi
 
       - name: Package tar.gz archive
-        if: matrix.ext == 'tar.gz'
         shell: bash
         run: |
           mkdir -p dist stage
@@ -347,16 +440,6 @@ jobs:
           tar -C stage -czf "dist/${archive}" "${{ matrix.bin }}" LICENSE README.md
           tar -tzvf "dist/${archive}"
 
-      - name: Package zip archive
-        if: matrix.ext == 'zip'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist, stage | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" "stage/${{ matrix.bin }}"
-          Copy-Item LICENSE, README.md stage/
-          $archive = "nokey_${env:NOKEY_VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
-          Compress-Archive -Path "stage/*" -DestinationPath "dist/$archive" -Force
-
       - name: Upload release archive artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -365,8 +448,9 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build]
+    needs: [fmt, test-and-lint, security, build, sign]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Publishing and the tap update run in the "release" environment, so they
     # wait for the maintainer's approval like the darwin signing jobs. A dry
     # run publishes nothing and stays outside it.
