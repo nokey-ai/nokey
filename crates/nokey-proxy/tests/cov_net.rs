@@ -782,7 +782,6 @@ fn parse_ca_keeps_each_subject_string_type() {
 }
 
 #[test]
-#[ignore = "bug: parse_ca can't read a TeletexString subject; x509-parser's as_str() refuses T61 (ca.rs:513)"]
 fn parse_ca_keeps_a_teletex_subject() {
     let mut dn = DistinguishedName::new();
     dn.push(
