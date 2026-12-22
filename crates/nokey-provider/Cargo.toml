@@ -45,7 +45,7 @@ nokey-macos-sys = { path = "../nokey-macos-sys" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 linux-keyutils = "0.2"
-oo7 = { version = "0.4", default-features = false, features = ["tokio", "native_crypto"] }
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Foundation"] }
