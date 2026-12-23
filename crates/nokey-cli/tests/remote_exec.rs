@@ -82,7 +82,7 @@ impl Harness {
         };
         fs::write(h.dir.path().join("policies.yaml"), POLICY).unwrap();
         approval::store(
-            &h.trust,
+            &*h.trust,
             &policy::digest(POLICY.as_bytes()),
             chrono::Utc::now(),
         )

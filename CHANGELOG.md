@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `!` if they are refused.
 
 ### Added
+- A `remote:` block in `config.yaml` keeps user secrets on a HashiCorp Vault
+  or OpenBao server. It needs a build with the `remote-vault` cargo feature,
+  which release builds do not have; any other build refuses to use secrets
+  while the block is there. The PIN, approvals and audit key stay in the local
+  keyring, as does the server credential: `nokey remote login` stores it from a
+  hidden prompt and `nokey remote logout` removes it. nokey contacts the server
+  only after `nokey config approve` has recorded the whole block. Changing or
+  removing an approved block stops every command that needs a secret until you
+  approve again.
 - `nokey policy approve` shows what changed since the version you last
   approved, and says how many rules there are and how many never ask you,
   both above the PIN prompt and in the macOS dialog. It keeps a copy of the
@@ -33,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a policy denies a request, the message no longer gives a rule to add
   or tells the reader to run `nokey policy approve`. Agents relay these
   messages, and were coaching people through widening the agent's own access.
+
+### Fixed
+- With the `remote-vault` feature, a request to an `http://` server no longer
+  goes through the proxy in `HTTP_PROXY` or `ALL_PROXY`, which would have seen
+  the token in cleartext.
 
 ## [0.13.1] - 2026-12-22
 
@@ -56,17 +70,6 @@ everything planned for it.
   `remote-aws-sm` cargo features. Both are off by default and not in release
   binaries, and no command or config setting selects them yet. The AWS one
   doesn't sign requests, so it can't talk to AWS itself.
-
-### Added
-- A `remote:` block in `config.yaml` keeps user secrets on a HashiCorp Vault
-  or OpenBao server. It needs a build with the `remote-vault` cargo feature,
-  which release builds do not have; any other build refuses to use secrets
-  while the block is there. The PIN, approvals and audit key stay in the local
-  keyring, as does the server credential: `nokey remote login` stores it from a
-  hidden prompt and `nokey remote logout` removes it. nokey contacts the server
-  only after `nokey config approve` has recorded the whole block. Changing or
-  removing an approved block stops every command that needs a secret until you
-  approve again.
 
 ### Changed
 - SECURITY.md has a "Verifying Releases" section: how to check an
@@ -111,9 +114,6 @@ everything planned for it.
   install, so Gatekeeper checks the binary on first run. Release binaries
   have been signed with Developer ID and notarized since 0.12.0, so
   Gatekeeper accepts them; stripping the flag only skipped that check.
-- With the `remote-vault` feature, a request to an `http://` server no longer
-  goes through the proxy in `HTTP_PROXY` or `ALL_PROXY`, which would have seen
-  the token in cleartext.
 
 ## [0.12.1] - 2026-12-16
 
