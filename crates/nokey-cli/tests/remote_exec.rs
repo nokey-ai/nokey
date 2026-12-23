@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use nokey_cli::keyring::select_secrets;
 use nokey_cli::{KeyringHandle, RuntimeDeps, run_cli_args};
 use nokey_core::approval::{self, RECORD_KEY};
+use nokey_core::error::StoreError;
 use nokey_core::policy;
 use nokey_core::remote::APPROVED_KEY;
 use nokey_core::trust::InternalKvStore;
@@ -748,6 +749,169 @@ fn the_approve_screen_shows_the_previous_server_like_the_new_one() {
     }
 }
 
+/// A trust store that cannot answer for one key.
+struct Unreadable {
+    inner: Arc<MemoryProvider>,
+    key: &'static str,
+}
+
+impl InternalKvStore for Unreadable {
+    fn delete_internal(&self, key: &str) -> Result<(), StoreError> {
+        self.inner.delete_internal(key)
+    }
+    fn get_internal_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
+        if key == self.key {
+            return Err(StoreError::Backend("keyring is locked".into()));
+        }
+        self.inner.get_internal_bytes(key)
+    }
+    fn set_internal_bytes(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        self.inner.set_internal_bytes(key, value)
+    }
+}
+
+impl LocalTrustStore for Unreadable {
+    fn backend_name(&self) -> &'static str {
+        "unreadable"
+    }
+}
+
+/// The names `list` returns when the approval record cannot be read.
+fn list_with_unreadable_approval(h: &Harness) -> Result<Vec<String>, String> {
+    let trust = Unreadable {
+        inner: h.trust.clone(),
+        key: APPROVED_KEY,
+    };
+    let cfg = nokey_core::config::load_from_dir(h.dir.path()).unwrap();
+    let local = KeyringStore::new(h.trust.clone(), Arc::new(trust));
+    let store = select_secrets(&cfg, None, local);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(store.list())
+        .map_err(|e| e.to_string())
+}
+
+/// "Cannot tell whether a server is approved" is not "none is".
+#[test]
+fn an_approval_that_cannot_be_checked_refuses_the_local_keyring() {
+    let h = Harness::new();
+    h.config("");
+    h.ok(&["list"]);
+    let err = list_with_unreadable_approval(&h).unwrap_err();
+    assert!(err.contains("cannot check whether"), "{err}");
+    assert!(err.contains("keyring is locked"), "{err}");
+}
+
+/// Everything else is in place, so only the check stops the request.
+#[cfg(feature = "remote-vault")]
+#[test]
+fn an_approval_that_cannot_be_read_does_not_approve() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&fake.token]);
+    h.ok(&["list"]);
+    let before = fake.requests();
+    let err = list_with_unreadable_approval(&h).unwrap_err();
+    assert!(
+        err.contains("cannot read the approved remote server"),
+        "{err}"
+    );
+    assert_eq!(fake.requests(), before);
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn proxy_start_reads_its_secrets_from_the_approved_server() {
+    use nokey_cli::app::AppContext;
+    use nokey_cli::commands::proxy::{ProxyStartArgs, run_start_with_shutdown};
+
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&fake.token]);
+
+    let (stdout, stderr) = (SharedBuf::default(), SharedBuf::default());
+    let mut deps = h.deps(&stdout, &stderr);
+    let app = AppContext::load(None, &mut deps).unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    stop.send(()).unwrap();
+    let args = ProxyStartArgs {
+        addr: "127.0.0.1:0".to_string(),
+    };
+    run_start_with_shutdown(&app, &args, &mut deps, Some(stopped)).unwrap();
+    let out = stdout.take();
+    assert!(out.contains("1 rule(s) covering 1 secret(s)"), "{out}");
+    assert!(!out.contains("remote-gh-value"), "{out}");
+    let reads: Vec<String> = fake
+        .requests()
+        .into_iter()
+        .filter(|r| r.contains("/data/"))
+        .collect();
+    assert_eq!(reads, ["GET secret/data/nokey/GITHUB_TOKEN"]);
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn mcp_tools_use_the_approved_server() {
+    use nokey_cli::commands::mcp::{KeyringOpenerFn, build_handler};
+
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&fake.token]);
+
+    let cfg = nokey_core::config::load_from_dir(h.dir.path()).unwrap();
+    let (trust, opened) = (h.trust.clone(), cfg.clone());
+    let opener: KeyringOpenerFn = Arc::new(move || {
+        let local = KeyringStore::with_shared(trust.clone());
+        Ok(select_secrets(&opened, None, local))
+    });
+    let handler = build_handler(
+        cfg,
+        h.dir.path().to_path_buf(),
+        Arc::default(),
+        opener,
+        Arc::new(|_| Box::pin(async { Ok(()) })),
+    )
+    .unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let shown = |result| serde_json::to_string(&result).unwrap();
+    let listed = shown(rt.block_on(handler.handle_list_secrets()));
+    assert!(listed.contains("GITHUB_TOKEN"), "{listed}");
+
+    #[cfg(unix)]
+    {
+        let args = serde_json::json!({
+            "command": "printenv",
+            "args": ["GITHUB_TOKEN"],
+            "only": "GITHUB_TOKEN",
+        });
+        let ran = shown(rt.block_on(handler.handle_exec(
+            tokio_util::sync::CancellationToken::new(),
+            Arc::new(nokey_mcp::approval::NoSessionRequester),
+            args.as_object().unwrap(),
+        )));
+        assert!(ran.contains("[REDACTED:GITHUB_TOKEN]"), "{ran}");
+        assert!(!ran.contains("remote-gh-value"), "{ran}");
+    }
+
+    // Each call reads the approval again, so revoking it takes effect.
+    h.trust.delete_internal(APPROVED_KEY).unwrap();
+    let before = fake.requests();
+    let refused = shown(rt.block_on(handler.handle_list_secrets()));
+    assert!(refused.contains("nokey config approve"), "{refused}");
+    assert_eq!(fake.requests(), before);
+}
+
 // --------------------------------------------------------------- live servers
 
 #[cfg(feature = "remote-vault")]
@@ -929,6 +1093,23 @@ fn choosing_another_backend_does_not_skip_the_approval() {
             assert!(err.contains(REFUSED), "{err}");
         }
     }
+    assert!(fake.requests().is_empty());
+}
+
+/// `keyring.dedicated` names a local keychain like any other config does; only
+/// the `keychain` commands may ask for one and skip the server.
+#[test]
+fn a_dedicated_keychain_does_not_skip_the_approval() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = Fake::start();
+    let config = format!("keyring:\n  dedicated: true\n{}", fake.block());
+    fs::write(config_home(home.path()).join("config.yaml"), config).unwrap();
+    let out = binary(home.path())
+        .args(["--backend", "memory", "list"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains(REFUSED), "{err}");
     assert!(fake.requests().is_empty());
 }
 
