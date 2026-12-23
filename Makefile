@@ -8,7 +8,7 @@ else
 BIN := nokey
 endif
 
-.PHONY: build test coverage lint fmt fmt-check deny check install clean help
+.PHONY: build test coverage lint lint-macos fmt fmt-check deny check install clean help
 
 build:
 	NOKEY_VERSION="$(VERSION)" NOKEY_COMMIT="$(COMMIT)" NOKEY_DATE="$(DATE)" cargo build --release --locked -p nokey-cli
@@ -30,6 +30,10 @@ coverage:
 
 lint:
 	cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# Works on any host; needs no Mac or Apple SDK.
+lint-macos:
+	scripts/lint-macos.sh
 
 fmt:
 	cargo fmt --all
@@ -59,6 +63,7 @@ help: ## Show available targets
 	@echo "  test       Run workspace tests"
 	@echo "  coverage   Run workspace tests with coverage (requires cargo-llvm-cov)"
 	@echo "  lint       Run clippy with warnings as errors"
+	@echo "  lint-macos Run clippy on the macOS code from any host"
 	@echo "  fmt        Format Rust source files"
 	@echo "  fmt-check  Check Rust source formatting"
 	@echo "  deny       Check advisories, licenses, bans, and sources (cargo-deny)"

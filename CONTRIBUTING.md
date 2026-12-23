@@ -47,6 +47,7 @@ to browse locally.
 
 - Run `make fmt` (`cargo fmt --all`) before committing
 - Run `make lint` (`cargo clippy --workspace --all-targets --locked -- -D warnings`) before submitting
+- Run `make lint-macos` if you change macOS-specific Rust code and have no Mac
 - Run `make check` to verify formatting, Clippy lints, and workspace tests
 - Run `cargo deny check` (or `make deny`) to verify dependency advisories, licenses, bans, and sources
 - Add tests for new functionality — aim to maintain or improve coverage
@@ -61,6 +62,9 @@ to browse locally.
 3. **Tests required**: All PRs must include tests and pass `make test`
 4. **Lint & format clean**: `make fmt-check` and `make lint` must pass with no issues
 5. **One concern per PR**: Keep PRs focused on a single change
+6. **macOS tests**: CI tests a PR on macOS only if it touches macOS-specific code. To ask for
+   it anyway, a maintainer adds the `test-macos` label and reruns all jobs. Every push to `main`
+   is tested on macOS
 
 ## Areas for Contribution
 

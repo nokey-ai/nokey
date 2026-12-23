@@ -37,11 +37,71 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-  test-and-lint:
+  # macOS runners are scarce, and a job that gets none within 15 minutes fails
+  # the run. A pull request asks for one only if it touches macOS-specific code
+  # or has the "test-macos" label. Labels are read live, so after adding it,
+  # rerun all jobs. Pushes to main always test on macOS.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      os: ${{ steps.plan.outputs.os }}
+    steps:
+      # For a pull request this is the merge commit, whose first parent is the
+      # base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Choose operating systems to test
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          macos=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            macos=$(scripts/needs-macos-tests.sh HEAD^1 HEAD)
+            labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')
+            if grep -qxF test-macos <<<"$labels"; then
+              macos=true
+            fi
+          fi
+          echo "Test on macOS: $macos"
+          if [ "$macos" = true ]; then
+            echo 'os=["ubuntu-latest","macos-latest","windows-latest"]' >>"$GITHUB_OUTPUT"
+          else
+            echo 'os=["ubuntu-latest","windows-latest"]' >>"$GITHUB_OUTPUT"
+          fi
+
+  # Checks the Rust code that only builds for macOS, without a macOS runner.
+  lint-macos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - name: default
+            features: ""
+          - name: remote providers
+            features: --features nokey-provider/remote-vault,nokey-provider/remote-aws-sm,nokey-cli/remote-vault,nokey-cli/remote-aws-sm
+    name: lint-macos (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint for macOS with clippy
+        run: scripts/lint-macos.sh ${{ matrix.features }}
+
+  test-and-lint:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
