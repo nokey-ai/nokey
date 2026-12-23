@@ -570,15 +570,24 @@ nokey list
 `nokey set NAME` writes `<mount>/<prefix>/NAME` with the value in the field
 `value`. Your PIN, the approvals, the audit key and the server credential stay
 in the local keyring that `default_backend` selects. `nokey remote logout`
-removes the credential from it.
+removes the credential from it. The credential belongs to the block it was
+stored for: after you change and approve the block, run `nokey remote login`
+again. nokey does not send a credential to a server it was not stored for.
 
 **Approval.** Any program running as you can edit `config.yaml`. An edited
 `address` would send your credential to another server, and an edited `mount`,
 `prefix` or `namespace` would swap your secrets. So nokey sends nothing unless
-the whole block, defaults included, is the one you approved. After any change
+the whole block, defaults included, is the one recorded as approved in the local
+keyring. After any change
 every command that needs a secret fails until you run `nokey config approve`.
 Removing an approved block counts as a change too: otherwise an edit could make
 nokey read and store secrets in the local keyring without telling you.
+
+The approval is as good as the keyring it is in. A program running as you can
+prepare another keyring with its own approval and credential, and point nokey at
+it with `NOKEY_BACKEND`, `--backend`, `service_name`, `keyring.*` or `HOME`.
+nokey then talks to that program's server. Your credential is not in that
+keyring and is not sent, but a secret you `set` would be.
 
 **Address.** It must be `https://host[:port]`, without a path, a user name or a
 password. For a server on this machine you can use `http` with an IP address:

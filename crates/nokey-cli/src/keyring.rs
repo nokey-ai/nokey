@@ -206,26 +206,23 @@ fn build_remote(
     dest: &RemoteDestination,
     local: &KeyringStore,
 ) -> Result<Arc<dyn SecretProvider>, String> {
-    use nokey_core::remote::{RemoteAuth, RemoteKind};
+    use nokey_core::remote::{Credential, RemoteAuth, RemoteKind};
     use nokey_provider::remote::auth::{AppRoleAuth, Authenticator, TokenAuth};
     use nokey_provider::remote::vault::{Flavour, KvVersion, VaultKvConfig, VaultKvProvider};
 
-    let trust = local.trust_store().as_ref();
-    let auth: Result<Arc<dyn Authenticator>, ProviderError> = match &dest.auth {
-        RemoteAuth::Token => TokenAuth::from_trust_store(trust, remote::TOKEN_KEY)
-            .map(|a| Arc::new(a) as Arc<dyn Authenticator>),
-        RemoteAuth::AppRole { mount } => {
-            AppRoleAuth::from_trust_store(trust, mount, remote::ROLE_ID_KEY, remote::SECRET_ID_KEY)
-                .map(|a| Arc::new(a) as Arc<dyn Authenticator>)
+    let credential = remote::load_credential(local, dest)
+        .map_err(|e| format!("cannot read the remote server credential: {e}"))?;
+    let auth: Arc<dyn Authenticator> = match (credential, &dest.auth) {
+        (Some(Credential::Token(token)), RemoteAuth::Token) => Arc::new(TokenAuth::new(token)),
+        (Some(Credential::AppRole { role_id, secret_id }), RemoteAuth::AppRole { mount }) => {
+            Arc::new(AppRoleAuth::new(mount, role_id, secret_id))
+        }
+        _ => {
+            return Err(format!(
+                "no credential is stored for {dest}; one stored for another server or other settings is not sent there. Run 'nokey remote login' in a terminal"
+            ));
         }
     };
-    let auth = auth.map_err(|e| {
-        if e.is_not_found() {
-            format!("no credential is stored for {dest}. Run 'nokey remote login' in a terminal")
-        } else {
-            format!("cannot read the remote server credential: {e}")
-        }
-    })?;
     let flavour = match dest.kind {
         RemoteKind::Vault => Flavour::Vault,
         RemoteKind::OpenBao => Flavour::OpenBao,

@@ -13,6 +13,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_yaml_ng::Value;
+use zeroize::Zeroizing;
 
 use crate::error::StoreError;
 use crate::trust::InternalKvStore;
@@ -21,10 +22,8 @@ use crate::trust::InternalKvStore;
 /// when no remote is approved.
 pub const APPROVED_KEY: &str = "__nokey_remote_approved__";
 
-/// Keyring keys holding the server credential.
-pub const TOKEN_KEY: &str = "__nokey_remote_token__";
-pub const ROLE_ID_KEY: &str = "__nokey_remote_role_id__";
-pub const SECRET_ID_KEY: &str = "__nokey_remote_secret_id__";
+/// Keyring key holding the [`Credential`] and the destination it is for.
+pub const CREDENTIAL_KEY: &str = "__nokey_remote_credential__";
 
 pub const DEFAULT_MOUNT: &str = "secret";
 pub const DEFAULT_PREFIX: &str = "nokey";
@@ -320,6 +319,82 @@ fn check_path(field: &str, raw: &str) -> Result<String, String> {
         ));
     }
     Ok(path.to_string())
+}
+
+/// What nokey proves its identity to the server with.
+pub enum Credential {
+    Token(Zeroizing<String>),
+    AppRole {
+        role_id: Zeroizing<String>,
+        secret_id: Zeroizing<String>,
+    },
+}
+
+/// The stored form of a [`Credential`]. One item holds both the secret and
+/// the destination, so a crash cannot leave one with the other's partner.
+#[derive(Serialize, Deserialize)]
+struct StoredCredential<S> {
+    /// The [`RemoteDestination`] record the credential was stored for.
+    destination: String,
+    token: Option<S>,
+    role_id: Option<S>,
+    secret_id: Option<S>,
+}
+
+/// Stores `credential` for `dest` and no other server.
+pub fn store_credential(
+    store: &dyn InternalKvStore,
+    dest: &RemoteDestination,
+    credential: &Credential,
+) -> Result<(), StoreError> {
+    let (token, role_id, secret_id) = match credential {
+        Credential::Token(token) => (Some(token.as_str()), None, None),
+        Credential::AppRole { role_id, secret_id } => {
+            (None, Some(role_id.as_str()), Some(secret_id.as_str()))
+        }
+    };
+    let item = StoredCredential {
+        destination: dest.record()?,
+        token,
+        role_id,
+        secret_id,
+    };
+    let json = serde_json::to_string(&item)
+        .map(Zeroizing::new)
+        .map_err(|_| StoreError::Backend("encode the credential".to_string()))?;
+    store.set_internal(CREDENTIAL_KEY, &json)
+}
+
+/// Reads the credential stored for exactly `dest`. `None` when none is stored
+/// or the stored one is for another destination.
+pub fn load_credential(
+    store: &dyn InternalKvStore,
+    dest: &RemoteDestination,
+) -> Result<Option<Credential>, StoreError> {
+    let json = match store.get_internal(CREDENTIAL_KEY) {
+        Ok(json) => Zeroizing::new(json),
+        Err(err) if err.is_not_found() => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    // The parser's own message could repeat the credential.
+    let item: StoredCredential<String> = serde_json::from_str(&json)
+        .map_err(|_| StoreError::Backend("the stored credential is not readable".to_string()))?;
+    let secret = |s: Option<String>| s.map(Zeroizing::new);
+    let (token, role_id, secret_id) = (
+        secret(item.token),
+        secret(item.role_id),
+        secret(item.secret_id),
+    );
+    if item.destination != dest.record()? {
+        return Ok(None);
+    }
+    Ok(match (&dest.auth, token, role_id, secret_id) {
+        (RemoteAuth::Token, Some(token), _, _) => Some(Credential::Token(token)),
+        (RemoteAuth::AppRole { .. }, _, Some(role_id), Some(secret_id)) => {
+            Some(Credential::AppRole { role_id, secret_id })
+        }
+        _ => None,
+    })
 }
 
 /// Reads the approval record: JSON, or `None` when no remote is approved.
@@ -618,5 +693,65 @@ mod tests {
                 assert!(!err.contains("Hunter2") && !err.contains("777"), "{err}");
             }
         }
+    }
+
+    #[derive(Default)]
+    struct Kv(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+    impl InternalKvStore for Kv {
+        fn delete_internal(&self, key: &str) -> Result<(), StoreError> {
+            self.0.lock().unwrap().remove(key);
+            Ok(())
+        }
+        fn get_internal_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
+            let items = self.0.lock().unwrap();
+            items
+                .get(key)
+                .cloned()
+                .ok_or_else(|| StoreError::NotFound(key.to_string()))
+        }
+        fn set_internal_bytes(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+            self.0.lock().unwrap().insert(key.into(), value.to_vec());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_credential_loads_only_for_its_own_destination() {
+        let base = "remote:\n  type: vault\n  address: https://a.example.com\n";
+        let token = resolve(base).unwrap();
+        let approle = resolve(&format!("{base}  auth: approle\n")).unwrap();
+        let other_mount =
+            resolve(&format!("{base}  auth: approle\n  auth_mount: other\n")).unwrap();
+        let kv = Kv::default();
+        assert!(load_credential(&kv, &token).unwrap().is_none());
+
+        let secret = |s: &str| Zeroizing::new(s.to_string());
+        store_credential(&kv, &token, &Credential::Token(secret("fake-token"))).unwrap();
+        let Some(Credential::Token(got)) = load_credential(&kv, &token).unwrap() else {
+            panic!("no token");
+        };
+        assert_eq!(got.as_str(), "fake-token");
+        assert!(load_credential(&kv, &approle).unwrap().is_none());
+
+        let ids = Credential::AppRole {
+            role_id: secret("fake-role"),
+            secret_id: secret("fake-secret"),
+        };
+        store_credential(&kv, &approle, &ids).unwrap();
+        assert!(matches!(
+            load_credential(&kv, &approle).unwrap(),
+            Some(Credential::AppRole { role_id, secret_id })
+                if role_id.as_str() == "fake-role" && secret_id.as_str() == "fake-secret"
+        ));
+        assert!(load_credential(&kv, &other_mount).unwrap().is_none());
+        assert!(load_credential(&kv, &token).unwrap().is_none());
+
+        // An unreadable item is an error that does not repeat it.
+        kv.set_internal(CREDENTIAL_KEY, "\"fake-secret\"").unwrap();
+        let Err(err) = load_credential(&kv, &token) else {
+            panic!("read a corrupt credential");
+        };
+        assert!(!err.to_string().contains("fake-secret"), "{err}");
     }
 }

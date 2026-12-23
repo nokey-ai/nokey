@@ -1,5 +1,5 @@
 use clap::{Args, Subcommand};
-use nokey_core::remote::{self, RemoteAuth};
+use nokey_core::remote::{self, Credential, RemoteAuth};
 use nokey_provider::store::KeyringStore;
 use zeroize::Zeroizing;
 
@@ -21,7 +21,7 @@ pub struct RemoteArgs {
 pub enum RemoteCommands {
     /// Store the credential for the remote server
     #[command(
-        long_about = "Read the credential from a hidden prompt and store it in the local keyring: a\ntoken, or a role ID and secret ID with auth: approle. Replacing a stored one\nasks for Touch ID, the login password or your PIN.\n\nNothing is sent to the server. nokey sends the credential when a later command\nneeds a secret, and only to the server approved with 'nokey config approve'."
+        long_about = "Read the credential from a hidden prompt and store it in the local keyring: a\ntoken, or a role ID and secret ID with auth: approle. Replacing a stored one\nasks for Touch ID, the login password or your PIN.\n\nNothing is sent to the server. nokey sends the credential when a later command\nneeds a secret, and only to the server in the remote block as it is now, once\n'nokey config approve' has approved it. After a change to the block, log in\nagain."
     )]
     Login,
     /// Remove the stored credential for the remote server
@@ -31,12 +31,6 @@ pub enum RemoteCommands {
     Logout,
 }
 
-const CREDENTIAL_KEYS: [&str; 3] = [
-    remote::TOKEN_KEY,
-    remote::ROLE_ID_KEY,
-    remote::SECRET_ID_KEY,
-];
-
 pub fn run(app: &AppContext, args: &RemoteArgs, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     check_config_loaded(&app.config).map_err(CliError::Message)?;
     match args.command {
@@ -45,14 +39,23 @@ pub fn run(app: &AppContext, args: &RemoteArgs, deps: &mut RuntimeDeps) -> Resul
     }
 }
 
-fn stored_credentials(store: &KeyringStore) -> Result<Vec<&'static str>, CliError> {
-    let mut found = Vec::new();
-    for key in CREDENTIAL_KEYS {
-        if store.trust_store().has_item(key)? {
-            found.push(key);
-        }
+fn credential_stored(store: &KeyringStore) -> Result<bool, CliError> {
+    Ok(store.trust_store().has_item(remote::CREDENTIAL_KEY)?)
+}
+
+/// Reads one value from a hidden prompt.
+fn prompt_hidden(label: &str, deps: &mut RuntimeDeps) -> Result<Zeroizing<String>, CliError> {
+    let prompt = format!("{label}: ");
+    write!(deps.stderr, "{prompt}")?;
+    deps.stderr.flush()?;
+    let raw = (deps.prompt_secret)(&prompt)
+        .map_err(|e| CliError::context("failed to read the credential", e))?;
+    writeln!(deps.stderr)?;
+    let value = Zeroizing::new(raw.trim().to_string());
+    if value.is_empty() {
+        return Err(CliError::Message(format!("{label} cannot be empty")));
     }
-    Ok(found)
+    Ok(value)
 }
 
 fn run_login(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
@@ -69,17 +72,9 @@ fn run_login(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
                 .to_string(),
         ));
     }
-    let fields: &[(&str, &str)] = match dest.auth {
-        RemoteAuth::Token => &[(remote::TOKEN_KEY, "Token")],
-        RemoteAuth::AppRole { .. } => &[
-            (remote::ROLE_ID_KEY, "Role ID"),
-            (remote::SECRET_ID_KEY, "Secret ID"),
-        ],
-    };
-
     let (store, _) = (deps.open_keyring)(&app.config, None)
         .map_err(|e| CliError::context("failed to open keyring", e))?;
-    if !stored_credentials(&store)?.is_empty() {
+    if credential_stored(&store)? {
         confirm_human(
             &store,
             "replace the stored remote server credential",
@@ -89,23 +84,14 @@ fn run_login(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     }
 
     writeln!(deps.stderr, "Credential for {dest}")?;
-    let mut values = Vec::with_capacity(fields.len());
-    for (key, label) in fields {
-        let prompt = format!("{label}: ");
-        write!(deps.stderr, "{prompt}")?;
-        deps.stderr.flush()?;
-        let raw = (deps.prompt_secret)(&prompt)
-            .map_err(|e| CliError::context("failed to read the credential", e))?;
-        writeln!(deps.stderr)?;
-        let value = Zeroizing::new(raw.trim().to_string());
-        if value.is_empty() {
-            return Err(CliError::Message(format!("{label} cannot be empty")));
-        }
-        values.push((*key, value));
-    }
-    let stored = values
-        .iter()
-        .try_for_each(|(key, value)| store.set_internal(key, value));
+    let credential = match dest.auth {
+        RemoteAuth::Token => Credential::Token(prompt_hidden("Token", deps)?),
+        RemoteAuth::AppRole { .. } => Credential::AppRole {
+            role_id: prompt_hidden("Role ID", deps)?,
+            secret_id: prompt_hidden("Secret ID", deps)?,
+        },
+    };
+    let stored = remote::store_credential(&store, &dest, &credential);
     let err_msg = stored.as_ref().err().map(ToString::to_string);
     app.record_audit(
         &store,
@@ -134,8 +120,7 @@ fn run_login(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
 fn run_logout(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     let (store, _) = (deps.open_keyring)(&app.config, None)
         .map_err(|e| CliError::context("failed to open keyring", e))?;
-    let stored = stored_credentials(&store)?;
-    if stored.is_empty() {
+    if !credential_stored(&store)? {
         writeln!(deps.stdout, "No remote server credential is stored.")?;
         return Ok(());
     }
@@ -145,7 +130,7 @@ fn run_logout(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> 
         false,
         deps,
     )?;
-    let removed = stored.iter().try_for_each(|key| store.delete_internal(key));
+    let removed = store.delete_internal(remote::CREDENTIAL_KEY);
     let err_msg = removed.as_ref().err().map(ToString::to_string);
     app.record_audit(
         &store,

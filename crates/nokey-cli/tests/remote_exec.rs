@@ -664,7 +664,6 @@ fn the_presence_dialog_shows_the_destination_whole_or_nothing_is_approved() {
 
 #[cfg(feature = "remote-vault")]
 #[test]
-#[ignore = "N5: server B gets the token of server A"]
 fn a_credential_goes_only_to_the_server_it_was_stored_for() {
     let h = Harness::new();
     let (a, b) = (Fake::start(), Fake::start());
@@ -988,9 +987,8 @@ fn binary_reads_the_approved_server_with_a_file_keyring() {
         .resolve()
         .unwrap();
     remote::approve(&keyring, Some(&dest)).unwrap();
-    keyring
-        .set_internal(remote::TOKEN_KEY, &fake.token)
-        .unwrap();
+    let token = remote::Credential::Token(Zeroizing::new(fake.token.clone()));
+    remote::store_credential(&keyring, &dest, &token).unwrap();
     approval::store(
         &keyring,
         &policy::digest(POLICY.as_bytes()),

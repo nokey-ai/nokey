@@ -123,7 +123,7 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
         if dest.is_some() {
             writeln!(
                 deps.stderr,
-                "nokey will send the credential from 'nokey remote login' to that server."
+                "nokey will send that server the credential you store for it with 'nokey remote login', and no\ncredential stored for another one."
             )?;
         }
     }
