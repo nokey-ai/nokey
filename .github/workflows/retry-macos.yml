@@ -1,0 +1,66 @@
+name: Retry macOS
+
+# GitHub cancels a job that waits 15 minutes for a runner, and macOS runners
+# are often that scarce. This reruns a run that failed for that reason alone.
+# It runs from main and never checks out the code of the run it retries.
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    # A run superseded by a newer push concludes as cancelled, not failure.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      EVENT: ${{ github.event.workflow_run.event }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+      WORKFLOW: ${{ github.event.workflow_run.name }}
+    steps:
+      - name: Rerun if the only problem was a missing runner
+        run: |
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100")
+
+          if jq -e 'any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out")' <<<"$jobs" >/dev/null; then
+            echo "A job really failed, so a rerun would fail again."
+            exit 0
+          fi
+
+          starved=false
+          for id in $(jq -r '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | .id' <<<"$jobs"); do
+            messages=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message')
+            if grep -qF "not acquired by Runner" <<<"$messages"; then
+              starved=true
+            fi
+          done
+          if [ "$starved" != true ]; then
+            echo "No job was cancelled for want of a runner."
+            exit 0
+          fi
+
+          # Rerunning an old commit would cancel or displace the newer run in
+          # its concurrency group. A release tag has a group of its own.
+          if [ "$WORKFLOW" != Release ] || [ "$EVENT" != push ]; then
+            tip=$(gh api "repos/$HEAD_REPO/git/ref/heads/$HEAD_BRANCH" --jq .object.sha) || tip=""
+            if [ "$tip" != "$HEAD_SHA" ]; then
+              echo "The branch has moved on or is gone."
+              exit 0
+            fi
+          fi
+
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+          echo "Started attempt $((ATTEMPT + 1)) of run $RUN_ID." >>"$GITHUB_STEP_SUMMARY"
