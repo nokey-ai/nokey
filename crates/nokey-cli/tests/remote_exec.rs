@@ -504,9 +504,10 @@ fn every_secret_command_works_on_the_server_and_leaks_no_credential() {
     let cfg = nokey_core::config::load_from_dir(h.dir.path()).unwrap();
     let store = select_secrets(&cfg, None, KeyringStore::with_shared(h.trust.clone()));
     let debug = format!("{cfg:?} {store:?}");
-    for shown in [&*h.printed.lock().unwrap(), &debug] {
-        assert!(!shown.contains(&fake.token), "{shown}");
-    }
+    // The messages leave the text out: on a failure it holds the token.
+    let printed = h.printed.lock().unwrap().contains(&fake.token);
+    assert!(!printed, "a command printed the token");
+    assert!(!debug.contains(&fake.token), "Debug shows the token");
 
     // Without the credential nothing is sent; replacing or removing asks.
     let asked = h.asked.lock().unwrap().len();
@@ -1156,9 +1157,16 @@ fn binary_reads_the_approved_server_with_a_file_keyring() {
     let dir = config_home(home.path());
     fs::write(dir.join("config.yaml"), fake.block()).unwrap();
     fs::write(dir.join("policies.yaml"), POLICY).unwrap();
+    let password = format!(
+        "keyring-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
     let keyring = FileProvider::new(
         dir.join("keyring"),
-        Arc::new(StaticPasswordPrompt::new("fake-password")),
+        Arc::new(StaticPasswordPrompt::new(password.as_str())),
     );
     let dest = nokey_core::config::load_from_dir(&dir)
         .unwrap()
@@ -1196,12 +1204,15 @@ fn binary_reads_the_approved_server_with_a_file_keyring() {
         }
         shown.push_str(&String::from_utf8_lossy(&buf[..n]));
         if !answered && shown.contains("password") && shown.ends_with(": ") {
-            writer.write_all(b"fake-password\n").unwrap();
+            writer
+                .write_all(format!("{password}\n").as_bytes())
+                .unwrap();
             answered = true;
         }
     }
     let status = child.wait().unwrap();
+    let leaked = shown.contains(&fake.token);
+    assert!(!leaked, "the terminal shows the token");
     assert!(status.success(), "{shown}");
     assert!(shown.contains("remote-gh-value"), "{shown}");
-    assert!(!shown.contains(&fake.token), "{shown}");
 }
