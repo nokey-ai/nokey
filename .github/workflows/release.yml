@@ -31,11 +31,13 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+  # The macOS leg runs at the end of the macOS build job, to need one runner
+  # fewer.
   test-and-lint:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     # Same profile settings as ci.yml, so the caches it saves are usable here.
@@ -93,13 +95,14 @@ jobs:
         run: cargo deny check
 
   # Runs alongside the gates to save time. Nothing is signed or published
-  # until they pass: sign and release both need them.
+  # until they pass: sign and release both need them. The macOS leg is also the
+  # macOS test gate.
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Both macOS targets share one runner. GitHub cancels a job that
+          # Both macOS targets and the macOS tests share one runner. GitHub cancels a job that
           # waits 15 minutes for a runner, macOS runners are often that
           # scarce, and one cancelled job fails the release.
           - target: aarch64-apple-darwin x86_64-apple-darwin
@@ -284,6 +287,25 @@ jobs:
           # Paths in the artifact start below target/.
           path: target/*-apple-darwin/release/nokey
           if-no-files-found: error
+          # A rerun after a failed test uploads again.
+          overwrite: true
+
+      # These come after the upload, so nothing they build or run can reach the
+      # released binaries.
+      - name: Lint with clippy (macOS)
+        if: matrix.goos == 'darwin'
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test workspace (macOS)
+        if: matrix.goos == 'darwin'
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+        # The other test jobs do not set the release build metadata.
+        run: env -u NOKEY_VERSION -u NOKEY_COMMIT -u NOKEY_DATE cargo test --workspace --locked
 
   # Signing is separate from building so the certificate and the notarization
   # key are never on a runner that has run dependency build scripts.
