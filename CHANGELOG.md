@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+- If you use a `policies.yaml`, run `nokey policy approve` once after
+  upgrading. Approvals are now kept in a new keyring record, and one made by
+  an older version is not honoured. Until you approve, `nokey exec` and
+  `nokey proxy start` refuse to run, and the MCP server applies no policy, so
+  every secret access asks for approval. Restart any proxy or MCP server that
+  was running during the upgrade. Each approval also cancels the older
+  record, so if you go back to 0.13 or earlier you have to approve there too.
+- `nokey policy approve` and `nokey config validate` refuse a `policies.yaml`
+  that could look different from what it does: one with hidden, control or
+  text-direction characters, or with YAML anchors, aliases, tags or merge
+  keys. Terminal escape sequences could hide a rule from the person approving
+  it. Write repeated values out in full, and quote values that contain `&` or
+  `!` if they are refused.
+
+### Added
+- `nokey policy approve` shows what changed since the version you last
+  approved, and says how many rules there are and how many never ask you,
+  both above the PIN prompt and in the macOS dialog. It keeps a copy of the
+  approved file in `policies.approved.yaml` for this, and ignores the copy if
+  it doesn't match the approval.
+
+### Changed
+- When a policy denies a request, the message no longer gives a rule to add
+  or tells the reader to run `nokey policy approve`. Agents relay these
+  messages, and were coaching people through widening the agent's own access.
+
 ## [0.13.1] - 2026-12-22
 
 0.13.0 was tagged but never published, so this release also contains

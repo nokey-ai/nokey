@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
+use nokey_core::approval;
 use nokey_core::config::Config;
-use nokey_core::policy::{self, DIGEST_KEY, Policy};
+use nokey_core::policy::{self, Policy};
 use nokey_provider::presence::PresenceError;
 use nokey_provider::store::KeyringStore;
 use tokio::runtime::Runtime;
@@ -321,12 +322,9 @@ pub fn invalid_auth_method(method: &str, where_str: &str) -> CliError {
 }
 
 /// Returns the approved policy SHA-256 digest stored in the keyring, or `""` if none.
+/// An approval made by an older release yields a value that matches no file.
 pub fn approved_policy_digest(store: &KeyringStore) -> Result<String, CliError> {
-    match store.get_internal(DIGEST_KEY) {
-        Ok(d) => Ok(d),
-        Err(err) if err.is_not_found() => Ok(String::new()),
-        Err(err) => Err(CliError::Store(err)),
-    }
+    Ok(approval::load(store)?.digest().to_string())
 }
 
 /// Loads `policies.yaml` only if its SHA-256 digest matches the approved digest in `store`.

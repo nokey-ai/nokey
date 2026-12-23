@@ -14,9 +14,11 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use chrono::Utc;
 #[cfg(unix)]
+use nokey_core::approval;
+#[cfg(unix)]
 use nokey_core::backup::{self, CURRENT_VERSION, Payload};
 #[cfg(unix)]
-use nokey_core::policy::{self, DIGEST_KEY};
+use nokey_core::policy;
 #[cfg(unix)]
 use nokey_provider::file::{FileProvider, StaticPasswordPrompt};
 #[cfg(unix)]
@@ -1367,8 +1369,12 @@ fn diff_phase4_help_completion_and_proxy_ca() {
                 home.config_dir().join("keyring"),
                 Arc::new(StaticPasswordPrompt::new("test-passphrase")),
             ));
-            KeyringStore::with_shared(fp)
-                .set_internal(DIGEST_KEY, &digest)
+            // Each binary reads only its own approval record. The Rust record
+            // goes in first, since storing it retires the one Go reads.
+            let store = KeyringStore::with_shared(fp);
+            approval::store(&store, &digest, chrono::Utc::now()).unwrap();
+            store
+                .set_internal(approval::LEGACY_DIGEST_KEY, &digest)
                 .unwrap();
         }
         for (label, home, bin) in [("rust", &r_home, rust_bin()), ("go", &g_home, go_bin)] {

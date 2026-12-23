@@ -34,19 +34,14 @@ fn denial_message_and_hint_name_the_command_and_secret() {
         "policy denied: command \"curl\" is not allowed to access secret \"API_KEY\""
     );
     let hint = d.hint("/etc/nokey/policies.yaml");
-    assert!(
-        hint.starts_with("To allow it, the user can add a rule to /etc/nokey/policies.yaml:"),
-        "{hint}"
-    );
-    assert!(hint.contains("commands: [\"curl\"]"), "{hint}");
-    assert!(hint.contains("secrets: [\"API_KEY\"]"), "{hint}");
-    assert!(
-        hint.ends_with("'nokey policy approve' in a terminal."),
-        "{hint}"
+    // The hint goes to an agent, so it must not say how to widen access.
+    assert_eq!(
+        hint,
+        "Only the user can change this, in /etc/nokey/policies.yaml. Tell them what was denied and why you need it; do not edit the file yourself."
     );
     assert!(
         d.hint("")
-            .contains("policies.yaml in the nokey config directory:")
+            .contains("policies.yaml in the nokey config directory.")
     );
 }
 

@@ -9,8 +9,14 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
-/// Reserved keyring key storing the approved SHA-256 hex digest of `policies.yaml`.
-pub const DIGEST_KEY: &str = "__nokey_policy_digest__";
+/// Characters that a terminal does not show, or that change how the text around
+/// them is shown. Emoji variation selectors (U+FE00 to U+FE0F) are harmless.
+static HIDDEN_CHAR_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"[[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]--[\n\t\x{FE00}-\x{FE0F}]]",
+    )
+    .expect("valid hidden character regex")
+});
 
 static SECRET_REF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\$\$|\$([A-Za-z_][A-Za-z0-9_]*)").expect("valid secret ref regex")
@@ -30,7 +36,11 @@ pub struct Denial {
 }
 
 impl Denial {
-    /// Returns an actionable hint telling the user how to allow this command+secret pair.
+    /// Returns a hint for the agent that was denied: who decides, and where.
+    ///
+    /// It deliberately gives no rule to add and no command to run. An agent
+    /// relays what it reads, and should not talk its user through widening
+    /// its own access.
     #[must_use]
     pub fn hint(&self, policy_path: &str) -> String {
         let path_display = if policy_path.is_empty() {
@@ -39,8 +49,7 @@ impl Denial {
             policy_path
         };
         format!(
-            "To allow it, the user can add a rule to {path_display}:\n  rules:\n    - commands: [{:?}]\n      secrets: [{:?}]\nand then approve the change with 'nokey policy approve' in a terminal.",
-            self.command, self.secret
+            "Only the user can change this, in {path_display}. Tell them what was denied and why you need it; do not edit the file yourself."
         )
     }
 }
@@ -381,15 +390,87 @@ pub fn load_strict(config_dir: &Path) -> Result<Option<Policy>, PolicyError> {
     parse_strict(&data).map(Some)
 }
 
-/// Strictly parses and validates policy bytes, rejecting empty input and unknown YAML keys.
+/// Rejects text that would not look the way it is applied.
+fn check_displayable(text: &str) -> Result<(), PolicyError> {
+    for m in HIDDEN_CHAR_RE.find_iter(text) {
+        // Windows line endings, and the byte order mark some editors add.
+        let crlf = m.as_str() == "\r" && text[m.end()..].starts_with('\n');
+        let bom = m.as_str() == "\u{FEFF}" && m.start() == 0;
+        if crlf || bom {
+            continue;
+        }
+        let line = text[..m.start()].matches('\n').count() + 1;
+        let code = m.as_str().chars().next().map_or(0, u32::from);
+        return Err(PolicyError::Validation(format!(
+            "line {line} contains a hidden or control character (U+{code:04X}); remove it"
+        )));
+    }
+    Ok(())
+}
+
+/// Rejects YAML anchors, aliases, tags and merge keys, which make a line mean
+/// something other than what it says.
+fn check_plain_yaml(text: &str, val: &serde_yaml_ng::Value) -> Result<(), PolicyError> {
+    use serde_yaml_ng::Value;
+
+    fn has_merge_key(val: &Value) -> bool {
+        match val {
+            Value::Sequence(items) => items.iter().any(has_merge_key),
+            Value::Mapping(map) => map
+                .iter()
+                .any(|(k, v)| k.as_str() == Some("<<") || has_merge_key(v)),
+            _ => false,
+        }
+    }
+    fn replaced(val: &Value, ch: char) -> Value {
+        match val {
+            Value::String(s) => Value::String(s.replace(ch, "_")),
+            Value::Sequence(items) => items.iter().map(|v| replaced(v, ch)).collect(),
+            Value::Mapping(map) => Value::Mapping(
+                map.iter()
+                    .map(|(k, v)| (replaced(k, ch), replaced(v, ch)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    let refuse = |what: &str| {
+        Err(PolicyError::Validation(format!(
+            "YAML {what} are not allowed in policies.yaml; write the values out, and put quotes around values that contain & or !"
+        )))
+    };
+
+    // The parser resolves anchors and standard tags without reporting them.
+    // Replacing their marker with a letter changes the document, unless every
+    // marker was ordinary text inside a value or a comment. An alias needs an
+    // anchor, so this finds those too.
+    for (marker, what) in [('&', "anchors and aliases"), ('!', "tags")] {
+        if !text.contains(marker) {
+            continue;
+        }
+        let plain = serde_yaml_ng::from_str::<Value>(&text.replace(marker, "_"));
+        if plain.ok() != Some(replaced(val, marker)) {
+            return refuse(what);
+        }
+    }
+    if has_merge_key(val) {
+        return refuse("merge keys");
+    }
+    Ok(())
+}
+
+/// Strictly parses and validates policy bytes, rejecting empty input, unknown
+/// YAML keys and anything that would not be shown faithfully for approval.
 pub fn parse_strict(data: &[u8]) -> Result<Policy, PolicyError> {
     let text =
         std::str::from_utf8(data).map_err(|e| PolicyError::Parse(format!("invalid UTF-8: {e}")))?;
+    check_displayable(text)?;
     let val: serde_yaml_ng::Value =
         serde_yaml_ng::from_str(text).map_err(|e| PolicyError::Parse(e.to_string()))?;
     if val.is_null() {
         return Err(PolicyError::Parse("EOF".to_string()));
     }
+    check_plain_yaml(text, &val)?;
     let deserializer = serde_yaml_ng::Deserializer::from_str(text);
     let mut unknown_fields = Vec::new();
     let mut pol: Policy = serde_ignored::deserialize(deserializer, |p| {
@@ -894,6 +975,84 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn parse_strict_rejects_what_cannot_be_shown() {
+        let rule = "rules:\n  - commands: [\"a&b!\", '!x & y', p&q!]\n    secrets: [\"A\"]\n";
+        for ok in [
+            rule.to_string(),
+            rule.replace('\n', "\r\n"),
+            format!("\u{FEFF}{rule}"),
+            format!("# caf\u{e9} \u{26a0}\u{fe0f} R&D!\n{rule}"),
+        ] {
+            parse_strict(ok.as_bytes()).unwrap_or_else(|e| panic!("{ok:?}: {e}"));
+        }
+        for bad in [
+            "\u{1b}[2K",
+            "\u{8}",
+            "\r",
+            "\u{7f}",
+            "\u{9b}",
+            "\u{202e}",
+            "\u{2066}",
+            "\u{200b}",
+            "\u{200d}",
+            "\u{2028}",
+            "\u{3164}",
+            "\u{e0041}",
+            "\u{FEFF}",
+        ] {
+            let err = parse_strict(format!("{rule}# {bad} x\n").as_bytes())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("hidden or control") || err.contains("parse"),
+                "{bad:?}: {err}"
+            );
+        }
+        let err = parse_strict(format!("{rule}# \u{202e}\n").as_bytes()).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "line 4 contains a hidden or control character (U+202E); remove it"
+        );
+    }
+
+    #[test]
+    fn parse_strict_rejects_indirect_yaml() {
+        for (yaml, want) in [
+            (
+                "rules:\n  - commands: &c [\"*\"]\n    secrets: *c\n",
+                "anchors and aliases",
+            ),
+            (
+                "rules:\n  - &r\n    commands: [\"a\"]\n    secrets: [\"A\"]\n  - *r\n",
+                "anchors and aliases",
+            ),
+            (
+                "rules:\n  - &r\n    commands: [\"a\"]\n    secrets: [\"A\"]\n  - &r\n    commands: [\"b\"]\n    secrets: [\"B\"]\n  - *r\n",
+                "anchors and aliases",
+            ),
+            (
+                "rules:\n  - <<: {commands: [\"a\"]}\n    secrets: [\"A\"]\n",
+                "merge keys",
+            ),
+            (
+                "rules:\n  - commands: !x [\"a\"]\n    secrets: [\"A\"]\n",
+                "tags",
+            ),
+            (
+                "rules:\n  - commands: [!!str a]\n    secrets: [\"A\"]\n",
+                "tags",
+            ),
+            (
+                "rules:\n  - commands: [&unused a]\n    secrets: [\"A\"]\n",
+                "anchors and aliases",
+            ),
+        ] {
+            let err = parse_strict(yaml.as_bytes()).unwrap_err().to_string();
+            assert!(err.contains(want), "{yaml}: {err}");
+        }
+    }
 
     #[test]
     fn path_match_semantics_match_go() {

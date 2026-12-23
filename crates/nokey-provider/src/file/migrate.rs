@@ -9,6 +9,7 @@ use crate::error::ProviderError;
 pub const RESERVED_CONFIG_FILES: &[&str] = &[
     "config.yaml",
     "policies.yaml",
+    "policies.approved.yaml",
     "audit.log",
     "audit.lock",
     "chain_head.json",
@@ -231,6 +232,7 @@ mod tests {
         write_file(&old.join("SECRET_B"), "ciphertext-B");
         write_file(&old.join("config.yaml"), "redact_by_default: false\n");
         write_file(&old.join("policies.yaml"), "approval: never\n");
+        write_file(&old.join("policies.approved.yaml"), "approval: never\n");
         write_file(&old.join("audit.log"), "<log>\n");
         write_file(&old.join("audit.lock"), "");
         write_file(&old.join("chain_head.json"), "{}\n");
@@ -247,6 +249,7 @@ mod tests {
         for kept in [
             "config.yaml",
             "policies.yaml",
+            "policies.approved.yaml",
             "audit.log",
             "audit.lock",
             "chain_head.json",

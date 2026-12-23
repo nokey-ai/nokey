@@ -11,12 +11,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use nokey_cli::gate;
 use nokey_cli::{CliError, KeyringHandle, RuntimeDeps, run_cli_args};
+use nokey_core::approval::{self, RECORD_KEY};
 use nokey_core::audit::AuditContext;
 use nokey_core::auth::{AuthError, PIN_HASH_KEY, hash_pin_argon2id};
 use nokey_core::config::Config;
 use nokey_core::error::StoreError;
 use nokey_core::floor::FLOOR_KEY;
-use nokey_core::policy::{self, DIGEST_KEY};
+use nokey_core::policy;
 use nokey_core::session;
 use nokey_core::trust::InternalKvStore;
 use nokey_exec::ExecError;
@@ -255,9 +256,12 @@ impl Harness {
 
     fn write_and_approve_policy(&self, yaml: &str) {
         fs::write(self.path("policies.yaml"), yaml).unwrap();
-        self.store()
-            .set_internal(DIGEST_KEY, &policy::digest(yaml.as_bytes()))
-            .unwrap();
+        approval::store(
+            &self.store(),
+            &policy::digest(yaml.as_bytes()),
+            chrono::Utc::now(),
+        )
+        .unwrap();
     }
 
     fn set_pin(&self) -> String {
@@ -615,7 +619,7 @@ fn approved_policy_digest_and_policy_approved_fail_closed() {
     h.provider
         .faults()
         .fail_internal_get
-        .insert(DIGEST_KEY.into());
+        .insert(RECORD_KEY.into());
     let err = gate::approved_policy_digest(&store).unwrap_err();
     assert!(err.to_string().contains("injected read failure"), "{err}");
     let err = gate::load_approved_policy(&store, h.dir.path()).unwrap_err();
@@ -660,7 +664,7 @@ fn exec_refuses_when_policy_state_cannot_be_trusted() {
     h.provider
         .faults()
         .fail_internal_get
-        .insert(DIGEST_KEY.into());
+        .insert(RECORD_KEY.into());
     let (code, _, err) = h.run(&exec);
     assert_eq!(code, 1);
     assert!(
@@ -1238,7 +1242,10 @@ fn policy_approve_shows_unterminated_file_and_handles_store_errors() {
     let digest = policy::digest(yaml.as_bytes());
     assert_eq!(
         reason,
-        format!("approve policies.yaml (sha256 {})", &digest[..12])
+        format!(
+            "approve policies.yaml with 1 command rule (1 never asking you) and 0 proxy rules (sha256 {})",
+            &digest[..12]
+        )
     );
 
     // Removing an approved policy when the digest has vanished concurrently.
@@ -1246,7 +1253,7 @@ fn policy_approve_shows_unterminated_file_and_handles_store_errors() {
     h.provider
         .faults()
         .internal_delete_not_found
-        .insert(DIGEST_KEY.into());
+        .insert(RECORD_KEY.into());
     let (code, out, _) = h.run(&["policy", "approve"]);
     assert_eq!(code, 0);
     assert!(out.contains("Approved running without"), "{out}");
@@ -1256,12 +1263,12 @@ fn policy_approve_shows_unterminated_file_and_handles_store_errors() {
     h.provider
         .faults()
         .fail_internal_delete
-        .insert(DIGEST_KEY.into());
+        .insert(RECORD_KEY.into());
     let (code, out, err) = h.run(&["policy", "approve"]);
     assert_eq!(code, 1);
     assert!(err.contains("injected delete failure"), "{err}");
     assert!(!out.contains("Approved"));
-    assert_eq!(h.store().get_internal(DIGEST_KEY).unwrap(), digest);
+    assert_eq!(approval::load(&h.store()).unwrap().digest(), digest);
     h.provider.faults().fail_internal_delete.clear();
 
     // policies.yaml that cannot be read (a directory).
@@ -1274,6 +1281,91 @@ fn policy_approve_shows_unterminated_file_and_handles_store_errors() {
     let (code, _, err) = h.run(&["policy", "approve"]);
     assert_eq!(code, 1);
     assert!(err.contains("failed to open keyring"), "{err}");
+}
+
+#[test]
+fn an_older_releases_approval_has_to_be_given_again() {
+    let mut h = Harness::new();
+    h.set_secret("API_KEY", "v");
+    let digest = policy::digest(ECHO_POLICY.as_bytes());
+    let legacy = |h: &Harness| h.store().get_internal(approval::LEGACY_DIGEST_KEY).unwrap();
+    fs::write(h.path("policies.yaml"), ECHO_POLICY).unwrap();
+    h.store()
+        .set_internal(approval::LEGACY_DIGEST_KEY, &digest)
+        .unwrap();
+
+    let exec = ["exec", "--yes", "--only", "API_KEY", "--", "echo", "hi"];
+    let (code, _, err) = h.run(&exec);
+    assert_eq!(code, 1);
+    assert!(err.contains("has not been approved"), "{err}");
+
+    let (code, _, err) = h.run(&["policy", "approve"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("approve the policy once more"), "{err}");
+    assert!(err.contains(ECHO_POLICY), "{err}");
+    assert_eq!(legacy(&h), approval::RETIRED);
+    assert!(gate::policy_approved(&h.store(), h.dir.path()));
+
+    // An older release approves again: the next run here retires that too.
+    h.store()
+        .set_internal(approval::LEGACY_DIGEST_KEY, &digest)
+        .unwrap();
+    let prompts = h.st().presence_calls.len();
+    let (code, out, _) = h.run(&["policy", "approve"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("already approved"), "{out}");
+    assert_eq!(h.st().presence_calls.len(), prompts);
+    assert_eq!(legacy(&h), approval::RETIRED);
+
+    // Deleting a policy only an older release approved does not lift its rules.
+    let mut h = Harness::new();
+    h.set_secret("API_KEY", "v");
+    h.store()
+        .set_internal(approval::LEGACY_DIGEST_KEY, &digest)
+        .unwrap();
+    let (code, _, err) = h.run(&exec);
+    assert_eq!(code, 1);
+    assert!(err.contains("was removed after it was approved"), "{err}");
+}
+
+#[test]
+fn policy_approve_shows_what_changed() {
+    let mut h = Harness::new();
+    let before = "rules:\n  - commands: [\"echo\"]\n    secrets: [\"A\"]\n";
+    fs::write(h.path("policies.yaml"), before).unwrap();
+    let (code, _, err) = h.run(&["policy", "approve"]);
+    assert_eq!(code, 0);
+    assert!(err.contains("no earlier approved version"), "{err}");
+
+    let after = format!("{before}    approval: never\n");
+    fs::write(h.path("policies.yaml"), &after).unwrap();
+    let (code, _, err) = h.run(&["policy", "approve"]);
+    assert_eq!(code, 0);
+    assert!(
+        err.contains("Changes since you last approved it:\n")
+            && err.contains("\n+     approval: never\n"),
+        "{err}"
+    );
+    assert!(
+        err.contains("This policy has 1 command rule (1 never asking you) and 0 proxy rules."),
+        "{err}"
+    );
+
+    // A copy someone edited to match the new file is not used to hide the change.
+    let wider = after.replace("echo", "*");
+    fs::write(h.path("policies.yaml"), &wider).unwrap();
+    fs::write(h.path("policies.approved.yaml"), &wider).unwrap();
+    let (code, _, err) = h.run(&["policy", "approve"]);
+    assert_eq!(code, 0);
+    assert!(err.contains("no earlier approved version"), "{err}");
+
+    // A file that would not be shown as it is applied never reaches the prompt.
+    let prompts = h.st().presence_calls.len();
+    fs::write(h.path("policies.yaml"), format!("{wider}# \u{1b}[2K\n")).unwrap();
+    let (code, _, err) = h.run(&["policy", "approve"]);
+    assert_eq!(code, 1);
+    assert!(!err.contains('\u{1b}'), "{err:?}");
+    assert_eq!(h.st().presence_calls.len(), prompts);
 }
 
 // ---------------------------------------------------------------------------
@@ -1379,7 +1471,7 @@ fn exec_prompt_and_policy_output_write_failures_fail_closed() {
     assert!(h.st().presence_calls.is_empty());
     assert!(
         h.store()
-            .get_internal(DIGEST_KEY)
+            .get_internal(RECORD_KEY)
             .unwrap_err()
             .is_not_found()
     );

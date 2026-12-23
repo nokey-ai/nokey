@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
 use nokey_cli::{KeyringHandle, RuntimeDeps, StaleTouchIdInfo, run_cli_args};
+use nokey_core::approval::{self, RECORD_KEY};
 use nokey_core::audit::AuditContext;
 use nokey_core::auth::{self, FAILURE_KEY, hash_pin_argon2id};
 use nokey_core::backup::{self, CURRENT_VERSION, Payload};
-use nokey_core::policy::{self, DIGEST_KEY};
+use nokey_core::policy;
 use nokey_core::session;
 use nokey_provider::file::{FileProvider, StaticPasswordPrompt};
 use nokey_provider::memory::MemoryProvider;
@@ -146,7 +147,7 @@ impl TestHarness {
         let path = self.config_dir.path().join("policies.yaml");
         fs::write(&path, yaml).unwrap();
         let digest = policy::digest(yaml.as_bytes());
-        self.store().set_internal(DIGEST_KEY, &digest).unwrap();
+        approval::store(&self.store(), &digest, chrono::Utc::now()).unwrap();
     }
 
     fn set_pin(&self, pin: &str) -> String {
@@ -541,7 +542,7 @@ fn policy_approve_lifecycle_validation_and_removal() {
         .push_back(Err(PresenceError::Cancelled));
     let (code, _, _) = h.run(&["policy", "approve"]);
     assert_eq!(code, 1);
-    assert!(h.store().get_internal(DIGEST_KEY).is_err());
+    assert!(h.store().get_internal(RECORD_KEY).is_err());
 
     // 4. Valid policy, approved -> stores digest & records stderr preview
     let (code, out, err) = h.run(&["policy", "approve"]);
@@ -549,7 +550,7 @@ fn policy_approve_lifecycle_validation_and_removal() {
     assert!(out.contains("Approved"));
     assert!(err.contains("sha256 "));
     assert_eq!(
-        h.store().get_internal(DIGEST_KEY).unwrap(),
+        approval::load(&h.store()).unwrap().digest(),
         policy::digest(valid_yaml.as_bytes())
     );
 
@@ -567,7 +568,7 @@ fn policy_approve_lifecycle_validation_and_removal() {
     assert!(out.contains("Approved running without"));
     assert!(
         h.store()
-            .get_internal(DIGEST_KEY)
+            .get_internal(RECORD_KEY)
             .unwrap_err()
             .is_not_found()
     );
@@ -1160,9 +1161,12 @@ fn exec_pin_session_ticket_and_file_provider_integration() {
 
     let pol_yaml = "rules:\n  - commands: [\"printenv\"]\n    secrets: [\"FILE_SECRET\"]\n    approval: never\n";
     fs::write(dir.path().join("policies.yaml"), pol_yaml).unwrap();
-    store
-        .set_internal(DIGEST_KEY, &policy::digest(pol_yaml.as_bytes()))
-        .unwrap();
+    approval::store(
+        &store,
+        &policy::digest(pol_yaml.as_bytes()),
+        chrono::Utc::now(),
+    )
+    .unwrap();
 
     let auth_calls = Arc::new(Mutex::new(0usize));
     let captured = Arc::new(Mutex::new(Vec::new()));

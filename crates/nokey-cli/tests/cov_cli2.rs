@@ -15,11 +15,12 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use nokey_cli::app::AppContext;
 use nokey_cli::{CliError, KeyringHandle, RuntimeDeps, StaleTouchIdInfo, run_cli_args};
+use nokey_core::approval;
 use nokey_core::audit::AuditContext;
 use nokey_core::auth::{AuthError, hash_pin_argon2id};
 use nokey_core::config::Config;
 use nokey_core::error::StoreError;
-use nokey_core::policy::{self, DIGEST_KEY};
+use nokey_core::policy;
 use nokey_core::trust::InternalKvStore;
 use nokey_provider::error::ProviderError;
 use nokey_provider::memory::MemoryProvider;
@@ -274,9 +275,12 @@ impl Harness {
 
     fn write_and_approve_policy(&self, yaml: &str) {
         self.write_policy(yaml);
-        self.store()
-            .set_internal(DIGEST_KEY, &policy::digest(yaml.as_bytes()))
-            .unwrap();
+        approval::store(
+            &self.store(),
+            &policy::digest(yaml.as_bytes()),
+            chrono::Utc::now(),
+        )
+        .unwrap();
     }
 
     fn set_pin(&self, pin: &str) {

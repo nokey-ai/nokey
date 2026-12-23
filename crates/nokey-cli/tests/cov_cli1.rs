@@ -9,12 +9,13 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use nokey_cli::{CliError, KeyringHandle, RuntimeDeps, run_cli_args};
+use nokey_core::approval::{self, RECORD_KEY};
 use nokey_core::audit::AuditContext;
 use nokey_core::auth::hash_pin_argon2id;
 use nokey_core::config;
 use nokey_core::error::StoreError;
 use nokey_core::floor::{self, ConfigFloor};
-use nokey_core::policy::{self, DIGEST_KEY};
+use nokey_core::policy;
 use nokey_core::trust::InternalKvStore;
 use nokey_provider::error::ProviderError;
 use nokey_provider::memory::MemoryProvider;
@@ -182,9 +183,12 @@ impl Harness {
 
     fn write_and_approve_policy(&self, yaml: &str) {
         self.write("policies.yaml", yaml);
-        self.store()
-            .set_internal(DIGEST_KEY, &policy::digest(yaml.as_bytes()))
-            .unwrap();
+        approval::store(
+            &self.store(),
+            &policy::digest(yaml.as_bytes()),
+            chrono::Utc::now(),
+        )
+        .unwrap();
     }
 
     fn deps(&self) -> RuntimeDeps {
@@ -411,7 +415,7 @@ fn list_names_sorted_never_values() {
     let h = Harness::new();
     h.set_secret("ZED", "zed-value-1");
     h.set_secret("ALPHA", "alpha-value-2");
-    h.store().set_internal(DIGEST_KEY, "abc").unwrap();
+    h.store().set_internal(RECORD_KEY, "abc").unwrap();
 
     let (code, out, _) = h.run(&["list"]);
     assert_eq!(code, 0);
