@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6f67d4eda514e80d8f4b3fb74584c36322f7bbfea57bd3b3c88885454810644f",
+  "pageVersion": "sha256:b1919ef74b6666e882b93f04e7918a541fdffbe6a8ce344e10666b4511b35403",
   "claims": [
     {
       "id": "claim_107834ec1e5f4f65874afe13bfe8ce91",
       "statement": "The global --backend flag selects the keyring backend for every command, overriding NOKEY_BACKEND and config default_backend.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/app.rs#L134-L143",
+          "resource": "repo://crates/nokey-cli/src/app.rs#L143-L152",
           "version": "repo-lines-v1:sha256:cccb0d68c4423e7e8ea5d1d3236ed714492ed3ea868b31f3cd562416514826dc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjN2U3MmU5YTk1MDFjYzdiMTEyZGEyNzM5ZjNmNGMzZGJjNGIxNzBlODdhNGQ3MmYxYzFlYjRlZWE4YTNkZDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0NWE3Y2VjYmYxZWEyYzdiNTIwNTlmMDNhZDkwNjU2YmQwMmU5M2QxODFkNTMwNmFiMDYxZDdmMTFlNDZlYmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0M2E2ZWRlOTM2OGZhZTkyMDIyNDJmYjBlNTkxZWMzNWQwNDM3MDk5MjE3ZGRlMTQyZTJhZGMxZWI2ZjEzYjEifQ"
         },
         {
-          "resource": "repo://crates/nokey-cli/src/app.rs#L23-L30",
+          "resource": "repo://crates/nokey-cli/src/app.rs#L25-L32",
           "version": "repo-lines-v1:sha256:547fd8b597eff734263ef2b041584a11712eec9802a24a1c02fd988bdeb723d2:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjZjMDcxOTBmNmM4NjE1OTg3Zjc1YzdjYTQ0ZTIxMWJiNTJkMTFlNWU1MThmMDdjOTQ4NzlhYTQ0ZGIxMDZmYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmEwNjVlYzQ3MDMxOGJjYzRjZTQwMjkzNWIyZTE3Y2M4NGFjZmU5MjUwMDNjYjMzMDIyOTczZjk0NWMwZmVjMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjNlODhlNzljNzFiOWUwNzk2YzM2ZDk2MTkzOWNlZThmMzY4MzVhOTMwYzg2NTEzZmZmZWE3YTQ5ZmVkMTI0ZiJ9"
         }
       ]
@@ -37,7 +37,7 @@
           "version": "repo-lines-v1:sha256:303d24d9dc0a98c0bd859c859ec9fb1cf07d0a08be0ff1c9c258276c1eac1c6b:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTc0ODBkYmFmNmIyNzQ2ZjQ4ODA2OWJjMzI5ZDg2MmY0ZDRlNWUyMGViZDdkMjk2MWMxZjU1YjYwYjNlZmE4MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWUyNjdkODVjMzVlYzIyYjYxYmIzODg2OGFkNjJiYzJjNjhmZjU4MWY2MmIyM2JmYTgyODZhNjFmYjkyNDBhMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjQzNzJkOWY3YmFmODc4YzVjMzFkZWUwNzNlNGFjNWQ1MjAyYjBhODJlMGRkOWM4NTllZmZlMjY1ZTA0ZDY1OSJ9"
         },
         {
-          "resource": "repo://crates/nokey-cli/src/gate.rs#L65-L76",
+          "resource": "repo://crates/nokey-cli/src/gate.rs#L77-L88",
           "version": "repo-lines-v1:sha256:6fd87b65c0539df8de97760d683619d12c0279ee85439339379ced195035585d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwNmE2MzAwNGRkYThlZTZmODg5NGY3ODI1NWVhY2ZiNjRiODk1MjVkN2I3ZDVhYTk0ZTljZGE0MzY2Mjk2NDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllNTY0NjMyYzg4N2U1MDU2ZTNiMDQzYjI1YTE3ZjY3NmEyMzhkNzg0MTk3Y2ViMDM3ODEwZTg4MzU3YmQ1YzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYyMDkzZWY2NTMxZWE0NWIxZTg4NGQxYzdhZDEyNzAzMWM1ZTYzNzg2NjI2NWRlMDMyZmNjMTMyOGYyOThlMzgifQ"
         }
       ]
@@ -48,7 +48,7 @@
       "evidence": [
         {
           "resource": "repo://crates/nokey-cli/src/commands/export.rs#L44-L72",
-          "version": "repo-lines-v1:sha256:1a09d259546f2d1d7be1a14ac2da077afbbdc93e89f330480423896e68130b2d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmZGFjNTM1Yzg0YzdmZTA0MmZlZmFkZjViMDAyNTM1M2RkODg5YTM3ZWYzMDEzNzhhMTkwNmM5MDdmN2Y4ZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MzQwYjM1MjYxNTg1ZmI1ZGQ4YmRjODExYjYzZTZmYmIyNTQwYjIyYWJkNWQ2MjI1MDA4Mjg1YmE1NTQwN2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRmZTAzMjNjYjQ1MDI5MDI1NzQxMDUxN2RkOWU2YTFkNmFkYzJhM2U0N2VkNTU5ZDliYjExNTY2MjY3NTJkZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ4OGNmZDY0YzRhZmY3ZTVhMDBjNTBjNmVmZTAwOWQwNjdlNmJhZWNmNzliZWYyMGRjMTgwNTA2NDM3NjZlNDAifQ"
+          "version": "repo-lines-v1:sha256:ae93af1a7311488a39160b30881963b8de82b2d0af52043e3f945cad38c0a7ed:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmZGFjNTM1Yzg0YzdmZTA0MmZlZmFkZjViMDAyNTM1M2RkODg5YTM3ZWYzMDEzNzhhMTkwNmM5MDdmN2Y4ZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MzQwYjM1MjYxNTg1ZmI1ZGQ4YmRjODExYjYzZTZmYmIyNTQwYjIyYWJkNWQ2MjI1MDA4Mjg1YmE1NTQwN2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRmZTAzMjNjYjQ1MDI5MDI1NzQxMDUxN2RkOWU2YTFkNmFkYzJhM2U0N2VkNTU5ZDliYjExNTY2MjY3NTJkZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ4OGNmZDY0YzRhZmY3ZTVhMDBjNTBjNmVmZTAwOWQwNjdlNmJhZWNmNzliZWYyMGRjMTgwNTA2NDM3NjZlNDAifQ"
         }
       ]
     },
@@ -57,8 +57,8 @@
       "statement": "policy approve requires the human gate both to approve the current policies.yaml digest and to approve running with no policy file.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/policy.rs#L51-L115",
-          "version": "repo-lines-v1:sha256:038952a1038dc96426ff0070d94014f2aad6581bcdc81efd18de4681dc2a4bd2:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxNWZhY2ViN2VhY2E1YTI5ZGMyMmE0ZDI5OTI3Zjc5ZDIyZWNkNWMyOTk0YTM1MDllYmIwOWJlYTVlNzYyMmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4NDA4MTFjZGRhY2FjZjU4MDI0ZDIxYTlkNjFiMmYyMGY5ZDE1ZDczYTgxMWQ4MTU0Nzk5YzA0ZGI3OTI3YTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAxN2Q4ZWJlMDA2MGM0OGI1NTM0M2UwNzcxODFlZGFjZGZhYmM4Y2NkNmM4OWZmNTRkZWE4MjcyN2RlMjg3NjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUyN2JmMDQwZDA4OWYwNmUyY2NlMWQ4OGE1NGUzMmFiODE1Y2JmOTk5MjcwYjdmOWVjOWNiZDFhOWViMjc1NzUifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/policy.rs#L44-L136",
+          "version": "repo-lines-v1:sha256:f5af27c2984a25deb627dd08f39a8f3432b62a1992187525d3948ebd10ec3c1d:eyJzZWxlY3RlZExpbmVDb3VudCI6OTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjN2M4MGRmZjI5NTdjNTVmYzMxYzk4YzllM2FmOTlmOWQ2NDkxNWRjZDgzYTEyYjQ3YWVjMTQ2NmEyMDU4M2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZhYWQ0MTgwZjAxNTZmYjhkOTBiNTM3NTMyZjE2ODcxYzZlNzBlODRhMjI3NzY5YmQyNjk2MjM1MzBjZWI2OTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJjNzVmNjk2NWQ1YjVkMDk2NDY4MzhlMmUzMGMxNjQ1MDM4NjVhNmU1NjY4NThhOWFkYjVlNzFkZGNjZGRlODYifQ"
         }
       ]
     },
@@ -67,7 +67,7 @@
       "statement": "proxy start and keychain backup require the human gate before reading secrets.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L330-L338",
+          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L341-L349",
           "version": "repo-lines-v1:sha256:b44a2b526f060943170717cc153a9cc13adc0994cf568445df43540333d0594b:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDJiN2FiYzkxYWFmYTFjYjY4OTUxOGM4YjQ4YTk4NDkxMmQwZjlkOWU0MWRmODc3NTM0NTM3NzFmOTg3ZjVhOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDI4NWQyNTNiNDU2ZjQ1NzZmNGQ3ZGVhMDg0OWJkMTllNjE2OTVjODM1ZTNkNTM4ZmQ4OGVmMjM1OWYyNzU2NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzVmNmY0NjZlNTljZmMzMDcwM2M0NWY3MmFmNjVkZTU0YWMzNjNkMzU0Y2MxYTMzMzAzNTBhY2Q0NTI0MzRjNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGYxY2ZmZTEyNGQzNWM1MTk4OTcwNzViM2U0MThlNjJmNjM0ODFlZTM1OWExNzI0NGVlN2JhY2JlNmRjYjQxMiJ9"
         },
         {
@@ -99,10 +99,30 @@
           "version": "repo-lines-v1:sha256:b23e777e4856bed79a24b543e1cceb4627916a47ee8796277aaaba45b96c69f8:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWRiNDRhY2M1N2RhYTJjMDc1NDA2Zjk5NmE5NGQzOGNiYjA0MmRhZWFiMjgzNGI3ZTM4MzI3NjUxYzE4NWJhYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzZmMGY3MzczYzI5M2RiMmIwYWVlYWE2MjM4Y2ZkY2Y0ZmY2OTNiMjliNjk5YjNlODBkYWQwMThkODFmYzk5MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNThkMTY4YTc1MGQxMzNhMWNjNjU1NGQ2YTYyYzg1ZGE0MThjZjUyMmRlOTkzNzAwY2ZkZjAzYzNmYmJlZjhlMSJ9"
         }
       ]
+    },
+    {
+      "id": "claim_d4d34ac01735408cbbeb2fc7d086dec1",
+      "statement": "config approve shows the security settings and remote block and records them only after the human gate; if nothing changed it reports that and does not prompt.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/config.rs#L59-L171",
+          "version": "repo-lines-v1:sha256:82f38e1bb8573663a186c24466a2f5fe0100a0bedefee5cd0f94da4b9dc4be79:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxZjMzODQ5MmYzZmIzMTNlOTU3ODg0NTAxNDAwYjgyY2RhZjkzZWZmNmQ4NTgwNDAyNWMxYWIzZDA0N2VlYWFmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1MmIyNzVhN2FmYTM5YzFhZGRlODEwMGE2ODFiNGVmYzhlMTdiMTFlYjUwOTU1MzA5MmNiZGUxMjgzNjEyNWE2In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_90b249eb80f546689320c273f7e776d2",
+      "statement": "remote login needs a remote-vault build and a terminal, and goes through the human gate only when it replaces a stored credential; remote logout always does when one is stored.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/remote.rs#L61-L147",
+          "version": "repo-lines-v1:sha256:50800ea68e4d3373cf8685d772b43e4ab530c65d790b14ab5aec00c35b2ceb0d:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3NWNhMDJmMjZjZTJjMTI5NzNkYWFkNTI5OTVmNjcyMzY5YzcxYTA2ZGJhY2MyZDM0Y2VmMDBhYjBmOTg3MTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMWYwMjJkZjAwNDAxMWUwYjQ5MGEyYTZjOTRkNzg1ZWI1OTZkOTU0MzIxYzBmNWEwNGJkZGIzYzMzZDQ4NGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T04:57:08.761Z"
+    "at": "2026-12-23T05:29:24.267Z"
   }
 }

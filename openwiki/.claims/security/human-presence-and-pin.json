@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fc2420d31c0d784f48bc53636b86d16aef5bd8eca201837fa98dd06a2ce7bf14",
+  "pageVersion": "sha256:ff187a8f8be6363982c3b183eb629f857ec7df6c615a2879d7b0b9822532d7c9",
   "claims": [
     {
       "id": "claim_49f24d29b5be41f2b86d80cd80755675",
-      "statement": "confirm_human uses the OS presence dialog and, only when it is Unavailable, requires a fresh PIN entry that never accepts the session ticket; with neither available it refuses.",
+      "statement": "confirm_human uses the OS presence dialog and, only when it is Unavailable, requires a fresh PIN entry that never accepts the session ticket; with neither available it refuses. confirm_human_by is the same gate and returns whether presence or a PIN confirmed.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/gate.rs#L20-L44",
-          "version": "repo-lines-v1:sha256:79f8df88daa5b172da92ad670502e0fad8af0cce41de6f9d7efa196a87a46fc4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiY2QzNzNlOWY4YmJkN2I4ZTkxNTk4NDQyZThhMWM2MjAzNzhmODM3OWYzNGQ1YTE4ZjhkMDIxZDdlNzE2ZWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwNTU2NWI3YzU3ZmFmMGM1ZDE5MGM5YTdjODcxZDkwNDBjNTE3M2E3ZGI1YzcwYmM4M2U2MDUzYWVkNDI3NGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzOThhNDA4NjRhMzU0YmVkMjg5NmY3NWIyZjVhMTZkZjA5MjY4YmMwYjc0NzgwZTY4NzBjNzQwYzE1NGZkOWQifQ"
+          "resource": "repo://crates/nokey-cli/src/gate.rs#L18-L56",
+          "version": "repo-lines-v1:sha256:89316409abf1cd9b442fd814403a9a0cb3002710fe290a365f138e833bd5af2e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFmMGVhMmZjNzJkMzdlM2IzZGEwNzgxMmUxZTA2Yjc2MWUwNTMxN2E2YWJmNmU0YTFhOWEyMjhkZjZlNTU1ZGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzOThhNDA4NjRhMzU0YmVkMjg5NmY3NWIyZjVhMTZkZjA5MjY4YmMwYjc0NzgwZTY4NzBjNzQwYzE1NGZkOWQifQ"
         }
       ]
     },
@@ -31,7 +31,7 @@
       "statement": "CLI commands that replace, rename, or delete existing secrets require confirm_human/confirm_secret_change because policies match secret names and commands trust stored values.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/gate.rs#L65-L76",
+          "resource": "repo://crates/nokey-cli/src/gate.rs#L77-L88",
           "version": "repo-lines-v1:sha256:6fd87b65c0539df8de97760d683619d12c0279ee85439339379ced195035585d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwNmE2MzAwNGRkYThlZTZmODg5NGY3ODI1NWVhY2ZiNjRiODk1MjVkN2I3ZDVhYTk0ZTljZGE0MzY2Mjk2NDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllNTY0NjMyYzg4N2U1MDU2ZTNiMDQzYjI1YTE3ZjY3NmEyMzhkNzg0MTk3Y2ViMDM3ODEwZTg4MzU3YmQ1YzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYyMDkzZWY2NTMxZWE0NWIxZTg4NGQxYzdhZDEyNzAzMWM1ZTYzNzg2NjI2NWRlMDMyZmNjMTMyOGYyOThlMzgifQ"
         }
       ]
@@ -97,7 +97,7 @@
       "statement": "nokey exec passes use_session=true to use PIN session tickets while nokey export passes use_session=false and always prompts for a fresh PIN.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L129-L137",
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L127-L135",
           "version": "repo-lines-v1:sha256:fb55cdecaf7be9bb768803d54773fdbaa437761a5786d8d71325c2a95ad8cb70:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTU2NGRmNmMzMjZmZmEwYTlkZDI1ZTMzMWZkNGI0NmRkMWIyZDEwNGFiNThkNjJmY2Y4ZmEzYWFlMTFlOGJkNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjkzNDBiMzUyNjE1ODVmYjVkZDhiZGM4MTFiNjNlNmZiYjI1NDBiMjJhYmQ1ZDYyMjUwMDgyODViYTU1NDA3YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTI5MmNiMDkzNjUyZDkyY2Y3MDkyYjI0MTE5MzE3M2E5NDY1ZjFlMjVhZjgxYTJiYWRlMDNlYWYyNzc5ZWFiZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWI3MzM4N2MxOWI0MjdjOTY1ZTcyZGUwNzAxNDcxMzFmNjE5ZmMzNzE0NmY2NzBmNzQ2NjlkYzU5ODVjMGExNCJ9"
         },
         {
@@ -111,7 +111,7 @@
       "statement": "KeyringStore::has_pin fails closed: it returns Ok(false) only on NotFound and propagates any other keyring read error so locked or declined keychains never bypass PIN authentication.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-provider/src/store.rs#L457-L465",
+          "resource": "repo://crates/nokey-provider/src/store.rs#L501-L509",
           "version": "repo-lines-v1:sha256:30eb12d0022d1ff9dc8e36d176296d6af6f94f0854aa1662aaa45d1b71b6729d:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2Q1ZmMyN2Q0NzY3ZGQwOTUwMGQ1NmZjNWE0ODc0YjI1M2VjYzNjZmNmMzZiNWVlZmY1MDg3NDE1YzAzZWIyNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmU0NzlkOGUyZWI4MmExNDM3ODgzYjhiNzEyZDFkNzI0ZjdkNmI4Y2Y4NmJkZmQ0NGVjNDVlOTkxZmUxNDBhNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmYyZTA2MWUxNGRkYzAzMjU2YzllMjk4YTc1Yzc2MmNiNzExODYzZWU2NjY0NDkzMWU3Y2VkZWI5NGYxZGM2NCJ9"
         }
       ]
@@ -125,10 +125,28 @@
           "version": "repo-lines-v1:sha256:a47ad9d4623ee5dba3fe30c48c9c90a2af61d209fd169f1a01b8f92804486978:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkOTM3YzM3M2RiMDVkNTJkN2Y2MjQxNTVlOTAxMGI4ODgyODBmNWFlMDE5NjNkZjA2MWNlMzVjNTY1NzQ2OWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1NDU4MjkwNjY4MGZjMGQ4NDhiNjQ3YTNiZGQ1NWYwZGFiYzMxMGZiNTU3MmE4OGU0YTY1MzYxOWQ0NTk5MjUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_eb2642064c394f6b82b10d10f76ef0cc",
+      "statement": "config approve, remote logout, and remote login over a stored credential all go through the human gate.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/config.rs#L154-L154",
+          "version": "repo-lines-v1:sha256:47de59e77a42e8f9872adef5730614502d9adc6089498b9f1a0c690339122b48:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDdkZTU5ZTc3YTQyZThmOTg3MmFkZWY1NzMwNjE0NTAyZDlhZGM2MDg5NDk4YjlmMWEwYzY5MDMzOTEyMmI0OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDdkZTU5ZTc3YTQyZThmOTg3MmFkZWY1NzMwNjE0NTAyZDlhZGM2MDg5NDk4YjlmMWEwYzY5MDMzOTEyMmI0OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTU2OWZiZWM2MTAyYzdmOTU0ZWJhMjcwN2IzYzNmZDMxMDRlYzRmZjkyZWE5MjdjMTQ3MmVhZmRhY2U1MTdmYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTZlYzgyMzgzNTk3ODA3N2VlNzEyZTEyNmRlZWUzOWIwNDNiYTU4YWRiMjYwZGY2Yzc0NjM3MDE4NGZmNDIzOCJ9"
+        },
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/remote.rs#L118-L126",
+          "version": "repo-lines-v1:sha256:44b57da882dd52f9f3bb63af69711f96515af0b3c93d0b9ba207bb2cdbf54593:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzBmZjczZjgxM2IwMjE3YjM5N2VlM2UwYzMyMmY1YjM0YzY5N2U2MGY0NDZjN2QyNjRjYzRmMWNkZmQ2NTIyMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzJmODA5ODIwZmU2MmUxNDJjZTA1YzdjZjllMTlhNjI3NDZhNmRiNzU5NWI2ZmE4N2NiN2ZkOWFlMGE2M2IxYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzVmNmY0NjZlNTljZmMzMDcwM2M0NWY3MmFmNjVkZTU0YWMzNjNkMzU0Y2MxYTMzMzAzNTBhY2Q0NTI0MzRjNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTE0NDYxODdmOTI4YWM1MjNhNTFiNjM4ZmZkMGI4ZGIyZDRmOTFjZGY5YjllOWI5OTBjNTNlZWZmNzUyY2ZjNyJ9"
+        },
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/remote.rs#L77-L82",
+          "version": "repo-lines-v1:sha256:4f775f3b833d1883f6032d2aa18fcd5d831f7139131ccfbfc028e369152e12ed:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGVjYmUwY2I1MWY3MTQwMzc2ZDM2ZjRjNTFkOTU3NTZjMjIzN2FhYmMxMzA2ZTNkNDFmODZmYzA5ODY5ZTEwYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQ5ZTEyNTQ2NDI1NTc2ZDNkZWFlOGM5YjlkYmYxMjhkNWQ2ZGRhZjVkN2ZlODU3OTM0OTI3ZGVmZmEzYjlkZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGQ1ZTNlNDY0NjZmNmZlYjlmN2MyMGNjNjUxYzMwMGNhMTE5MTI5ZjVlYWEzYWY5MGY0NWY1ZjZjYjYxZTU5NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDcyZWI2ODcxY2IzMWFmNmY5MDRlNTg4ZDE3MDJjMDk0YzdkN2EzNjI0ZDAwYTQ3MzkyZjcyYTY2ODY1Yzc2OSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T03:40:16.768Z"
+    "at": "2026-12-23T05:29:24.267Z"
   }
 }

@@ -5,7 +5,7 @@ description: How nokey selects and validates secrets (only/except filtering, res
 tags: [exec, redaction, environment, security, cli, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-23T05:29:24.267Z
 sources:
   - id: openwiki-source-a104a942dc17a8534fd0a3ca
     resource: repo://crates/nokey-cli/src/commands/exec.rs
@@ -23,7 +23,7 @@ sources:
     resource: repo://crates/nokey-mcp/src/handler.rs
   - id: openwiki-source-62727a5c386a4ac2e9af1202
     resource: repo://crates/nokey-mcp/src/proc.rs
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+generated: { by: "claude-code", at: "2026-12-23T05:29:24.267Z" }
 ---
 
 # Command execution and output redaction
@@ -73,7 +73,7 @@ In `crates/nokey-cli/src/commands/exec.rs`, `run` stops the `IsolationGuard` pro
 
 ## Running with redaction: `nokey_exec::run_redacted`
 
-Redaction is enabled when `--redact` is passed, or when `--redact` is omitted and `config.redact_by_default` is `true` (`crates/nokey-cli/src/commands/exec.rs`, `crates/nokey-core/src/config.rs`).
+Redaction is enabled when `--redact` is passed, or when `--redact` is omitted and `redact_by_default` is `true` (`crates/nokey-cli/src/commands/exec.rs`, `crates/nokey-core/src/config.rs`). `exec` reads that setting from the *secured* config, so an edit to `config.yaml` cannot switch an approved default off ([Config approval and the security floor](../security/config-approval.md)). An explicit `--redact=false` still wins for that run.
 
 **Unix (`unix::run_redacted_pty`).** The child runs on a PTY created via `portable_pty`:
 

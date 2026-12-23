@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:73e188ee1fb7445441610a0b6cd837560a2cf52783f7ea838083d73978bb79b9",
+  "pageVersion": "sha256:e59725748ef370a5457a3532b65909e6ea1aa181ce1af91ac83a242c8f0d0c0f",
   "claims": [
     {
       "id": "claim_678f3f196e3e4898ba61f45f79e3e6e2",
-      "statement": "Audit recording happens only when audit.enabled is true, and recording failures warn on stderr or are ignored without failing the audited operation.",
+      "statement": "Audit recording happens only when auditing is enabled after the approved floor is applied, and recording failures warn on stderr or are ignored without failing the audited operation.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/app.rs#L155-L188",
-          "version": "repo-lines-v1:sha256:73fa3b74b0084ac7205511b83f47db5751efc8554f015fb02e91d323770d7c03:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxZmNiMWUyNjY1MDU5MzYwNWU5ZjViM2I4MTE4Y2Q1MjZlYzVjYjgwYTdlMDE2MzhlN2I3ZWZiYTBjNDBjNjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2NGU3MTdkZTA2OWU2ZWUwOTFkM2E1MWIwZDFhZjVlMjQyMjNiZWY4OTYwZWRiNWYyOTdiNmNjMjdiNDczNTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1ZTU1Yzg2YmNhZDkzYWM1MjY1ZjMwYjY5YTBiN2EwMzFhZGUwZjVmYTY5YzlhMWVmOTcyMzg4NTYyODhhZDIifQ"
+          "resource": "repo://crates/nokey-cli/src/app.rs#L173-L213",
+          "version": "repo-lines-v1:sha256:425c286bf3cd729c6d4f3a10bd1e0215c20c679a35ac0427598f0e12867f1ca3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyNzIwMmI5ZGNhNGYwOGY0Y2EyZDU2MmE2NGViODZjZDdiYjQ0MTA3ZDFkNDkwMTY4OWQ1Mjc1YWFkODQyNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhNjRkYzBmN2FmMWQ4NTIzNmMyNmVlN2NjNjFjZTg5OWJiMTQzMzU0ZDFiMTZiZTRkNzQ2NjRkZmUwNzAwZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5NzVjMjk2YmE4ZGQzOWY2YjA5OWQzYjdkMDQzNWJjM2IxZGU4MjYwMjYyYWZhZjIwZDFmZTRjOTY4MzI5OTEifQ"
         },
         {
           "resource": "repo://crates/nokey-cli/src/commands/mcp.rs#L107-L139",
@@ -39,8 +39,8 @@
           "version": "repo-lines-v1:sha256:653501351bc16f0e941e52523c21e9262f83ad51b6c7cafcd632a7ba807ee0ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4ZDQzODJjYzZiMzU0NDA4YmRkZTM0MjhmYWQ2MzhiNTVmOWU3YzExYmIxZGVhOWI1ZTM5NzAxOWEyOGY1YWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2ZDY2ODgzMTlhNjQ1YjFkMWZhYThiMzQxNGMwYWQ1ZDE4ZTZlMTRlYWRiMDIyNzNmMmRjNjdiZjc4OWE4ODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2NTA4MTk5MGI2MzUxZDNiZTg3YmUwNDRjMmY5YzU0ZDg5ZjUzOWI0ODljZWZhNjY1MWFjMTg0OGY5NGE1ZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJiNmUxZDE0YzhiOTBhOTRjNTQzZjJiNzhkNjQyZDQ2YzYxODNlNjlhNmJhMzdjNGZkZWE0MTdlZjIzNzQyNWYifQ"
         },
         {
-          "resource": "repo://crates/nokey-core/src/audit.rs#L692-L704",
-          "version": "repo-lines-v1:sha256:e9af080de1f36490bc1a2d87b862577c979da94b911e751805cd53e7aecf8566:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgzMTllMGNiNTQwODUxZGYzMmZiYTlhMTFiMmUyYzM2NzE3MjEyOTljMDkzZDhkOTYzMmYzNDMzNjFkYjExMTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0ODljOWY5ZTA0NDA3NjExM2JjOTNjY2U0OTJhN2VmMTRjZjQwNTcwY2I1ZjM4Nzc4NTA1MTMxYzBiYTczMTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhMTRlNzIyNDkwMjc4YjU0MWIzYTljNmE2YzJlZGQ2N2U4ZjMwOGYwZjgzMjk0MWVmMmIwZDI1ZWJkMGEwMzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI0NzAxMDk2MGE4NTE0MTE1NWJlMjc1ZDU1Y2UxZDUzOTY5ZDczNjAxMmFhZjQ2NmY4YmYwOWZmNGE5ZjQxYjkifQ"
+          "resource": "repo://crates/nokey-core/src/audit.rs#L692-L707",
+          "version": "repo-lines-v1:sha256:8776c5b72d9777a7679432b97a8aa7a74c0829a9b6fea337c759d854dd5b073d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgzMTllMGNiNTQwODUxZGYzMmZiYTlhMTFiMmUyYzM2NzE3MjEyOTljMDkzZDhkOTYzMmYzNDMzNjFkYjExMTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhMTRlNzIyNDkwMjc4YjU0MWIzYTljNmE2YzJlZGQ2N2U4ZjMwOGYwZjgzMjk0MWVmMmIwZDI1ZWJkMGEwMzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5Y2ZmYTA2YzMyZmFkMDA2ZWVmZWYzMTgxNGM4MThkYjU3NzFjNmFiNmM1ZjQyNzRjYjNlOTk1NzIyMmE5YjIifQ"
         },
         {
           "resource": "repo://crates/nokey-core/src/audit.rs#L738-L764",
@@ -53,7 +53,7 @@
       "statement": "chain_head.json records the last line HMAC and entry count, and read_and_verify_file reports chain breaks, decryption failures, truncation, appended entries, and last-entry tampering as warnings rather than hard errors.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-core/src/audit.rs#L972-L1084",
+          "resource": "repo://crates/nokey-core/src/audit.rs#L978-L1090",
           "version": "repo-lines-v1:sha256:9b660e7604dcf400efb893f51ba49c914570e1cc9465134f133d395750aca342:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlOWExMzM4YjdiZGE1NDdjMzczMmMyOTA1ZmZiMmZkYTk2MWZjOGIwMzE1M2M5OWQyMzU3NzBjOGE1MDJkNTFmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwN2MyZGRiNzhjNDhjZTVlNjA4MWI4NjdkMzRmN2M0ODJiOTJlMGE5YTM5OGEwMmQ3YzFjOWE1NWE0OWQxMGJiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4ZTNlOGQxZGRkZjFiMmEwNDk0NDhhZTBjZTRjMGE3ODNmNzRkMzIzYTZkYWI2ZTY4OWM2ZDQ0OTViYjY3MTU4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlNWQzZjExODBhZDQ1Nzc2YWUwMTgwNDBiYzVlYzg0YmI2MjgxODY2MDdkMGY1NWVkNDUxYTAyNjYwNmU4NTQyIn0"
         }
       ]
@@ -89,7 +89,7 @@
           "version": "repo-lines-v1:sha256:757b488a0442b70c9689a14182c5611dac4373fff05391127a8852f539862187:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlY2ZkNTNhZTI5NmViYTJkMjMzMDQ1NTMxNGQwMGI4NzdhODk1NzIwNTU5OGRiY2E5OGNjOWNiMmMxNzRjNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2Mzg2MDhhZTBlYzdlYzQzMTZjZDk2M2NkN2ZmYTc1NDU4MTgwNjcxZWFlZDllMmNhMDBkNTBiZTBiYmUwYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgxY2IxOWRiYzBjMjNmMDQxM2I0OWE1MDM4OWZmMDg3NzcxZDAwMDdlZGQ0ZDVkMzBjNzQ3NGQ1MTk1YTE1ZTkifQ"
         },
         {
-          "resource": "repo://crates/nokey-core/src/audit.rs#L914-L970",
+          "resource": "repo://crates/nokey-core/src/audit.rs#L920-L976",
           "version": "repo-lines-v1:sha256:0a3c55714097bab4848d30b3c134ff01cae284fdbce303b429522fe56835a7d0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhODlhZDA0ZTM0MjkyNDhjMDVmOWZkZjQ5MWYxYjYwNjg5ZGVjNzZkOGRiZThiNmFkZDNkYjY1MzgyNTlkOTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1MTQ0MTlmZjg1NDZjMWRhMDZkYzcxM2Q5Y2RjOTZlNzQzMGY4M2M5Zjg5MjNlZjBmNWFiMTMxOGFhZjljYzEifQ"
         }
       ]
@@ -113,8 +113,8 @@
       "statement": "nokey audit clear checks store.has_pin()? fail-closed and requires PIN authentication whenever a PIN is configured or require_auth is set.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/audit.rs#L254-L278",
-          "version": "repo-lines-v1:sha256:5db9b51c9dd52ec22af03f163c6ae5753a621294cea98d22393c2fdd6e120fc8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmZDAyZjMyZjc3MjNjMWMyMDhhMGZiOWIzYmVhNDA1MmE1ZTdjYTAzZGMyMTI2NzA1NjM0MmY4NWU3OGU4MDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM4ZDFkOTQ1Zjg2MGNlNjRmN2Q3MTJlNzU3YjJhMmJiNzc1MjljYjYyYjM1MDE2ZmZjZWUxZWE2NGMxMDRjNjgifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/audit.rs#L254-L279",
+          "version": "repo-lines-v1:sha256:e7c80e575e43b700cca43256c7f5c470aace5cb869cfc87c7094df269284a8fd:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmZDAyZjMyZjc3MjNjMWMyMDhhMGZiOWIzYmVhNDA1MmE1ZTdjYTAzZGMyMTI2NzA1NjM0MmY4NWU3OGU4MDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViOWMzOGY0Y2Q0YTYwMDg3NTUyYTQzMjQ4YWUxY2U0MWE5MzM1ZTVmZDA1OGEyN2Y1ZWIxYjA5NDI3YzgwMDMifQ"
         }
       ]
     },
@@ -123,7 +123,7 @@
       "statement": "The audit encryption key is created only when the store reports StoreError::NotFound; any other read failure (such as a denied keychain prompt) returns an error without writing, so the stored key and the existing log stay readable.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-core/src/audit.rs#L1150-L1188",
+          "resource": "repo://crates/nokey-core/src/audit.rs#L1156-L1194",
           "version": "repo-lines-v1:sha256:597de137efb2590931b59d9d746713a7058f3e6c19eea72eab7d71222587dbfa:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgzNGExZDk5MDQ0NWE3ZjM1MjIyMDAzNWNkNzcxNGEzOGI1ZWE2NTk4ZDIxYjk1NmI5OGFlOGQ3YmY4M2NkMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3NTZiZjI5ZmM0ODIyOThhZDRkZWVhOWZhZWJjYWYxOWJjZmQ0MzU5MzRhODQ4NTM0YjYwZDkyZGMwN2M4NDYifQ"
         },
         {
@@ -145,10 +145,34 @@
           "version": "repo-lines-v1:sha256:188e1fe0fd95f3d76d61d317872c44677996e388b72dddf8aebaba733fb2091d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhODMyODg0NzliODk4ZTg2ZmI1YTRhYTkxOWQyNjVlNzc1MDVjOGNhOWFlODk4YjZhMjI1M2MyNjNhMGQ3ZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEwNTFmMGU2YTA5MTg4ZjFiZTlhMDFhMDI3NjhhOWZkYTNhMDM5Y2FkMmFmNTE5MzYwOGZhY2EyZWVkMTRiZDUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_1a0293777a4a458a826ad8e213dcb09e",
+      "statement": "Before any config approval, auditing cannot be switched off by an edit once an audit key exists; after an approval, the approved audit.enabled value decides.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-core/src/floor.rs#L148-L159",
+          "version": "repo-lines-v1:sha256:84c9748bf06a80254b79ac097b1f41ced39437fc2ad3c18fe3d55f07dd16d1ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5NjIxMDYyOWQ2YTc5OTI2MmQwMDU5OTZiMTUwNjJlYWM3Y2NiMTI5MDdhZDljOGU4NDgwODdhYjY2NzJiMTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyNjBmNmNjOTBjZDBlYTFhZTBjOWIxYzdiZjQ0NGU5NGQ0NmY4NzIyYjJjZGExMzI0NjczNjMxNWEwMWRkY2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMyYzc5NDgyODY2NWY4YmViZmEwODM0ZTJiZjMxZmMwMTgxYTA5OTNmZjI2ZDM3NDk0YjYzNWQxOGY4YjViYzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyMTdiMmRjNWIxYTBhNGQ5NmU2MzY0MjFkYTgwOGRiZTRjNzk3NzkyNDNjOGM3YmI2MWFiOTFiODg4YzY0N2IifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/floor.rs#L49-L66",
+          "version": "repo-lines-v1:sha256:e5bdfe801e2f2584a43438c37e779df0cfd3b6037bb926ac255a8494a4f4cdab:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzNTlhYzEwY2MyNmZmM2JjMTU1NzI1YmM3MDkyNmNlY2UyZGI2ZjYxYjFhOTE1ZmU3NGVjYTk2M2ZmODZjYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NWM3ZGY4MmNhMGJmOTU5YmI2NWI3NTQ3NTJkNjE3NmM4MTk2N2Y0N2NhNzFmMzEwOWY3ZDZlMmM4ODMwMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI0ZmJiNzI4NjZjNmQzZDk5YzEwNTUxNzI0ZDFjMmViYjMwZjUyOTZmYmZjYjExNGZjZWYzYmM2YzMwNDExMDAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7252c2573f9b4e628b52d7f9996ebfbf",
+      "statement": "If the checkpoint cannot be saved while the legacy keyring log is migrated, the partial audit.log is removed and the keyring copy kept so the next load retries.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-core/src/audit.rs#L884-L899",
+          "version": "repo-lines-v1:sha256:a18c34d7129b5b43db8747a7c5c25f5e8cac8348399621f3ca999e6dac10e430:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1ZTMxMGMxM2QyZGQxYjFkZDQ5MGRkNjViNDRjNjk4ZGM5ZTZmYWIxMGQ4MzM3NDk0Y2UyM2MzYjVjYmZkMzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwZDM0MjExMTMyM2Y3Mzk4MzUyMmVkNmEzYmQ5ZTRiNWFhNzYxYTczMTA3ZWU2MWZhNjc3Mzk4Yjc3MzQ1ZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY4NDY4YzFiMzBhNGIwMzViYmI2M2IwMGQ1OWEzOTcyNmZhNTkxMGZmNTk3MGNiNGQxMGU2YmMzNWI5M2FiMWUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T03:40:16.768Z"
+    "at": "2026-12-23T05:29:24.267Z"
   }
 }

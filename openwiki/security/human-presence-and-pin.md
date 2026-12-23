@@ -5,14 +5,18 @@ description: The CLI's human-only gates. Covers the OS presence dialog (macOS Lo
 tags: [security, pin, presence, touch-id, session, authentication]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-16T03:40:16.768Z
+    at: 2026-12-23T05:29:24.267Z
 sources:
   - id: openwiki-source-48b31b33b4c5c30263d43e94
     resource: repo://crates/nokey-cli/src/commands/auth.rs
+  - id: openwiki-source-6ed81424946cb4e081dccbbe
+    resource: repo://crates/nokey-cli/src/commands/config.rs
   - id: openwiki-source-a104a942dc17a8534fd0a3ca
     resource: repo://crates/nokey-cli/src/commands/exec.rs
   - id: openwiki-source-5b95cbef9dae9200dec37870
     resource: repo://crates/nokey-cli/src/commands/export.rs
+  - id: openwiki-source-7831cddca984d626e6c69e47
+    resource: repo://crates/nokey-cli/src/commands/remote.rs
   - id: openwiki-source-99ea5dcab92dbbb12d979708
     resource: repo://crates/nokey-cli/src/gate.rs
   - id: openwiki-source-b0c97d9ba57cf06fe1ee195a
@@ -25,7 +29,7 @@ sources:
     resource: repo://crates/nokey-provider/src/presence/other.rs
   - id: openwiki-source-042949ed74bc5d34f019d9a2
     resource: repo://crates/nokey-provider/src/store.rs
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+generated: { by: "claude-code", at: "2026-12-23T05:29:24.267Z" }
 ---
 
 # Human presence, PIN and sessions
@@ -51,11 +55,15 @@ The CLI's single gate for sensitive actions:
 3. If a PIN is configured, require a fresh PIN entry via `(deps.auth_authenticate)(&stored_hash, Some(store))`, **never accepting a session ticket**. When `pin_follows` is true, the caller is immediately about to prompt for the PIN itself, so `confirm_human` defers the prompt to the caller.
 4. If no PIN is configured, refuse and suggest `nokey auth setup`.
 
+`confirm_human_by` is the same gate, and also returns how the person confirmed: `"presence"` or `"pin"`. Use it when the audit entry should record that.
+
 Callers:
 
-- `exec`: for `approval: always` rules, or when no policy exists and secrets are selected;
+- `exec`: when no policy exists and secrets are selected, or when the matching rule does not resolve to `approval: never`;
 - `export`;
 - `policy approve` (both approving `policies.yaml` and approving running with no policy);
+- `config approve` ([Config approval and the security floor](config-approval.md));
+- `remote logout`, and `remote login` when it replaces a stored credential;
 - `proxy start`;
 - `keychain backup`;
 - `rename`;
@@ -95,7 +103,7 @@ The MCP server runs `presence::confirm` after elicitation with **no PIN fallback
 
 ## PIN session tickets (`nokey-core::session`)
 
-After a successful PIN entry, `nokey exec` writes a sudo-style session ticket (`crates/nokey-core/src/session.rs`) so subsequent runs within `auth.session_ttl` (default `15m`, capped at `8h`) skip re-prompting:
+After a successful PIN entry, `nokey exec` writes a sudo-style session ticket (`crates/nokey-core/src/session.rs`) so subsequent runs within `auth.session_ttl` (default `15m`, capped at `8h`) skip re-prompting. A longer TTL in `config.yaml` than the approved one is ignored:
 
 - **File**: `~/.config/nokey/session_ticket`, mode `0o600`, written to a temp file, `sync_all()`ed, `set_modified(issued)`ed, and atomically persisted over any existing file or symlink.
 - **Content**: 32-byte random hex token + `\n` + `HMAC-SHA256(key = pin_hash, token || issued_unix_secs_be)`.
@@ -117,4 +125,4 @@ Only `nokey exec` passes `use_session = true`; `nokey export` passes `use_sessio
 - `crates/nokey-core/src/session.rs`: mtime tampering, symlinks, permissions, and TTL grammar.
 - `crates/nokey-cli/tests/cli_integration.rs`: `auth setup` presence gate, fail-closed `has_pin`, `confirm_human`, `exec` vs `export` session behavior.
 
-Related: [Approvals and session tokens](approval-and-tokens.md), [macOS dedicated keychain](../architecture/macos-keychain.md), [CLI command reference](../reference/cli-commands.md), [Threat model](threat-model.md).
+Related: [Approvals and session tokens](approval-and-tokens.md), [Config approval and the security floor](config-approval.md), [macOS dedicated keychain](../architecture/macos-keychain.md), [CLI command reference](../reference/cli-commands.md), [Threat model](threat-model.md).

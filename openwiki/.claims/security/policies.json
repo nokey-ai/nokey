@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5cfbf230d1726db8ab73b5da8f6903de4cb5ad38bc090387a0a0fdd332bbcee0",
+  "pageVersion": "sha256:d2a882a9c048ceca7463f7260c5bcb39c7f39d137cd830c6996a7b6fdafa1dd8",
   "claims": [
     {
       "id": "claim_802051dd8c3e4ce4a63b7af694bbdebc",
       "statement": "Policy rules map command patterns to secret patterns with an optional approval mode (always or never, falling back to global policy.approval) and token_required flag; validate_policy requires non-empty commands and secrets.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L148-L160",
+          "resource": "repo://crates/nokey-core/src/policy.rs#L157-L169",
           "version": "repo-lines-v1:sha256:97df33f3dc2e8f7f284085eef2055b36cc5a0fe17a593916616a8c3487460be5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3OGFiNjk4MzU5YjliNWQ2Mzg3YzU4OWZmZjlmMTY0YzExMTEyMmQ2NGY5ZTBiZGY5N2QwYmYzNjA5ODlkNTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5OGVmZjliOGRlZDViMGM1N2FkNDQxN2JlNzk3MGYzNWFjZDhhYjU1M2Y2Y2IxNTc4MTIzZjc0ZDFhNzMzMjMifQ"
         },
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L406-L425",
+          "resource": "repo://crates/nokey-core/src/policy.rs#L489-L508",
           "version": "repo-lines-v1:sha256:315ff4926c07cb0d0a7daf5a972c06bf884fa755b06c0781bcb5ee932e3fc35a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhOWJlY2Y3NDlmNDcyZjQwZDEzN2NlNGI4OGQyMzEwMzE0ZTQyMmU5MGU2YTE5MWFjZDY5NGY1ZjVjOGU5ODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkOWY5MDk3MGM3ZmRhODljOWM1MTg5ZTA5MzA5NGUzOWJhZGNiZTkxNDU4NDA2NmM2MzRmYTZlZDlkMDY1MGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIzNzRkODQzZDU4OGJiY2UzOTYwNWU0NzJkOTU2MmNkYmE5ZWM1ZmUyNTA3ZjY0NTdkYmIzMzhhMTlkZDkxMjUifQ"
         }
       ]
@@ -21,22 +21,22 @@
       "statement": "A missing policy (None) allows commands at the policy layer, while a loaded Policy denies any command/secret pair that no rule matches.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L267-L289",
+          "resource": "repo://crates/nokey-core/src/policy.rs#L278-L300",
           "version": "repo-lines-v1:sha256:c50f1ceca1a9de2c6a473a099dba0a5c972a35537af8da4a8fa1230975f3ab42:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwMjk5NGVmZTdkM2VjMWJkYjVmNDhjOTJiOTE4MTI2ZTZjZDNkM2VhNGQyNmRmYTVhYmI2ZTJhMzEwODM3MTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQwNGJjMzVjZWFlMzc0OTlmODFkMjM1NzJiMmE2ZTE4ZmNlZTc2ODNjNTEyMWFmODM3MzQ3MTdlMWFhODBmYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZhZTc2YTA5MTQ5ZTZiNDQ3MTAxOWQzOTc0OGY0ZDIzODUzYWJlMmQyMGE1YmVmZTI5YjA5MTU3ZjFlZDJjNDUifQ"
         },
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L316-L324",
+          "resource": "repo://crates/nokey-core/src/policy.rs#L327-L335",
           "version": "repo-lines-v1:sha256:774601453b553ba159c1c0809abf78217103059f540869535d6cc61cbf314ef9:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGY1Yjg5YTk0MmE0M2RiY2M1ZjIyNzk0ODY4NzBjYWYzMWY3ODJiM2ZkZDYyNGNmOGIwYjlhMmI4YTU1NmViMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTUzOTg3YTBmMjU4NmI5MjZiNGNmZDVmNzc4MzBiODdhOTcwY2MxOWJjNTEzZTA3MzQ4Y2JhN2FkYzc5MDJlMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjM5ZmZmMzlkZDgzMGU5Yjg4MjJlMGRmZjI1ZTg2MmMzMGFkMTAwZDdmNzE1NDJiODA5M2JlYmMwYzg1NzdhMyJ9"
         }
       ]
     },
     {
       "id": "claim_8e98f2a1600044d2a28ca6a5e0a9910d",
-      "statement": "With a loaded Policy, requires_approval returns true when the first matching rule's effective mode is always and fails closed (true) when no rule matches; requires_token applies only via a matching rule.",
+      "statement": "With a loaded Policy, requires_approval returns false only when the first matching rule's effective mode is an explicit never; an omitted mode prompts, and no matching rule fails closed (true). requires_token applies only via a matching rule.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L218-L265",
-          "version": "repo-lines-v1:sha256:206c88241b0277aafd263711ebeea417d05d9ad12ab8708293270e8bab8e0952:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjMWJhMzUxOTcxNGYyODBkNTUyMzkzMWUyNWJkOGVjMDBmYTZkYTE1NDFjMzIzNDAyYzBhMGI5ZjJlMTM2ZDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdjOWVhY2IxNzczYWFmMzAwNDQ4MTI2MDI3OWNiY2I0NmI5NGU3Y2VjZTc0YzgyOTIxNDk4OTc2MjY3ZTNjZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI3MTllMjI3NzI4NWEwZjM2MGNkOWU5NDBmYTRkZjA3ZGYyZDlkOTBmZmIwZTIxNjg0YjE2MzJmNzk3OWFiZTYifQ"
+          "resource": "repo://crates/nokey-core/src/policy.rs#L226-L276",
+          "version": "repo-lines-v1:sha256:de816fcf0c58ea66a28e01fbe4abe7d58c35fc2c297c85f4b62764efbfcb3dcf:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2ZTJlNGI2Y2U2NGU5MmRmNmMwY2MzZDcyNjU3ODZhYzE3NDc0ZDk0ZDU3OTIyOWYyNGMwNTlmNmUyM2NlZWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY2MGUzNTliMzk5NGU1YjliZjk5ZWE3MjU3NjQ1MGQxNTZkZDI2ZmIwMDY1MTAzNDU5NzJlNzM5OTA0NDNjNmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI3MTllMjI3NzI4NWEwZjM2MGNkOWU5NDBmYTRkZjA3ZGYyZDlkOTBmZmIwZTIxNjg0YjE2MzJmNzk3OWFiZTYifQ"
         }
       ]
     },
@@ -45,7 +45,7 @@
       "statement": "Both nokey exec and the MCP gateway require human approval for secret access when no policy is loaded, so removing policies.yaml cannot remove the gate.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L197-L218",
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L195-L216",
           "version": "repo-lines-v1:sha256:8b75896c3bae43046391074c936a50407d90ae80889118781af19559efc8e848:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmY2QyM2E3MmZlNmY3YmNmNWJjYTkyZTA2NjA2MDkyZWM5NzFiMmJlN2I1NzMzN2QyNTU0OTU4ZGVkYzJlNmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxN2IwNmI5NjA0YWRlZjkyMGNiNThkYzg0ZmU5NmNkMzIyM2U2NGViMjAwOTJiYWNhYWNhZWFiMTE2M2I5M2IifQ"
         },
         {
@@ -59,22 +59,26 @@
       "statement": "command_key identifies commands by bare name or by lexically cleaned absolute path never reduced to its basename; bare-name patterns match only bare names, path patterns match only paths, and * matches everything.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L486-L561",
+          "resource": "repo://crates/nokey-core/src/policy.rs#L569-L644",
           "version": "repo-lines-v1:sha256:b16a45020b48c88b0cf5c3d130ad96e56c2271b0b658fe76229f9bcde8245abe:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxMTA3ZGVhODgxZGZmZTk1N2E4MzA0MmMwNDY5NWQwMzY3YTU2NWZlNTkzMzMxMDcyZjY0MDY5MTk3MTFiZDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhMDZhNzk3OTY0YjgzNjljZGI1YTk4MmIyNDQyMjM4ZWE1OWMwNDhkNjI4MWE3NjI4Mjc5NDBiY2VmN2YwZWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyYzBjZWVkMGVkMWE3ZTUzYzVjMGRkN2U2MGE2NGZkMTZkMjA1NTVhMDAyZGRkOWE4NGI3ODlkODllODAyNmIifQ"
         }
       ]
     },
     {
       "id": "claim_53489775b9224f68ba83c93d39a5a69f",
-      "statement": "Policy edits take effect only after nokey policy approve strictly parses and displays policies.yaml, requires confirm_human, and stores its SHA-256 digest in LocalTrustStore under __nokey_policy_digest__; with no file it can approve running without a policy by deleting the digest.",
+      "statement": "Policy edits take effect only after nokey policy approve strictly parses and displays policies.yaml, requires confirm_human, and stores its SHA-256 digest in the keyring approval record; with no file it can approve running without a policy by clearing the approval.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/policy.rs#L42-L120",
-          "version": "repo-lines-v1:sha256:38249237867a94994f683acb530d518d2068aa98e9a1db4a733d4b4753feff11:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjN2M4MGRmZjI5NTdjNTVmYzMxYzk4YzllM2FmOTlmOWQ2NDkxNWRjZDgzYTEyYjQ3YWVjMTQ2NmEyMDU4M2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhYzhhZDExNDY5ODk4YmM2NGZhNTZjZjVkZGUzYzkzM2JiZGM4YWI3MjU1Y2Q2ZWQ4OTBiOTM4ZjhmZjQzZGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZhYWQ0MTgwZjAxNTZmYjhkOTBiNTM3NTMyZjE2ODcxYzZlNzBlODRhMjI3NzY5YmQyNjk2MjM1MzBjZWI2OTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjODFmZWQ5ZDkwZTY4ZTI4YTYwNTE1OTY2MjVlZGZkNzc4ODM0NGQ3Y2JiNzVhNTc1MGM1NWYwMzFlYTdmNGIifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/policy.rs#L44-L136",
+          "version": "repo-lines-v1:sha256:f5af27c2984a25deb627dd08f39a8f3432b62a1992187525d3948ebd10ec3c1d:eyJzZWxlY3RlZExpbmVDb3VudCI6OTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjN2M4MGRmZjI5NTdjNTVmYzMxYzk4YzllM2FmOTlmOWQ2NDkxNWRjZDgzYTEyYjQ3YWVjMTQ2NmEyMDU4M2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZhYWQ0MTgwZjAxNTZmYjhkOTBiNTM3NTMyZjE2ODcxYzZlNzBlODRhMjI3NzY5YmQyNjk2MjM1MzBjZWI2OTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJjNzVmNjk2NWQ1YjVkMDk2NDY4MzhlMmUzMGMxNjQ1MDM4NjVhNmU1NjY4NThhOWFkYjVlNzFkZGNjZGRlODYifQ"
         },
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L300-L304",
-          "version": "repo-lines-v1:sha256:d1f09e7d3f48db52c692b2097e9d932bae443bcb2d1053509de504d0a2a98477:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzlmNzczOThhZDdmMzk1NTg4MDk4YWYwMmMwM2IzYTY4ZTAxZWJmYWRhMDBkMDg3MGZjYWIwYjhjNDdmM2IzYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTA0YWVmYzNmZWU3ZjQ5NDVjMGUyZmEwNzhhOWI4NTM1Yzk2YzVjNjJjOGRlYmRiMDk3YzlhZTlkOTA3NGZiZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjdmMjlhOThkNDFlOTBlYmY3MjljMWRmNzczNGZlYjg0NzBhMzNiMTNhMjQ2NmNkNjU0NTQwNmQwMGU4ZGZhNyJ9"
+          "resource": "repo://crates/nokey-core/src/approval.rs#L104-L144",
+          "version": "repo-lines-v1:sha256:ce4e062a8d0d1715d7a39c17301c84144cb16d08b52372ef123873ed04f5dd36:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhNGRlYjJlN2QwODZjZDE4MDQ0NTIzYzRjYmJjMzA5N2MzMDdhZDk3YTgxYmVmYmFkMWZmZGZhNGViNjQ5OTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzYjEzMzZjNDgxZjg4MzFlNGM5ZDZkODlmZmNlYjdkNTNlZjQ3MmU0ODMxODJiYWFkMTFkZmEwYjExYzI3NTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU2OTRmMDFiZmI0M2ViNDQwNzA4MGE3NDgzYWNjNzI2MWQ1MDUzMDkxNTRiMGJiZWMzZWVkMGQ0MjY5MWIwODAifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/policy.rs#L342-L368",
+          "version": "repo-lines-v1:sha256:62617e890b6a707a630092a6f39d1ceee730ce0e06666dafa3d3a049b1cb6517:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRmYmQyNGZkMzgwNjU0ZTIxMWVlYzU5NmRlMzQzMWIzM2MwMGFmYzcwMjRmM2E2ZjY2MDhjNzJlMzc2M2Y2ODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkYzc1Nzk0Mzk0NTIyYjEwZDNiZmEzM2ZmZjRmYzc1ZDhkZmUxOTgwNmE3Yzc2ZjZmYmQ2NTQzN2U1NjBkY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiOTJkOWE1NWMxZmI1NmRhODBkOTM4NzIzZDU0ZWM1MjY5NTFlMGRjMjM2YmU3ZTlmZTY3NGU2M2FjMDIzNWEifQ"
         }
       ]
     },
@@ -83,7 +87,7 @@
       "statement": "policy::load_approved applies policies.yaml only when its SHA-256 matches approved_digest, returning PolicyError::NotApproved for edited/unapproved files or a deleted file while a digest is still stored.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L331-L356",
+          "resource": "repo://crates/nokey-core/src/policy.rs#L342-L367",
           "version": "repo-lines-v1:sha256:8f82335bd4c5b57d3fca1394da1f6ff27fd2292001215846edbd9408305cb186:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRmYmQyNGZkMzgwNjU0ZTIxMWVlYzU5NmRlMzQzMWIzM2MwMGFmYzcwMjRmM2E2ZjY2MDhjNzJlMzc2M2Y2ODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkYzc1Nzk0Mzk0NTIyYjEwZDNiZmEzM2ZmZjRmYzc1ZDhkZmUxOTgwNmE3Yzc2ZjZmYmQ2NTQzN2U1NjBkY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFiMDVkOTUwMGQ5NjRhMDQ5YmYwNDhmMDA4YTE2Yzg1NDRlMzRjYjk4MWRjMDNjZWUxZjQ2MWRlOTU5ZWZkYTAifQ"
         }
       ]
@@ -97,7 +101,7 @@
           "version": "repo-lines-v1:sha256:18043c57d1eb0d77fad061a926c3515f9af4ebaf8d26cce273853e1b5bcab873:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3MDc5NzBiMDY2NmJhMWIxNjVmNWZkYTQxMGQ2M2NiMzU5MTYxMzgxNjg0M2MyMTY4ZmVkNjBiMGZiYTE1YmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3YWNiNTAyMGU0ZjMxMzc2YmU0YTQzNTEyM2IzMjlhMjlhZTNiZGRmYjYyNWNmNWIzN2FjOTg3MTU5OGMwNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUyZjM4NjZkMDdhMGU3ZDI2ODlkNDI2N2FkODVjM2E4NDc3NDY5NjVmYTQ2M2QzYjYzODQ4MGIxMGFiOTA3NDkifQ"
         },
         {
-          "resource": "repo://crates/nokey-core/src/policy.rs#L759-L885",
+          "resource": "repo://crates/nokey-core/src/policy.rs#L842-L968",
           "version": "repo-lines-v1:sha256:aab5eb5c2dfbd0bc12dd7989e697925f81cd5f1dbaa6abd05e9aad65c4fa47d4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2MzRmNTY5Mzc0ZjQzNTUzMGFiMDQ0ZjAyMTgyOWM0NTQ3NGU4NTYzMjYzNTczNzJiYTg1ZWQxMzNhZmM5MzZmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyMGUxYzc3NDRjZDg5Yzc3NGQ4ZjVmZDI4MmIwMmZkYTMxNjM1MDA5YmI4NTNlMjFkOGNlZmJjNzMwYzFhZjcxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3YmM5OGQ2YjBkYzQ5MmM1MDE2ZGYxMDgwNWEzYTU0ZWI5YzE4NGE1YTYxMzdlN2Y0YmVjZmEwYzIyMDU1MGQwIn0"
         }
       ]
@@ -107,7 +111,7 @@
       "statement": "The CLI fails exec and proxy start via load_approved_policy when policies.yaml is not approved.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L148-L149",
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L146-L147",
           "version": "repo-lines-v1:sha256:cd2f979fa07f0f81a7f3338a547988a27d588962c67d024e58fc4f7f9ce856df:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDRlMDYxNTMyNTRjMmZiODRlMGZmMTBiM2I3N2VjYmEwMDNiYjU1MzQ2OTMxOGNhOWQ2YTY1MTFiODVmMGJiMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWJlYWNjYWI4ZTJmMzg2YzYyOTMxZmQyOWRiNWQxNzg5NTJkNjU2ZmM0Nzg4ZmE1NTg3MjgzN2NiMGNmNjNmYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWY1NDhhZmE0MjRmZDYyYzMxNTExYWJmYzFiNTkyZTMyYzNjNWZlYzZlZGU1ZDlhYTQ2YWRhN2Y0ZjkwYzE5NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzg2MDc0Njc3MzlkNDZhN2M3MzZlYTRiNzk5ODFlYzk2NTgzOTVjYmQyMjM2NjZjNzE2ZDFmMTJhOTE3OGNmMiJ9"
         },
         {
@@ -115,14 +119,62 @@
           "version": "repo-lines-v1:sha256:cd2f979fa07f0f81a7f3338a547988a27d588962c67d024e58fc4f7f9ce856df:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDRlMDYxNTMyNTRjMmZiODRlMGZmMTBiM2I3N2VjYmEwMDNiYjU1MzQ2OTMxOGNhOWQ2YTY1MTFiODVmMGJiMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWJlYWNjYWI4ZTJmMzg2YzYyOTMxZmQyOWRiNWQxNzg5NTJkNjU2ZmM0Nzg4ZmE1NTg3MjgzN2NiMGNmNjNmYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTQ3ZWVlM2ViMDhjNmNiN2QyNjc3NWEwNzhlZjQyNzFiNGRmMjVlZjdkMTI5YmRkOTM3NTQ5ODljNjE5ZTU4ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGNkNjE5MmNhOWE1NDQyYjNjMzEzNjQ5MDg4NzcxN2Y3ZTZlMTQ4ODJhMDhmYWYwMDQ1ZWZiMDdjY2FlYjcxOSJ9"
         },
         {
-          "resource": "repo://crates/nokey-cli/src/gate.rs#L333-L340",
+          "resource": "repo://crates/nokey-cli/src/gate.rs#L342-L349",
           "version": "repo-lines-v1:sha256:4a2837faaa62c98b5a073b01ace0e58837b24b6991f854b1e42800767153daa3:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTdhZGQyMDY2NzUwMzdjZDdmYmI4NTI5ZTJiYzU2MTI1ZDVmODk3MzdmMDY3NjFiNzA5MDY5ZDdiN2E5ZDgxYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTFkOWNkZGRhM2FiY2E1MzkyZjBmNTc5MDc3YzYxYWM1YzJkYzk2MTAwZjU4YjA3ZmViNmFhNDJmMmM5NzI5MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjcxYmNmNTM1MzFlMDcyZmIwMzViZjYyNjg4Zjg0NjkwZTdkMTgyNWEwMDdmMjA3MjFkODNhZjdiZjM1ODBjYyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_32ab6bfd21eb4b509b41c69e9cb4f85f",
+      "statement": "parse_strict refuses policies.yaml text with hidden, control or text-direction characters and YAML anchors, aliases, tags or merge keys, so the approved text reads the way it is applied.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-core/src/policy.rs#L393-L474",
+          "version": "repo-lines-v1:sha256:07253dc5db462df7ba3398dc4ec236742e86f61c9af1f868e6a91ee138e66125:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjYjU2ODI0YzZlNjc5YzJkNjBmNzM3OGZkN2FmMTlmZjU2MjliMTIxNjg5NGFhZWY0ZWFmNzhhN2VjNDBlYzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmYmQ0ZjIzMzZhYWMxMzNjMWYzMmNlMTQ3ZmU3ZDRhMWEzZWUyY2FmOGE2YzA1YTJhOTcxMTJkN2YwMGExNDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjczOWJiZmI5OGRmN2QxNjhlMDVjMGE4MDNmNGEyMjQ0ZmZiOWE0MzgzNTM5MmJjNGU4OWIyZmQ5MjQ1OWU2ZTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5MDM1ZDUwYTJiYjA0Zjc0NmE3NTA1YzlkZWI4YzdjMDhkM2MyMTgyMGRjOWM3ZmIzOTMwM2JiZWI2ODk2MmMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_09e54be5457a4d86918c4f8b50fb4ed2",
+      "statement": "An approval made by a pre-0.14 nokey is not honoured, and each new approval overwrites the old digest key so an older release cannot keep applying a replaced policy.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-core/src/approval.rs#L104-L130",
+          "version": "repo-lines-v1:sha256:b52dd57eafdc96e1609553694bb277c67ddbcd2c99dd0fd66a1888c53913b00a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhNGRlYjJlN2QwODZjZDE4MDQ0NTIzYzRjYmJjMzA5N2MzMDdhZDk3YTgxYmVmYmFkMWZmZGZhNGViNjQ5OTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzYjEzMzZjNDgxZjg4MzFlNGM5ZDZkODlmZmNlYjdkNTNlZjQ3MmU0ODMxODJiYWFkMTFkZmEwYjExYzI3NTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQxZmYwNGU2MTZmMjMwOTQ1Yzk2OTZlMzY5MDZhZGQ2MTk3YTMzNWQzOThjNjhlYzUyNjgzZmUwNzUyODVkMmIifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/approval.rs#L16-L64",
+          "version": "repo-lines-v1:sha256:51548f7f70edbe8bc0042a6d9ead9bf4dc193a40b7981b44bdccfd9d405310fd:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiYjAyYmQ4NGUxZDA3ZjY4YjEzMGZkOGY0MDJmMDY2ZGIzOTNmMTVlN2QyODczYzU3NWU1MzFhMTFlOGEyYmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI2Y2JhODBjYzQxNDBhYjVkM2Q1NjA3ZGJiY2NkNTM1MmNlNGVhMzcwYWFiODFjYmU1NDFjZDM4ODgxZjFkYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhlNDU0ZDM1ZTVmODc0YmFlNTQ3YTY0OGVjNDFiM2I5ZmZiYjBmOGI0MzU5NGY2MjNlM2RkMDQxNzkyYzg1M2IifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_1147013cd19e49c1a9e5e8376b61b742",
+      "statement": "policies.approved.yaml only lets policy approve show changes and is ignored unless its digest matches the stored approval.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/policy.rs#L138-L181",
+          "version": "repo-lines-v1:sha256:91177d1315a9b7a55979207150939a3b7b34f5f7bdcdb7401eb5f43032bdeab4:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiMjI0ZGJiZmY0NjQzODVjMDI4ODZiYjViMDlhN2Q3OWU1MDczYTUwODA5NGFhOWU1YTE3YWRmMjE2ODVjMGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwNDYyYjE5ZWQ4Yzk0MmE3MjQ4NzZlMzc0MTQxMmQ5NWQ3MzM2NjI0ZGEyZWQxMmMyZTljMjgxZWU4YjZmNTMifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/approval.rs#L146-L172",
+          "version": "repo-lines-v1:sha256:6f877f6264f69602e4940261a7efca5ce26fc523101ddbd28e3e30e58dc906a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxZjE5MDUyMzkyYTEyZWVmZjA2YWE5Y2JmNTA0YWEwM2I1YWI4NmQzMmMxM2FjNjE4ZWIzMDdhYzQ4YTc3ZTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2f489135ef564dad8fda4590fe8495bc",
+      "statement": "Policy denial hints name no rule to add and no command to run, so agents cannot coach users into widening access.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-core/src/policy.rs#L38-L54",
+          "version": "repo-lines-v1:sha256:ba6a21b44bcb2768887f220c992843226f4d759646a17bd33c03ed4b9797383a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkNTVmYmM5ZGFlOGI5MmQ2OWE4M2QyZTliYTNkMTRjNjNmNjkzMjEyZDQ2ZWEzOTlhYjI0MTJkYmUwOGM0MDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNlYmQwM2M4ZjA3M2EwZjkzNGU3OGIxZTk1OTZjYzE5NzI0M2RkNTg4NWIyY2Q3YzFhNzc5NmIzZGRjOWU3MGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFlYmVlODRmZDQ4MmYzODhiMDE2ZTFmMDJhNTFiODg3OWIxYjA5OWRkYTMyODg2OGMxOWVjZmM5MDJjNTdmYjcifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T04:57:08.761Z"
+    "at": "2026-12-23T05:29:24.267Z"
   }
 }

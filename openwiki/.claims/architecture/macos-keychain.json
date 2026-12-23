@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:94de5fd5f404b89cd7482171646262ad67c01bf2ac6b2cb08f7792dd95741b4d",
+  "pageVersion": "sha256:d4fdebf735a25bf2e56a61d03c203d988876699e3787c47991e1cd4e08797ce9",
   "claims": [
     {
       "id": "claim_d7d1da235cda4660a359a54425cd3255",
       "statement": "The dedicated keychain is opt-in via keyring.dedicated, defaults its name to \"nokey\", and resolves on macOS to ~/Library/Keychains/<name>.keychain-db.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/keyring.rs#L131-L136",
+          "resource": "repo://crates/nokey-cli/src/keyring.rs#L312-L317",
           "version": "repo-lines-v1:sha256:81e2121484cdb0ff0731f2841e3c97b7de87e3569120f3f9ac97b656ee106401:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzRjOTAwZGQwYzliNGNmN2FlNWJiYjUzYTc1MzhlNmZmZjU0YTZjYjdkYzhmMGFmZGIxNmRjODRhMGE0MjlhYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQ5ZTEyNTQ2NDI1NTc2ZDNkZWFlOGM5YjlkYmYxMjhkNWQ2ZGRhZjVkN2ZlODU3OTM0OTI3ZGVmZmEzYjlkZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzAwOTNjYjI3NmRiNDg2MzE4NjA1NWM0ZTU4ZWI5ZjQ1YzAzNDYxNTkzYjRmYTFlMGI3YWZjY2IxMTIwOWFiMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTAwMDY0OTExOTUxNGFhOGU0MzI0OWRmMTlmYzRhNDM3NGZjZDljMWYzNDlmNjVmM2NjNjZmMjM5NjkwYTgzYSJ9"
         },
         {
@@ -31,12 +31,12 @@
       "statement": "With auth.biometrics_only_when_locked, nokey skips Touch ID when the dedicated keychain is already unlocked, checked without prompting via SecKeychainGetStatus.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/keyring.rs#L87-L109",
-          "version": "repo-lines-v1:sha256:a99ce96eb5402d874b74b0fc49fd7765fdb9466041e8a7ebed0824a61a46cdf6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMDVkMTU4M2Y4NzIxNjgzNjk0MGJhZDM1MmQwNzg4NTg3ZmI2MTZkMDgyN2UzZDJlOTU1MjcyNTgxMzUxNmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmYzY0NjliMmQzZjk0ZWVkMjBmMTk4OGY0NGYyYzkyNTA2Njk0MDdlYzljMDI5MzNlYjYwMjc3NmI2OTY5MDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQxNDIzZmUzMzVjNDlmMjVmMzg1YjlmNDcwOGEyZWYzODM2NjA5YTZlYjgzZjM3Yzk3ODY3MDFiZTA1ODNhNjIifQ"
+          "resource": "repo://crates/nokey-cli/src/keyring.rs#L89-L111",
+          "version": "repo-lines-v1:sha256:a99ce96eb5402d874b74b0fc49fd7765fdb9466041e8a7ebed0824a61a46cdf6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMDVkMTU4M2Y4NzIxNjgzNjk0MGJhZDM1MmQwNzg4NTg3ZmI2MTZkMDgyN2UzZDJlOTU1MjcyNTgxMzUxNmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmYzY0NjliMmQzZjk0ZWVkMjBmMTk4OGY0NGYyYzkyNTA2Njk0MDdlYzljMDI5MzNlYjYwMjc3NmI2OTY5MDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYzZGY4ZmNlOTE5NGMwMzhmYTExMDI0MmI1ZDBiYjU2MjJkZjBlMzA1NDc4NjA4ZmJhYWVmZjk5MmZkM2IzM2UifQ"
         },
         {
-          "resource": "repo://crates/nokey-provider/src/macos/keychain.rs#L265-L272",
-          "version": "repo-lines-v1:sha256:84e488085e1180e9c3740b85dfd7bd3db984c58922734cc568588560033b2335:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWU2OTYyYTE5ZjU2YmUwYWFjZGRjNWU1MjA1YTBjMjFmZTUyZGI5ZTk2MDUwYTdkYjYwNDQ1YzA2NWMxOGExMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTYyZWU1N2U0MWE4YzIwYWUwMTY0ZGYyNjE0MzlkY2M0OTlkMzUyMDgzNDE1MTUxNmQwNDdlOGRlYWU4YTQ2NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2FlOWRmZDFiMWU0MTMwYTk3OTVkOGQ0MjJmNDQ2MjhjYTU5NTVjYTE2Y2NiMmVjZGY5Y2Q1ZGNjNjU0OGVlYSJ9"
+          "resource": "repo://crates/nokey-provider/src/macos/keychain.rs#L273-L283",
+          "version": "repo-lines-v1:sha256:13d5bc5fedf754e67a1fb52334b788fc3357f01345a05c4769f2877a85e7d1c7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllNjk2MmExOWY1NmJlMGFhY2RkYzVlNTIwNWEwYzIxZmU1MmRiOWU5NjA1MGE3ZGI2MDQ0NWMwNjVjMThhMTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxNTMyMmFiODk2YzQ3YTFhNGVkOWU4N2Y0NjY1ODBkYWMyMTU3YzYxNjJiNTg0NzVlOWYxZThiZGUyOTI4ZGUifQ"
         },
         {
           "resource": "repo://crates/nokey-provider/src/macos/settings.rs#L66-L71",
@@ -49,7 +49,7 @@
       "statement": "A Touch ID item left by a different dedicated keychain (same service and com.nokey.biometrics account, different label) blocks Touch ID setup, so find_stale_touchid_item detects it via attributes only without prompting and to-dedicated refuses with the delete command.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L494-L504",
+          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L505-L515",
           "version": "repo-lines-v1:sha256:d9e83dc4b303bcf9d9f3560473eacba21e4158b13085ed0940e50cf53c73ec04:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY1M2YzOTQwNWNjOGFjYmY2NGFlM2Y2ZGY5NzdhMjgzZGI5MzMzNTllN2ExZDc4ZDNjYzQ3ZDZkOTIxNmEwYWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJkMzdlZTU0Nzc5OGVmNGE4OWQxYTc1ZTEwOGVhM2E3ZTlhYzM1MTM5YzFlYTYwYjQ5NDRlN2ViMTU5Mjk2ZjAifQ"
         },
         {
@@ -85,15 +85,15 @@
       "statement": "The dedicated-keychain trust_build_hook runs once per KeyringStore via std::sync::Once before the first uncached secret read (never during list), and failures only log warnings.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-provider/src/macos/keychain.rs#L198-L223",
+          "resource": "repo://crates/nokey-provider/src/macos/keychain.rs#L206-L231",
           "version": "repo-lines-v1:sha256:ddd85038ae0a8007afebeb38a1853861761526e4535e334cae777d8ead4a6f87:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkY2Y5ZWJkYmMyNGQyMTQ2ZmQ5N2NiOGVkY2NiMTg2YTZjYzc1NWU0YTRhNjM3MTgwMmExYWE3MGI5YzRkNmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhNzBhNmRkZjk4MDUxZmY2ZTk0MTBlZGIzMTVlMTk5YTkyOGE4NjgzNGZhMDhhOWE3ZWI1Zjk1ZTNmYjdiNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlmYzg0OWUyYTk4Y2UzZGZkNWIyMDUyYTAyMDdjMzY2ODBhNTFjOTVjOGYwYzQwY2UwMmUwZmUwZTc5Mzc3NTUifQ"
         },
         {
-          "resource": "repo://crates/nokey-provider/src/store.rs#L117-L121",
+          "resource": "repo://crates/nokey-provider/src/store.rs#L137-L141",
           "version": "repo-lines-v1:sha256:f654701158608aa3fcbcb1fdc0ac3be912bfcbfac0246f167141c6ba924243c5:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTQ0YjFjY2ZmNWRjOWRlZjRjOWU4ZWE3MmVkOTdjM2JmODc4YTJkOGI4ZmU0YWI5ODNkMzhhODllMDc0YmFhMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmQ0NmU3NzBiOGM3Y2RiMWFhNzkxMDY1ZDU0Yjg1ZjUwNmI2NWM0YTZlMmVhODg1ZWFlMjYxYzljMDEzNGE2ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2RiZTk0MzlkMWQ5MWNhMmQzMGI2ZWQ2NDg1MzkyMzRjOGEzNjc3NDFlZGMyYzYxYmUxODViMjZmNDAwZmY4ZCJ9"
         },
         {
-          "resource": "repo://crates/nokey-provider/src/store.rs#L88-L91",
+          "resource": "repo://crates/nokey-provider/src/store.rs#L99-L102",
           "version": "repo-lines-v1:sha256:6a8cc8bb57d6dfdab617a9f5b886ba9ffda05c796ef2d9dcaaf2555160495d58:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjc5OWFmNzJjNmM3NTE5YjY2Njk2ZDJlOGQ5MDZjN2VhN2VkNjhhMjQ4YzY4ZDhkMDdmMzMyNzFmMmM3ZDA0ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFkMzc0YzUyNzc2MDVkZmQ1MTYwOWM3MmUxNjFiMmRiNTcxMWNmM2I1ZDE2MGZjNjgyN2M2MjdiYWY3YjY5ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2Y0NmZhNTA3YWJiMmEyZjk5YmRmNDNiOWZmZmQ1NWRmYWRhZTQyNTVmMGFlYzg5ZjY3MTU3NGNkNTViNjhjOSJ9"
         }
       ]
@@ -103,7 +103,7 @@
       "statement": "apply_keychain_settings configures a keychain to lock on sleep and after 300 seconds idle via /usr/bin/security set-keychain-settings -l -u -t 300, and to-dedicated applies it after copying secrets.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L597-L602",
+          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L614-L619",
           "version": "repo-lines-v1:sha256:3a8bb88aafec36d269f4f6681f5fd4f966a34b61896cb541a2f04f48ebe5036d:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzc1NGNiZjFmZGM3ODA2MmNhMDIyZjA2MDczY2FiMDdlYzU5MjRjZDdjYzNjMWM4MGQ4MGFjY2NjMTQ5MmNmNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTk5YmRlZmVlYWNhNjM0MGUwMjkwZGM4NmU4ODljODlkNWUxODlhYTViYTQ0YjU4NWIzYjcwNzM0ZjRhNjJkOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGQyYjIwNGExZTllNzJiODUwZTNkNjU4Mjg2OTQ4MjgyMWUwMDk2Y2JmNGQ1NmMzMTE3ODI1Y2ZhODVlMWE3OSJ9"
         },
         {
@@ -114,11 +114,11 @@
     },
     {
       "id": "claim_f08afb1845e747e8ac224d119802002a",
-      "statement": "keychain to-dedicated writes a sealed backup before any destination write (unless --no-backup), aborts without writing if any destination value conflicts, verifies every written value by re-reading, and writes the migration sentinel last while leaving login-keychain entries in place.",
+      "statement": "keychain to-dedicated writes a sealed backup before any destination write (unless --no-backup), aborts without writing if any destination value conflicts, verifies every written value by reading it back from the destination provider rather than the store's cache, and writes the migration sentinel last while leaving login-keychain entries in place.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L521-L616",
-          "version": "repo-lines-v1:sha256:d82fc5b2554bda5d451f3134388640899d16e5607441e3f9dc30893d4aba005c:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhYTFiYWQ5MDEzZjk3YzZkMTA3MjcxY2I2ODI5Y2UwYWQzOGVmNDczMTJjNmNjMjYyNjY3ZDI0YWJkODY4YTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4OTc3MWZlMWI2NjI4ODc1YWEyM2U3ZGJlNGFhNzE0NjFkMDBjZGZiNjZkZGYxMWI5ZDgyMGFjNTg5N2ZkZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYxOTI5ZmY1ZDUxNTMwZThiYTQzNjU3YjkzOTVlZjkwNGNkNzVjYmUzMzUxNTg4MmI3NjAwNmMwMTNiM2Q0ZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzY2QwZGQwNDY3NjFlNDk2ZmM3NjczMTQ0NDAxZTk5ZDIxNWU4MDk0YTc1MjM4MDBkODM2MzU2MWZmZDk2ODAifQ"
+          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L526-L623",
+          "version": "repo-lines-v1:sha256:649bff340f9a1a6ad85079e50d9dd12a10d97ad16fb96f439110663d5b09b392:eyJzZWxlY3RlZExpbmVDb3VudCI6OTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUxNzUzNzQ5YmZmZWEyOWNiNzhjNTU4ZTQ3Zjk3ZmE3M2M1YmUyYWZkOGFiMDcxMWE2NjYwNzQzYzcyMGExZDEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxZmExMWI4ZTcwNzRkMTZmNWQ4ODA0ZDNlNTc0Zjc1ZjAwYTZhOGJjZWUxM2RlODlmZDQ4OTk3NDgwMjQwN2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwYzA2NTgyNjY4YTAxMzQxZjg5ZGNmZGI0YTU0NTZjNWY4MzA4ZGEyODZhNjZlNmQ1YTdkODE2ZGQ3ZjZhNzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmZmY5NTI5MWViMmE5NmFkYWNhMDgzYTZhMzhjZWQzMzRiNGJhOGJhNDMxMGQ5NWVjNmJkNThhZjg1MWJjNmUifQ"
         }
       ]
     },
@@ -127,7 +127,7 @@
       "statement": "keychain restore aborts the whole restore if any existing secret has a different value and skips __nokey_ internal keys so a crafted backup cannot overwrite the PIN hash or sentinels.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L408-L435",
+          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L419-L446",
           "version": "repo-lines-v1:sha256:81a561325b4b0c0f20f532d6ad84e5e47eb325769c22c580db6a7dba3d96be5f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiNWI5ZDAxZjhiZTdjNDliMDViOWIyYTEzZjY5Mzg5YzJmOTE4ZmJjNGU3MDVmNzRhZDYwMDU0OGFlMmY0MWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0M2ZjMGY1YTIyNWFmNjcwMWVlYzgyMzMxZGViZjI0MGY3MGIzYTkwN2ZiMGEzMjdkNjFiM2U2NjAzMzJlOTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEwNjkwOTAzZmQyMWQzNThkOTVjY2UyZmI1YTliZjk4ZmMyZDBmMDc1NjdiYmRiOTE3ZDAyNmY4MTQwMDE0YmIifQ"
         }
       ]
@@ -137,7 +137,7 @@
       "statement": "Backup and restore passphrases are read from a terminal prompt or --password-stdin (requiring non-terminal stdin) and never from argv, and empty passphrases are rejected.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L188-L221",
+          "resource": "repo://crates/nokey-cli/src/commands/keychain.rs#L192-L225",
           "version": "repo-lines-v1:sha256:ea105bdef3052875c959fc5f243643990a169ee0b66f38f34297417a41b73600:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3N2YzOGY4NDY1NmUwNGY2Mjk3ZWIwNTNlMTA0NWViMjY0YWEzYzFhMDViNTlmYzgwYmI5ZGRjY2NjMTFiN2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViOWRhMDJmNjA1MzM3NDMyMjNmOGFhOTMzZjM2ZDRmODE4MjFjMjk4ODNlM2ViMjM1OGNkMDYxYjgwYmM0YTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1Mzg0MzlhMTA1YjA3OWJkYjczNTMxNjQ1ZTc1NmVmMTI3NDBlMDNkNmYxNWUyNjMyYTNhYjhiMTg5MjQzMGEifQ"
         }
       ]
@@ -173,10 +173,34 @@
           "version": "repo-lines-v1:sha256:1eda09c2fdffe5e0354215babd8af48abe914fcfed8c83b5978ce053f9cf70c3:eyJzZWxlY3RlZExpbmVDb3VudCI6NzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlZDBmZjE5YTMxMTM3YzBkODAxMGZkZGQwNWQ2MTRkMWQwYzIyNmU1ZGVhOWQyYTY2YjFjYWE0YzcwZjE4N2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM4ZWQwY2E1YTJlODJmNTQyMTBjYjZjNDc3NmFiMDQ3NTRkZTQ1MjY5OGQyOTY0MGY3NmIxMTIxOTE1YzU5MTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhlMDFhMmI1ODBjZWZmZmIzNjhiMWVkOTRiMmM2ZTZjOTZkMmFlNGEyNTE3YTUxNmQ3MDZhY2I2NjMzNWZkZWMifQ"
         }
       ]
+    },
+    {
+      "id": "claim_fd77059722304a76be0b70f93c48d6ef",
+      "statement": "An earlier Touch ID unlock counts only while the dedicated keychain is still unlocked, so a process that outlives a relock asks for Touch ID again.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-provider/src/macos/keychain.rs#L273-L281",
+          "version": "repo-lines-v1:sha256:2ba78c63088dd3005ae47e77cb3650b8daa276ac68dd41d7c9da99bd332516b4:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWU2OTYyYTE5ZjU2YmUwYWFjZGRjNWU1MjA1YTBjMjFmZTUyZGI5ZTk2MDUwYTdkYjYwNDQ1YzA2NWMxOGExMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWU2MTg3ZjhiMTE5ZTM4YzQ0ZTc4NjdlMDg1Y2FkYjUyZGY1ZTBmYTlhMmNiNmRjNzVmNzk4NjUyZGRlYTE0NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTYyZWU1N2U0MWE4YzIwYWUwMTY0ZGYyNjE0MzlkY2M0OTlkMzUyMDgzNDE1MTUxNmQwNDdlOGRlYWU4YTQ2NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTJmY2IzYzhhNjYzZTkzNmNhMWI5YWYxYzg5NTNiMmM5OWRhNTQ3ZDhiNzQwOGQyZWFiMmFjYzcxYWI4MWE3ZCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_d0765cff77674cd8856904723974fbe6",
+      "statement": "On a dedicated keychain, every uncached read unlocks the keychain before the one-time trust-build pass, and a failed unlock fails the read without running the trust pass.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/keyring.rs#L357-L362",
+          "version": "repo-lines-v1:sha256:eab19ec99ddee5174b41b92740a0b5a14cbb03fb2f68524934fc02a4dc9872d1:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjc1NDU2OGFiMjZkOTUzOWRmZmJjYzdkNzU1ZDY1ZTdlM2E0MmM2MTE2ZTcxY2E0MmNhN2JkMzFlNDhiYWY4YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTZiMDQ0OTE0Njk3MjJlODM2M2E5NGU0MDQ0NTM4ZTAxM2EyYTIxN2UzNmIxZTU2OGJhNjBhY2I3YjRjOGYyZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDVhZDVjZThjMzlkNmQxYWZlODUzMDQ4MmM5MjAxNDc1MTYzYzZmMTE3YmIxZjliMDJhZDI0ODNmOGU5NDZhYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTU4ZjIxMWMxNDE0ZjIyMjQ3NmVjM2MxYjcwZTk1YjBhYzdhYTQ2OTliMTg3OWE2OGY2MjAxNWViZjJiMjY4ZSJ9"
+        },
+        {
+          "resource": "repo://crates/nokey-provider/src/store.rs#L143-L165",
+          "version": "repo-lines-v1:sha256:b003aa911f3e83adfe5815504c71f379c32a17e38d893358be5fb36bc2810ca9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0ZmM4MDg5ZWExNDU3MWYyMjM1MTNlYjBiZTE4MmE2YzNlMzM3MWE3MTc0MDViYzJkNzc4Y2JkODc5MDhmMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkYmU5NDM5ZDFkOTFjYTJkMzBiNmVkNjQ4NTM5MjM0YzhhMzY3NzQxZWRjMmM2MWJlMTg1YjI2ZjQwMGZmOGQifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T03:40:16.768Z"
+    "at": "2026-12-23T05:29:24.267Z"
   }
 }
