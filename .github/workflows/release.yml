@@ -99,18 +99,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
+          # Both macOS targets share one runner. GitHub cancels a job that
+          # waits 15 minutes for a runner, macOS runners are often that
+          # scarce, and one cancelled job fails the release.
+          - target: aarch64-apple-darwin x86_64-apple-darwin
             os: macos-latest
             goos: darwin
-            goarch: arm64
-            ext: tar.gz
-            bin: nokey
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            goos: darwin
-            goarch: amd64
-            ext: tar.gz
-            bin: nokey
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             goos: linux
@@ -162,7 +156,7 @@ jobs:
       # binary. Release builds always start clean.
       - name: Add Rust target
         shell: bash
-        run: rustup target add "${{ matrix.target }}"
+        run: rustup target add ${{ matrix.target }}
 
       - name: Install musl-tools for static Linux musl builds
         if: matrix.goos == 'linux'
@@ -233,7 +227,12 @@ jobs:
 
       - name: Build release binary
         shell: bash
-        run: cargo build --release --locked --target "${{ matrix.target }}" -p nokey-cli
+        run: |
+          args=()
+          for target in ${{ matrix.target }}; do
+            args+=(--target "$target")
+          done
+          cargo build --release --locked "${args[@]}" -p nokey-cli
 
       - name: Verify static Linux binary
         if: matrix.goos == 'linux'
@@ -277,30 +276,19 @@ jobs:
           path: dist/nokey_*
           if-no-files-found: error
 
-      - name: Upload unsigned macOS binary
+      - name: Upload unsigned macOS binaries
         if: matrix.goos == 'darwin'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/${{ matrix.bin }}
+          name: unsigned-darwin
+          # Paths in the artifact start below target/.
+          path: target/*-apple-darwin/release/nokey
           if-no-files-found: error
 
   # Signing is separate from building so the certificate and the notarization
   # key are never on a runner that has run dependency build scripts.
   sign:
     needs: [fmt, test-and-lint, security, build]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            goos: darwin
-            goarch: arm64
-            bin: nokey
-          - target: x86_64-apple-darwin
-            goos: darwin
-            goarch: amd64
-            bin: nokey
     runs-on: macos-latest
     timeout-minutes: 60
     # The signing certificate and notarization key live in the "release"
@@ -344,16 +332,16 @@ jobs:
             exit 1
           fi
 
-      - name: Download unsigned macOS binary
+      - name: Download unsigned macOS binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release
+          name: unsigned-darwin
+          path: target
 
       # Artifacts do not keep the executable bit.
       - name: Restore executable permission
         shell: bash
-        run: chmod 0755 "target/${{ matrix.target }}/release/${{ matrix.bin }}"
+        run: chmod 0755 target/aarch64-apple-darwin/release/nokey target/x86_64-apple-darwin/release/nokey
 
       # The Developer ID certificate keeps the macOS keychain trusting nokey
       # across upgrades (see scripts/sign-darwin.sh). Without MACOS_SIGN_P12,
@@ -368,9 +356,9 @@ jobs:
             echo "::warning::MACOS_SIGN_P12 is not set; darwin binaries will be ad-hoc signed"
             exit 0
           fi
-          kc="$RUNNER_TEMP/signing-${{ matrix.target }}.keychain-db"
+          kc="$RUNNER_TEMP/signing.keychain-db"
           kcpw=$(openssl rand -hex 16)
-          p12="$RUNNER_TEMP/signing-${{ matrix.target }}.p12"
+          p12="$RUNNER_TEMP/signing.p12"
           printf '%s' "$MACOS_SIGN_P12" | base64 --decode > "$p12"
           security create-keychain -p "$kcpw" "$kc"
           security set-keychain-settings -lut 21600 "$kc"
@@ -386,7 +374,7 @@ jobs:
             echo "::error::no code-signing identity found in MACOS_SIGN_P12"
             exit 1
           fi
-          echo "Signing darwin binary with $identity"
+          echo "Signing darwin binaries with $identity"
           echo "NOKEY_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "NOKEY_SIGNING_KEYCHAIN=$kc" >> "$GITHUB_ENV"
 
@@ -403,7 +391,7 @@ jobs:
             echo "::warning::MACOS_NOTARY_KEY is not set; darwin binaries will not be notarized"
             exit 0
           fi
-          key="$RUNNER_TEMP/notary-${{ matrix.target }}.p8"
+          key="$RUNNER_TEMP/notary.p8"
           (umask 077 && printf '%s' "$MACOS_NOTARY_KEY" > "$key")
           {
             echo "NOKEY_NOTARY_KEY_PATH=$key"
@@ -411,39 +399,50 @@ jobs:
             echo "NOKEY_NOTARY_ISSUER_ID=$MACOS_NOTARY_ISSUER_ID"
           } >> "$GITHUB_ENV"
 
-      - name: Sign and verify macOS binary
+      - name: Sign and verify macOS binaries
         shell: bash
         run: |
-          bin_path="target/${{ matrix.target }}/release/${{ matrix.bin }}"
-          sh scripts/sign-darwin.sh "${{ matrix.target }}" "$bin_path"
-          verify_out=$(codesign -dv --verbose=2 "$bin_path" 2>&1)
-          echo "$verify_out"
-          grep -q "^Identifier=com.nokey-ai.nokey$" <<<"$verify_out"
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            bin_path="target/$target/release/nokey"
+            # Two builds of one target would pass every later check.
+            arch=${target%%-*}
+            [ "$arch" = aarch64 ] && arch=arm64
+            lipo "$bin_path" -verify_arch "$arch"
+            sh scripts/sign-darwin.sh "$target" "$bin_path"
+            verify_out=$(codesign -dv --verbose=2 "$bin_path" 2>&1)
+            echo "$verify_out"
+            grep -q "^Identifier=com.nokey-ai.nokey$" <<<"$verify_out"
+          done
 
       - name: Clean up temporary macOS keychain and notarization key
         if: always()
         shell: bash
         run: |
-          rm -f "$RUNNER_TEMP/notary-${{ matrix.target }}.p8"
+          rm -f "$RUNNER_TEMP/notary.p8"
           if [ -n "${NOKEY_SIGNING_KEYCHAIN:-}" ] && [ -f "$NOKEY_SIGNING_KEYCHAIN" ]; then
             security delete-keychain "$NOKEY_SIGNING_KEYCHAIN" || rm -f "$NOKEY_SIGNING_KEYCHAIN"
           fi
 
-      - name: Package tar.gz archive
+      - name: Package tar.gz archives
         shell: bash
         run: |
-          mkdir -p dist stage
-          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "stage/${{ matrix.bin }}"
-          chmod 0755 "stage/${{ matrix.bin }}"
-          cp LICENSE README.md stage/
-          archive="nokey_${NOKEY_VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz"
-          tar -C stage -czf "dist/${archive}" "${{ matrix.bin }}" LICENSE README.md
-          tar -tzvf "dist/${archive}"
+          mkdir -p dist
+          for pair in aarch64-apple-darwin:arm64 x86_64-apple-darwin:amd64; do
+            target=${pair%%:*}
+            stage="stage/$target"
+            mkdir -p "$stage"
+            cp "target/$target/release/nokey" "$stage/nokey"
+            chmod 0755 "$stage/nokey"
+            cp LICENSE README.md "$stage/"
+            archive="nokey_${NOKEY_VERSION}_darwin_${pair##*:}.tar.gz"
+            tar -C "$stage" -czf "dist/${archive}" nokey LICENSE README.md
+            tar -tzvf "dist/${archive}"
+          done
 
-      - name: Upload release archive artifact
+      - name: Upload release archive artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-${{ matrix.target }}
+          name: dist-darwin
           path: dist/nokey_*
           if-no-files-found: error
 
