@@ -1,53 +1,50 @@
-# MCP Improvement Roadmap
+# Roadmap
 
-Incremental improvements to Nokey's MCP server, ordered from quick wins to ambitious features.
+What comes after 0.12.0. These are plans, not promises, and none has a date.
+Progress is tracked in [issues](https://github.com/nokey-ai/nokey/issues).
 
-| # | Improvement | Status | Complexity | Impact |
-|---|------------|--------|------------|--------|
-| 1 | Secret Placeholders (`exec_with_secrets`) | Done | Low | Medium |
-| 2 | Scoped Policies / Per-Tool Allowlists | Done | Low-Medium | High |
-| 3 | Approval Gateway / Interactive Consent | Done | Medium | High |
-| 4 | Proxy Mode (HTTP/HTTPS Intercept) | Done | High | Very High |
-| 5 | Pre-Built Integrations / Secret-Aware Tools | Removed | High per integration | Very High |
-| 6 | Time-Bounded / One-Shot Tokens | Done | Medium | Very High |
+This is the roadmap from [nokey.ai](https://nokey.ai/#roadmap). Change both
+together.
 
----
+## Agent identity tied to secrets
 
-## 1. Secret Placeholders (`exec_with_secrets`) — Done
+**Planned.** Say which agent may use which secret, and see in the audit log which agent used it. The first version goes by the client name an agent declares. Verified identity comes later.
 
-Replace raw secret values with `{{NOKEY:alias}}` placeholders in tool arguments. The MCP server resolves placeholders at execution time and injects real values into the subprocess environment, so the AI agent never sees the secret in plaintext. Keeps the secret out of the conversation context entirely.
+## OpenBao, Vault and password managers
 
-## 2. Scoped Policies / Per-Tool Allowlists — Done
+**Planned.** Read secrets from the store you already use and keep nokey’s approval, policy, redaction and audit on top. 1Password and pass are likely first, then OpenBao and HashiCorp Vault.
 
-Let users declare which secrets a given MCP tool is allowed to access and which commands it can run. A simple TOML/YAML policy file (e.g. `~/.nokey/policies.toml`) maps tool names to permitted secret aliases and command patterns. Prevents a compromised or misbehaving tool from requesting secrets it shouldn't have.
+Progress: Vault and OpenBao work in builds from source with the `remote-vault`
+feature ([#120](https://github.com/nokey-ai/nokey/pull/120)). Still open:
+[release builds](https://github.com/nokey-ai/nokey/issues/139),
+[private certificate authorities](https://github.com/nokey-ai/nokey/issues/138),
+[existing local secrets](https://github.com/nokey-ai/nokey/issues/140) and
+[AWS Secrets Manager](https://github.com/nokey-ai/nokey/issues/141).
 
-## 3. Approval Gateway / Interactive Consent — Done
+## Out-of-bounds audit flags
 
-Prompt the user for explicit approval before any secret is injected into a command. Uses MCP elicitation to pause execution and display which command is requesting which secrets. The user approves or denies via their MCP client (Claude Code, Cursor, etc.). Controlled by the `approval` field in `policies.yaml` — set globally or per-rule. Fail-closed: if the client doesn't support elicitation, the request is denied.
+**Planned.** Mark audit entries that fell outside policy, such as denied commands, blocked hosts and refused approvals. Filter to them, and see a count in `nokey status`.
 
-## 4. Proxy Mode (HTTP/HTTPS Intercept) — Done
+## Proxy v2 on the CLI
 
-Run a local HTTP(S) proxy that intercepts outbound API calls and injects secrets into request headers on the fly. The AI agent points its HTTP client at the proxy and never handles credentials directly. Supports any HTTP-based API without per-integration code. HTTPS interception uses a local CA cert (MITM). Configured via a `proxy:` section in `policies.yaml`. Available as `nokey proxy start` CLI command and `start_proxy`/`stop_proxy` MCP tools.
+**Planned.** Limit an injected credential to specific methods and paths on a host, and keep the proxy running as rules and secrets change.
 
-## 5. Pre-Built Integrations / Secret-Aware Tools — Removed
+## Approval dialogs on Linux and Windows
 
-Shipped GitHub-specific MCP tools (`github_api`, `github_create_issue`, ...) behind a per-service integration framework. Removed in favour of the generic tools: `exec` and `exec_with_secrets` already run `gh` or `curl` with the same policy, approval, redaction and audit, and the service tools were registered even when their secret didn't exist.
+**Planned.** Approve MCP requests at the machine with a system prompt (pinentry or polkit on Linux, Windows Hello), where they are refused today.
 
-## 6. Time-Bounded / One-Shot Tokens — Done
+## Proxy web interface
 
-Issue short-lived access lease tokens that authorize secret access for a limited time or number of uses. A token expires after N seconds or after N uses, whichever comes first. Limits blast radius if a token leaks during an AI session — even if intercepted, it's already dead.
+**Exploring.** A browser view of what the proxy injects and blocks, next to the CLI. What it should show and control is still open.
 
-Tokens are session-scoped (in-memory, die with the MCP process) and minted via the `mint_token` tool, which always requires user approval via elicitation. Once minted, the token ID can be passed to `exec` or `exec_with_secrets` to skip per-call approval. Tokens are managed via `revoke_token` and `list_tokens` tools. Policy rules can require tokens via the `token_required: true` field.
+## Rules scoped to arguments and directory
 
----
+**Exploring.** Allow `gh pr list` without allowing every `gh` subcommand under the same rule.
 
-## Trade-Off Summary
+## Placeholders in stdin and files
 
-| Concern | Placeholders | Policies | Approval | Proxy | Integrations | Tokens |
-|---------|:---:|:---:|:---:|:---:|:---:|:---:|
-| Secret never in context | Yes | — | — | Yes | Yes | Partial |
-| Per-tool access control | — | Yes | Yes | — | Yes | — |
-| User confirms each use | — | — | Yes | — | — | — |
-| Works with any HTTP API | — | — | — | Yes | No | — |
-| Limits leaked-token damage | — | — | — | — | — | Yes |
-| Zero AI-side config | — | — | — | Yes | Yes | — |
+**Exploring.** Fill `${{NOKEY:NAME}}` in a tool’s stdin or config file, not only in arguments.
+
+## Audit copy outside the config directory
+
+**Exploring.** Send a second copy of audit entries to syslog or a file elsewhere, so a local program cannot quietly delete them.
