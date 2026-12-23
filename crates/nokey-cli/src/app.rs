@@ -121,15 +121,19 @@ pub struct AuditEvent<'a> {
 }
 
 impl AppContext {
-    /// Loads configuration (falling back to defaults with a stderr warning on
-    /// error), applies `NOKEY_BACKEND` and `--backend` overrides, and builds the
-    /// Tokio runtime used for keyring operations.
+    /// Loads configuration, applies `NOKEY_BACKEND` and `--backend` overrides,
+    /// and builds the Tokio runtime used for keyring operations. On an error
+    /// it warns and uses the defaults; a file that exists but does not load
+    /// also sets [`Config::load_error`], which refuses user secrets.
     pub fn load(backend_flag: Option<&str>, deps: &mut RuntimeDeps) -> Result<Self, CliError> {
-        let mut cfg = match deps
-            .resolve_config_dir()
-            .and_then(|dir| Ok(config::load_from_dir(&dir)?))
-        {
-            Ok(c) => c,
+        let mut cfg = match deps.resolve_config_dir() {
+            Ok(dir) => config::load_from_dir(&dir).unwrap_or_else(|err| {
+                let _ = writeln!(deps.stderr, "Warning: failed to load config: {err}");
+                Config {
+                    load_error: Some(err.to_string()),
+                    ..Config::default()
+                }
+            }),
             Err(err) => {
                 let _ = writeln!(deps.stderr, "Warning: failed to load config: {err}");
                 Config::default()

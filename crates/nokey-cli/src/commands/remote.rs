@@ -5,7 +5,7 @@ use zeroize::Zeroizing;
 
 use crate::app::{AppContext, AuditEvent};
 use crate::gate::confirm_human;
-use crate::keyring::check_remote_built;
+use crate::keyring::{check_config_loaded, check_remote_built};
 use crate::{CliError, RuntimeDeps};
 
 #[derive(Debug, Args)]
@@ -38,6 +38,7 @@ const CREDENTIAL_KEYS: [&str; 3] = [
 ];
 
 pub fn run(app: &AppContext, args: &RemoteArgs, deps: &mut RuntimeDeps) -> Result<(), CliError> {
+    check_config_loaded(&app.config).map_err(CliError::Message)?;
     match args.command {
         RemoteCommands::Login => run_login(app, deps),
         RemoteCommands::Logout => run_logout(app, deps),

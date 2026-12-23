@@ -149,6 +149,10 @@ pub struct Config {
     /// Reads user secrets from a remote server instead of the local keyring.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<RemoteBlock>,
+    /// Why `config.yaml` exists but could not be loaded. The other fields are
+    /// then the defaults, and may name another keyring than the file does.
+    #[serde(skip)]
+    pub load_error: Option<String>,
 }
 
 impl Default for Config {
@@ -162,6 +166,7 @@ impl Default for Config {
             auth: AuthConfig::default(),
             keyring: KeyringConfig::default(),
             remote: None,
+            load_error: None,
         }
     }
 }

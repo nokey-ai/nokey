@@ -112,31 +112,30 @@ pub fn use_biometrics(
 
 /// Opens the configured keyring backend, and the remote server for user
 /// secrets if `config.yaml` names one (see [`select_secrets`]).
-///
-/// `dedicated_override` asks for one particular macOS keychain, so user
-/// secrets then come from that keychain whatever the config says.
 pub fn open_keyring(
     cfg: &Config,
     dedicated_override: Option<bool>,
     keychain_unlocked: &dyn Fn(&Path) -> bool,
 ) -> Result<(KeyringStore, KeyringHandle), CliError> {
     let (store, handle) = open_local(cfg, dedicated_override, keychain_unlocked)?;
-    if dedicated_override.is_some() {
-        return Ok((store, handle));
-    }
-    Ok((select_secrets(cfg, store), handle))
+    Ok((select_secrets(cfg, dedicated_override, store), handle))
 }
 
 /// Points `local` at the remote server in `cfg.remote`, if there is one, for
-/// user secrets. Trust anchors stay in `local`.
+/// user secrets. Trust anchors stay in `local`. `dedicated_override` asks for
+/// one particular macOS keychain, so user secrets then stay in `local` too.
 ///
 /// When the destination is not exactly the approved one, or cannot be used,
 /// every operation on a user secret fails with the reason and nothing is sent.
 /// Opening still succeeds: `auth`, `audit`, `config approve` and `remote
 /// login` need only the trust store, and some of them are the way out.
 #[must_use]
-pub fn select_secrets(cfg: &Config, local: KeyringStore) -> KeyringStore {
-    let secrets = match remote_secrets(cfg, &local) {
+pub fn select_secrets(
+    cfg: &Config,
+    dedicated_override: Option<bool>,
+    local: KeyringStore,
+) -> KeyringStore {
+    let secrets = match remote_secrets(cfg, dedicated_override, &local) {
         Ok(None) => return local,
         Ok(Some(remote)) => remote,
         Err(reason) => Arc::new(RefusedSecrets(reason)),
@@ -144,10 +143,27 @@ pub fn select_secrets(cfg: &Config, local: KeyringStore) -> KeyringStore {
     local.with_secrets(secrets)
 }
 
+/// Fails when `config.yaml` exists but did not load. The defaults in use then
+/// may name another keyring than the file does, one with no trace of an
+/// approved server, so no keyring can be trusted to hold the right secrets.
+pub(crate) fn check_config_loaded(cfg: &Config) -> Result<(), String> {
+    match &cfg.load_error {
+        None => Ok(()),
+        Some(err) => Err(format!(
+            "config.yaml could not be loaded, so nokey cannot tell where your secrets are: {err}. Fix the file, then run 'nokey config validate'"
+        )),
+    }
+}
+
 fn remote_secrets(
     cfg: &Config,
+    dedicated_override: Option<bool>,
     local: &KeyringStore,
 ) -> Result<Option<Arc<dyn SecretProvider>>, String> {
+    check_config_loaded(cfg)?;
+    if dedicated_override.is_some() {
+        return Ok(None);
+    }
     let Some(block) = &cfg.remote else {
         // Removing the block switches the source of every secret, so it needs
         // an approval too. Look for the record without reading it: the usual

@@ -121,10 +121,7 @@ impl Harness {
             );
             let provider = keyrings.lock().unwrap().entry(name).or_default().clone();
             let local = KeyringStore::with_shared(provider);
-            if keychain.is_some() {
-                return Ok((local, KeyringHandle::noop()));
-            }
-            Ok((select_secrets(cfg, local), KeyringHandle::noop()))
+            Ok((select_secrets(cfg, keychain, local), KeyringHandle::noop()))
         });
         let (presence, asked) = (self.presence.clone(), self.asked.clone());
         deps.presence_confirm = Box::new(move |reason| {
@@ -284,9 +281,6 @@ fn removing_an_approved_block_is_refused_until_approved() {
     h.trust.set_internal(APPROVED_KEY, "{}").unwrap();
     h.config("");
     assert_all_refused(&h, &fake, "nokey config approve");
-    // A file that does not parse at all loads as defaults: no block either.
-    fs::write(h.dir.path().join("config.yaml"), "remote: [\n").unwrap();
-    assert!(h.fails(&["list"]).contains("nokey config approve"));
 
     h.config("");
     h.ok(&["config", "approve"]);
@@ -507,7 +501,7 @@ fn every_secret_command_works_on_the_server_and_leaks_no_credential() {
     let audit = h.ok(&["audit", "list", "--json"]).out;
     assert!(audit.contains("remote:login"), "{audit}");
     let cfg = nokey_core::config::load_from_dir(h.dir.path()).unwrap();
-    let store = select_secrets(&cfg, KeyringStore::with_shared(h.trust.clone()));
+    let store = select_secrets(&cfg, None, KeyringStore::with_shared(h.trust.clone()));
     let debug = format!("{cfg:?} {store:?}");
     for shown in [&*h.printed.lock().unwrap(), &debug] {
         assert!(!shown.contains(&fake.token), "{shown}");
@@ -559,7 +553,6 @@ fn approved_defaults_are_the_provider_defaults() {
 /// A config that does not load also loses the name of the keyring that holds
 /// the approval, so no keyring can be trusted to say there is none.
 #[test]
-#[ignore = "N2: secrets fall back to the default keyring"]
 fn a_config_that_does_not_load_never_uses_another_keyring() {
     for keyring in [
         "service_name: work\n",

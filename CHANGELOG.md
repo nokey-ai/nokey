@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keys. Terminal escape sequences could hide a rule from the person approving
   it. Write repeated values out in full, and quote values that contain `&` or
   `!` if they are refused.
+- A `config.yaml` that exists but does not load now stops every command that
+  reads or writes a secret, with the parse error. nokey used to warn and carry
+  on with the defaults, which also dropped `default_backend`, `service_name`
+  and `keyring.*`, so a secret could be stored in or read from another keyring
+  than yours. `nokey config validate`, `nokey status` and the other commands
+  that need no secret still work. A missing or empty file still means the
+  defaults.
 
 ### Added
 - A `remote:` block in `config.yaml` keeps user secrets on a HashiCorp Vault
