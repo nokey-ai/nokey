@@ -1,8 +1,9 @@
 //! Thin HTTP layer shared by remote providers.
 //!
-//! Three rules live here so that no provider can forget them:
+//! Four rules live here so that no provider can forget them:
 //! - redirects are never followed (a standby or a hostile proxy must not
 //!   receive the token on another host);
+//! - a cleartext request never goes through a proxy;
 //! - request and response bodies stay in zeroizing buffers;
 //! - an HTTP status becomes a [`ProviderError`] in exactly one place.
 
@@ -75,9 +76,15 @@ pub struct HttpClient {
 impl HttpClient {
     /// Builds a client for `base` (scheme, host and port, no trailing slash).
     pub fn new(base: &str, timeout: Duration) -> Result<Self, ProviderError> {
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(timeout)
+            .timeout(timeout);
+        // `http` is for a server on this machine. HTTP_PROXY would send the
+        // token to another host in cleartext; HTTPS_PROXY only sees TLS.
+        if !base.starts_with("https://") {
+            builder = builder.no_proxy();
+        }
+        let client = builder
             .build()
             .map_err(|e| ProviderError::Backend(format!("http client: {e}")))?;
         Ok(Self {

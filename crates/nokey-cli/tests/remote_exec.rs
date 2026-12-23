@@ -1,32 +1,42 @@
-//! The real `nokey exec` command over a remote provider and a real server.
+//! The `remote:` block of `config.yaml`, driven through the real commands.
 //!
-//! No command opens a remote backend yet (the config schema is undecided), so
-//! the test injects the store the way the other CLI tests do. Everything after
-//! that is the production path: filtering, policy, the audit event and `exec`.
-
-#![cfg(feature = "remote-vault")]
+//! In-process runs replace only the local backend, with a shared in-memory
+//! one: `keyring::select_secrets` then does what `open_keyring` does with it.
+//! The tests at the end run the `nokey` binary and its whole `open_keyring`.
 
 #[path = "../../nokey-provider/tests/support/mod.rs"]
 mod support;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
+use nokey_cli::keyring::select_secrets;
 use nokey_cli::{KeyringHandle, RuntimeDeps, run_cli_args};
 use nokey_core::approval::{self, RECORD_KEY};
+use nokey_core::error::StoreError;
 use nokey_core::policy;
+use nokey_core::remote::APPROVED_KEY;
+use nokey_core::trust::InternalKvStore;
 use nokey_provider::memory::MemoryProvider;
-use nokey_provider::remote::auth::TokenAuth;
-use nokey_provider::remote::vault::{Flavour, VaultKvConfig, VaultKvProvider};
+use nokey_provider::presence::PresenceError;
 use nokey_provider::store::KeyringStore;
-use nokey_provider::traits::{LocalTrustStore, SecretProvider};
-use serde_json::{Value, json};
+use nokey_provider::traits::LocalTrustStore;
+use support::FakeVault;
+use wiremock::MockServer;
 use zeroize::Zeroizing;
 
 #[derive(Clone, Default)]
 struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+impl SharedBuf {
+    fn take(&self) -> String {
+        String::from_utf8_lossy(&std::mem::take(&mut *self.0.lock().unwrap())).into_owned()
+    }
+}
 
 impl Write for SharedBuf {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -38,152 +48,1171 @@ impl Write for SharedBuf {
     }
 }
 
-const POLICY: &str =
-    "rules:\n  - commands: [\"printenv\"]\n    secrets: [\"GITHUB_TOKEN\"]\n    approval: never\n";
-const READ_NOKEY: &str = r#"
+const POLICY: &str = "rules:\n  - commands: [\"printenv\"]\n    secrets: [\"GITHUB_TOKEN\"]\n    approval: never\nproxy:\n  rules:\n    - hosts: [\"api.example.com\"]\n      headers:\n        x-api-key: \"$GITHUB_TOKEN\"\n";
+const EXEC: &[&str] = &["exec", "--yes", "--only", "GITHUB_TOKEN", "--", "printenv"];
+
+/// One command run: exit code, stdout, stderr and the secrets the command got.
+struct Run {
+    code: i32,
+    out: String,
+    err: String,
+    injected: Vec<BTreeMap<String, String>>,
+}
+
+/// The part of the config that picks a keyring: service name, dedicated.
+type Keyrings = BTreeMap<(String, bool), Arc<MemoryProvider>>;
+
+struct Harness {
+    dir: tempfile::TempDir,
+    /// The default keyring.
+    trust: Arc<MemoryProvider>,
+    /// Every other keyring a config has named.
+    keyrings: Arc<Mutex<Keyrings>>,
+    presence: Arc<Mutex<VecDeque<Result<(), PresenceError>>>>,
+    /// Reasons shown in the presence dialog.
+    asked: Arc<Mutex<Vec<String>>>,
+    /// Answers to hidden prompts; empty means stdin is not a terminal.
+    typed: Arc<Mutex<VecDeque<String>>>,
+    /// Everything any run printed.
+    printed: Mutex<String>,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let trust = Arc::new(MemoryProvider::new());
+        let h = Self {
+            dir: tempfile::tempdir().unwrap(),
+            trust: trust.clone(),
+            keyrings: Arc::new(Mutex::new(BTreeMap::from([(
+                ("nokey".to_string(), false),
+                trust,
+            )]))),
+            presence: Arc::default(),
+            asked: Arc::default(),
+            typed: Arc::default(),
+            printed: Mutex::default(),
+        };
+        fs::write(h.dir.path().join("policies.yaml"), POLICY).unwrap();
+        approval::store(
+            &*h.trust,
+            &policy::digest(POLICY.as_bytes()),
+            chrono::Utc::now(),
+        )
+        .unwrap();
+        h
+    }
+
+    fn config(&self, remote: &str) {
+        let yaml = format!("audit:\n  enabled: true\n{remote}");
+        fs::write(self.dir.path().join("config.yaml"), yaml).unwrap();
+    }
+
+    fn deps(&self, stdout: &SharedBuf, stderr: &SharedBuf) -> RuntimeDeps {
+        let mut deps = RuntimeDeps::production();
+        deps.config_dir = Some(self.dir.path().to_path_buf());
+        deps.env_backend = Some(None);
+        deps.is_macos = false;
+        deps.stdout = Box::new(stdout.clone());
+        deps.stderr = Box::new(stderr.clone());
+        let keyrings = self.keyrings.clone();
+        deps.open_keyring = Box::new(move |cfg, keychain| {
+            let name = (
+                cfg.service_name.clone(),
+                keychain.unwrap_or(cfg.keyring.dedicated == Some(true)),
+            );
+            let provider = keyrings.lock().unwrap().entry(name).or_default().clone();
+            let local = KeyringStore::with_shared(provider);
+            Ok((select_secrets(cfg, keychain, local), KeyringHandle::noop()))
+        });
+        let (presence, asked) = (self.presence.clone(), self.asked.clone());
+        deps.presence_confirm = Box::new(move |reason| {
+            asked.lock().unwrap().push(reason.to_string());
+            presence.lock().unwrap().pop_front().unwrap_or(Ok(()))
+        });
+        let tty = !self.typed.lock().unwrap().is_empty();
+        deps.is_stdin_tty = Box::new(move || tty);
+        let typed = self.typed.clone();
+        deps.prompt_secret = Box::new(move |_| {
+            Ok(Zeroizing::new(
+                typed.lock().unwrap().pop_front().expect("a typed answer"),
+            ))
+        });
+        deps.read_stdin_line = Box::new(|| Ok("fake-backup-password\n".to_string()));
+        deps.auth_authenticate = Box::new(|_, _| Ok(()));
+        deps
+    }
+
+    fn run(&self, args: &[&str]) -> Run {
+        let injected: Arc<Mutex<Vec<BTreeMap<String, String>>>> = Arc::default();
+        let (stdout, stderr) = (SharedBuf::default(), SharedBuf::default());
+        let mut deps = self.deps(&stdout, &stderr);
+        deps.is_macos = args.first() == Some(&"keychain");
+        let captured = injected.clone();
+        deps.exec_run = Box::new(move |_cmd, _args, secrets, _extra, _redact| {
+            captured.lock().unwrap().push(
+                secrets
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().to_string()))
+                    .collect(),
+            );
+            Ok(0)
+        });
+        let mut argv = vec!["nokey"];
+        argv.extend_from_slice(args);
+        let code = run_cli_args(argv, &mut deps);
+        let run = Run {
+            code,
+            out: stdout.take(),
+            err: stderr.take(),
+            injected: injected.lock().unwrap().clone(),
+        };
+        let mut printed = self.printed.lock().unwrap();
+        printed.push_str(&run.out);
+        printed.push_str(&run.err);
+        run
+    }
+
+    fn ok(&self, args: &[&str]) -> Run {
+        let run = self.run(args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.err);
+        run
+    }
+
+    /// Runs a command that must fail and returns what it printed.
+    fn fails(&self, args: &[&str]) -> String {
+        let run = self.run(args);
+        assert_ne!(run.code, 0, "{args:?} succeeded: {}", run.out);
+        assert!(run.injected.is_empty(), "{args:?} ran the command");
+        run.err
+    }
+
+    #[cfg(feature = "remote-vault")]
+    fn login(&self, typed: &[&str]) {
+        *self.typed.lock().unwrap() = typed.iter().map(ToString::to_string).collect();
+        self.ok(&["remote", "login"]);
+        assert!(self.typed.lock().unwrap().is_empty());
+    }
+}
+
+/// A fake server and the runtime that serves it.
+struct Fake {
+    _rt: tokio::runtime::Runtime,
+    server: MockServer,
+    vault: FakeVault,
+    #[cfg_attr(not(feature = "remote-vault"), allow(dead_code))]
+    token: String,
+}
+
+impl Fake {
+    fn start() -> Self {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (server, vault, token) = rt.block_on(support::fake_vault());
+        for (name, value) in [
+            ("GITHUB_TOKEN", "remote-gh-value"),
+            ("AWS_KEY", "remote-aws-value"),
+        ] {
+            vault.state.lock().unwrap().kv.insert(
+                format!("nokey/{name}"),
+                vec![Some(serde_json::json!({ "value": value }))],
+            );
+        }
+        Self {
+            _rt: rt,
+            server,
+            vault,
+            token,
+        }
+    }
+
+    fn block(&self) -> String {
+        format!("remote:\n  type: vault\n  address: {}\n", self.server.uri())
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.vault.state.lock().unwrap().log.clone()
+    }
+}
+
+/// Every command that reads or writes a user secret.
+fn secret_commands(dir: &Path) -> Vec<Vec<String>> {
+    let env = dir.join("import.env");
+    fs::write(&env, "IMPORTED=fake-imported-value\n").unwrap();
+    let env = env.display().to_string();
+    let backup = dir.join("backup.enc").display().to_string();
+    [
+        EXEC,
+        &["list"],
+        &["set", "NEW_KEY"],
+        &["rename", "AWS_KEY", "AWS_KEY_2"],
+        &["delete", "AWS_KEY"],
+        &["import", &env],
+        &["export", "--shell", "bash"],
+        &["keychain", "backup", "--password-stdin", "--out", &backup],
+        &["proxy", "start", "--addr", "127.0.0.1:0"],
+        &["status", "--strict"],
+    ]
+    .iter()
+    .map(|args| args.iter().map(ToString::to_string).collect())
+    .collect()
+}
+
+fn assert_all_refused(h: &Harness, fake: &Fake, want: &str) {
+    let before = fake.requests();
+    for args in secret_commands(h.dir.path()) {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let run = h.run(&args);
+        assert_ne!(run.code, 0, "{args:?} succeeded: {}", run.out);
+        assert!(run.injected.is_empty(), "{args:?}");
+        let shown = format!("{}{}", run.out, run.err);
+        assert!(shown.contains(want), "{args:?}: {shown}");
+    }
+    assert_eq!(fake.requests(), before, "a refused command sent a request");
+}
+
+// ------------------------------------------------- with or without the feature
+
+#[test]
+fn removing_an_approved_block_is_refused_until_approved() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.trust.set_internal(APPROVED_KEY, "{}").unwrap();
+    h.config("");
+    assert_all_refused(&h, &fake, "nokey config approve");
+
+    h.config("");
+    h.ok(&["config", "approve"]);
+    let asked = h.asked.lock().unwrap().last().unwrap().clone();
+    assert!(
+        asked.contains("keep secrets in the local keyring"),
+        "{asked}"
+    );
+    assert!(!h.trust.has_item(APPROVED_KEY).unwrap());
+    assert!(h.ok(&["list"]).out.contains("No secrets stored"));
+    assert!(
+        h.ok(&["config", "approve"])
+            .out
+            .contains("already approved")
+    );
+}
+
+#[test]
+fn invalid_and_unsupported_blocks_never_reach_the_local_keyring() {
+    let h = Harness::new();
+    for (block, want) in [
+        ("remote:\n  type: aws-sm\n", "sign AWS requests"),
+        ("remote: true\n", "remote must be a block"),
+        ("remote: {}\n", "remote.type is required"),
+        (
+            "remote:\n  type: vault\n  address: http://v.example.com\n",
+            "must use https",
+        ),
+    ] {
+        h.config(block);
+        for args in [&["list"][..], EXEC, &["config", "approve"]] {
+            let err = h.fails(args);
+            assert!(err.contains(want), "{args:?}: {err}");
+        }
+    }
+    assert!(!h.trust.has_item(APPROVED_KEY).unwrap());
+}
+
+/// The commands that repair the setup need only the trust store.
+#[test]
+fn trust_only_commands_work_while_secrets_are_refused() {
+    let h = Harness::new();
+    h.config("remote:\n  type: vault\n  address: https://v.example.com\n");
+    h.fails(&["list"]);
+    h.ok(&["auth", "status"]);
+    h.ok(&["policy", "approve"]);
+    h.ok(&["audit", "list"]);
+    h.ok(&["remote", "logout"]);
+    let status = h.ok(&["status"]).out;
+    assert!(
+        status.contains("vault at https://v.example.com"),
+        "{status}"
+    );
+}
+
+/// `keychain migrate` is about the items in the keychain, so with a remote
+/// server it lists nokey's own items and not the server's secrets.
+#[test]
+fn keychain_migrate_stays_on_the_keychain() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    let out = h.ok(&["keychain", "migrate", "--dry-run"]).out;
+    assert!(out.contains(RECORD_KEY), "{out}");
+    assert!(!out.contains("GITHUB_TOKEN"), "{out}");
+    assert!(fake.requests().is_empty());
+}
+
+#[cfg(not(feature = "remote-vault"))]
+#[test]
+fn a_build_without_remote_support_says_so() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    assert_all_refused(&h, &fake, "not built with remote servers");
+    for args in [&["config", "approve"][..], &["remote", "login"]] {
+        let err = h.fails(args);
+        assert!(err.contains("not built with remote servers"), "{err}");
+    }
+    assert!(
+        h.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|r| !r.contains("config.yaml"))
+    );
+}
+
+// ----------------------------------------------------------- with the feature
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn unapproved_then_approved_then_changed() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    assert_all_refused(&h, &fake, "nokey config approve");
+
+    // A declined approval approves nothing.
+    h.presence
+        .lock()
+        .unwrap()
+        .push_back(Err(PresenceError::Cancelled));
+    h.fails(&["config", "approve"]);
+    assert_all_refused(&h, &fake, "nokey config approve");
+
+    // The screen and the dialog both show the destination.
+    let screen = h.ok(&["config", "approve"]).err;
+    for line in [
+        "remote.type: vault".to_string(),
+        format!("remote.address: {}", fake.server.uri()),
+        "remote.mount: secret".into(),
+        "remote.prefix: nokey".into(),
+        "remote.auth: token".into(),
+        "approved until now: the local keyring".into(),
+        "any program on this machine can take that port".into(),
+    ] {
+        assert!(screen.contains(&line), "{line}: {screen}");
+    }
+    let asked = h.asked.lock().unwrap().last().unwrap().clone();
+    assert!(asked.contains(&fake.server.uri()), "{asked}");
+
+    // Approved, but nothing to log in with yet.
+    assert_all_refused(&h, &fake, "nokey remote login");
+    let err = h.fails(&["remote", "login"]);
+    assert!(err.contains("in a terminal"), "{err}");
+
+    h.login(&[&fake.token]);
+    let run = h.ok(EXEC);
+    let want = BTreeMap::from([("GITHUB_TOKEN".to_string(), "remote-gh-value".to_string())]);
+    assert_eq!(run.injected, [want]);
+    assert!(
+        h.ok(&["config", "approve"])
+            .out
+            .contains("already approved")
+    );
+
+    // Any changed field is refused, and the approved block still works after.
+    let base = fake.block();
+    let port = fake.server.address().port();
+    for changed in [
+        base.replace("vault\n", "openbao\n"),
+        base.replace("127.0.0.1", "127.0.0.2"),
+        base.replace(&port.to_string(), "1"),
+        format!("{base}  namespace: team\n"),
+        format!("{base}  mount: other\n"),
+        format!("{base}  kv_version: 1\n"),
+        format!("{base}  prefix: other\n"),
+        format!("{base}  auth: approle\n"),
+    ] {
+        h.config(&changed);
+        assert_all_refused(&h, &fake, "nokey config approve");
+    }
+    h.config("");
+    assert_all_refused(&h, &fake, "nokey config approve");
+    h.config(&format!("{base}  mount: secret\n"));
+    h.ok(EXEC);
+
+    // Approving the local keyring ends the remote approval as well.
+    h.config("");
+    h.ok(&["config", "approve"]);
+    assert!(h.ok(&["list"]).out.contains("No secrets stored"));
+    h.config(&base);
+    assert_all_refused(&h, &fake, "nokey config approve");
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn every_secret_command_works_on_the_server_and_leaks_no_credential() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&fake.token]);
+
+    assert!(h.ok(&["list"]).out.contains("GITHUB_TOKEN"));
+    *h.typed.lock().unwrap() = VecDeque::from(["fake-new-value".to_string()]);
+    h.ok(&["set", "NEW_KEY"]);
+    h.ok(&["rename", "AWS_KEY", "AWS_KEY_2"]);
+    h.ok(&["delete", "AWS_KEY_2"]);
+    let env = h.dir.path().join("import.env");
+    fs::write(&env, "IMPORTED=fake-imported-value\n").unwrap();
+    h.ok(&["import", env.to_str().unwrap()]);
+    let exported = h.ok(&["export", "--shell", "bash"]).out;
+    assert!(exported.contains("fake-imported-value"), "{exported}");
+    let backup = h.dir.path().join("b.enc");
+    let backup = backup.to_str().unwrap();
+    let out = h
+        .ok(&["keychain", "backup", "--password-stdin", "--out", backup])
+        .out;
+    assert!(out.contains("Wrote 3 secret(s)"), "{out}");
+    h.ok(&["delete", "NEW_KEY"]);
+    h.ok(&["keychain", "restore", "--password-stdin", "--in", backup]);
+    let status = h.ok(&["status", "--json"]).out;
+    let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+    assert_eq!(status["secrets"], 3);
+    assert!(status["remote"].as_str().unwrap().starts_with("vault at"));
+
+    let names: Vec<String> = fake
+        .vault
+        .state
+        .lock()
+        .unwrap()
+        .kv
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(
+        names,
+        ["nokey/GITHUB_TOKEN", "nokey/IMPORTED", "nokey/NEW_KEY"]
+    );
+    assert!(fake.requests().iter().all(|r| !r.contains("__nokey")));
+
+    // A rejected credential: the server's answer is shown, the token is not.
+    fake.vault.state.lock().unwrap().tokens.clear();
+    let err = h.fails(EXEC);
+    assert!(err.contains("token expired or revoked"), "{err}");
+    let audit = h.ok(&["audit", "list", "--json"]).out;
+    assert!(audit.contains("remote:login"), "{audit}");
+    let cfg = nokey_core::config::load_from_dir(h.dir.path()).unwrap();
+    let store = select_secrets(&cfg, None, KeyringStore::with_shared(h.trust.clone()));
+    let debug = format!("{cfg:?} {store:?}");
+    // The messages leave the text out: on a failure it holds the token.
+    let printed = h.printed.lock().unwrap().contains(&fake.token);
+    assert!(!printed, "a command printed the token");
+    assert!(!debug.contains(&fake.token), "Debug shows the token");
+
+    // Without the credential nothing is sent; replacing or removing asks.
+    let asked = h.asked.lock().unwrap().len();
+    h.login(&["fake-other-token"]);
+    h.ok(&["remote", "logout"]);
+    assert_eq!(h.asked.lock().unwrap().len(), asked + 2);
+    assert_all_refused(&h, &fake, "nokey remote login");
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn approle_credentials_log_in_at_the_approved_mount() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&format!("{}  auth: approle\n", fake.block()));
+    h.login(&["fake-role-id", "fake-secret-id"]);
+    assert!(fake.requests().is_empty());
+    h.ok(&["config", "approve"]);
+    assert_eq!(h.ok(EXEC).injected.len(), 1);
+    assert_eq!(fake.requests()[0], "POST auth/approle/login");
+    h.ok(&["audit", "list"]);
+    let printed = h.printed.lock().unwrap();
+    assert!(!printed.contains("fake-role-id") && !printed.contains("fake-secret-id"));
+}
+
+/// The defaults the approval records are the ones the provider has.
+#[cfg(feature = "remote-vault")]
+#[test]
+fn approved_defaults_are_the_provider_defaults() {
+    use nokey_provider::remote::vault::{Flavour, KvVersion, VaultKvConfig};
+
+    let cfg =
+        nokey_core::config::parse(b"remote:\n  type: vault\n  address: https://v.example.com\n")
+            .unwrap();
+    let dest = cfg.remote.unwrap().resolve().unwrap();
+    let provider = VaultKvConfig::new(&dest.address, Flavour::Vault);
+    assert_eq!(dest.mount, provider.mount);
+    assert_eq!(dest.prefix, provider.prefix);
+    assert_eq!(dest.namespace, provider.server_namespace);
+    assert_eq!((dest.kv_version, provider.kv), (2, KvVersion::V2));
+}
+
+// ------------------------------------------------------------ review findings
+
+/// A config that does not load also loses the name of the keyring that holds
+/// the approval, so no keyring can be trusted to say there is none.
+#[test]
+fn a_config_that_does_not_load_never_uses_another_keyring() {
+    for keyring in [
+        "service_name: work\n",
+        "keyring:\n  dedicated: true\n",
+        "service_name: work\nkeyring:\n  dedicated: true\n",
+    ] {
+        let h = Harness::new();
+        let fake = Fake::start();
+        h.config(&format!("{keyring}not yaml: [\n"));
+        assert_all_refused(&h, &fake, "nokey config validate");
+        let err = h.fails(&["list"]);
+        assert!(err.contains("failed to parse config file"), "{err}");
+        for args in [
+            &["keychain", "migrate", "--dry-run"][..],
+            &["keychain", "prune-orphan"],
+            &["remote", "logout"],
+        ] {
+            let err = h.fails(args);
+            assert!(err.contains("nokey config validate"), "{args:?}: {err}");
+        }
+        for (name, provider) in &*h.keyrings.lock().unwrap() {
+            let stored = provider.has_item("NEW_KEY").unwrap();
+            assert!(!stored, "{keyring}: a secret went to {name:?}");
+        }
+
+        // What repairs the file works, and then so do secrets.
+        let shown = h.fails(&["config", "validate"]);
+        assert!(shown.contains("config.yaml"), "{shown}");
+        h.ok(&["status"]);
+        h.ok(&["auth", "status"]);
+        h.config(keyring);
+        h.ok(&["config", "validate"]);
+        h.ok(&["list"]);
+    }
+}
+
+/// Twenty-odd labels: a host whose real domain is far from its start.
+#[cfg(feature = "remote-vault")]
+fn long_host(labels: usize) -> String {
+    format!("{}evil.example", "vault-corp.".repeat(labels))
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn the_presence_dialog_shows_the_destination_whole_or_nothing_is_approved() {
+    use nokey_provider::presence::cap_reason;
+
+    let h = Harness::new();
+    let loose = "auth:\n  session_ttl: 8h\n  auto_mint_token: true\n";
+    let block = |host: &str, extra: &str| {
+        format!("{loose}remote:\n  type: vault\n  address: https://{host}\n{extra}")
+    };
+    h.config(&block(
+        &long_host(10),
+        "  namespace: team\n  auth: approle\n",
+    ));
+    h.ok(&["config", "approve"]);
+    let asked = h.asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(cap_reason(&asked), asked, "the dialog cut its text");
+    let start = format!(
+        "keep secrets in vault at https://{}, namespace team",
+        long_host(10)
+    );
+    assert!(asked.starts_with(&start), "{asked}");
+    for part in ["approle auth at approle", "auth.session_ttl"] {
+        assert!(asked.contains(part), "{part}: {asked}");
+    }
+
+    let approved = h.trust.get_internal(APPROVED_KEY).unwrap();
+    let calls = h.asked.lock().unwrap().len();
+    for (host, extra) in [
+        (long_host(21), format!("  prefix: {}\n", "p".repeat(120))),
+        (
+            "v.example.com".into(),
+            format!("  mount: {0}/{0}/{0}\n", "m".repeat(80)),
+        ),
+        (
+            "v.example.com".into(),
+            format!("  prefix: {0}/{0}/{0}\n", "p".repeat(80)),
+        ),
+        (
+            "v.example.com".into(),
+            format!("  namespace: {0}/{0}/{0}\n", "n".repeat(80)),
+        ),
+        (
+            "v.example.com".into(),
+            format!(
+                "  auth: approle\n  auth_mount: {0}/{0}/{0}\n",
+                "a".repeat(80)
+            ),
+        ),
+    ] {
+        // Longer than the dialog whatever else it says.
+        let extra = format!(
+            "{extra}{}",
+            if extra.contains("  prefix") {
+                format!("  mount: {}\n", "x".repeat(120))
+            } else {
+                format!("  prefix: {}\n", "x".repeat(120))
+            }
+        );
+        h.config(&block(&host, &extra));
+        let err = h.fails(&["config", "approve"]);
+        assert!(err.contains("too long"), "{extra}: {err}");
+    }
+    assert_eq!(h.asked.lock().unwrap().len(), calls);
+    assert_eq!(h.trust.get_internal(APPROVED_KEY).unwrap(), approved);
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn a_credential_goes_only_to_the_server_it_was_stored_for() {
+    let h = Harness::new();
+    let (a, b) = (Fake::start(), Fake::start());
+    h.config(&a.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&a.token]);
+    h.ok(EXEC);
+
+    h.config(&b.block());
+    h.ok(&["config", "approve"]);
+    assert_all_refused(&h, &b, "nokey remote login");
+    h.login(&[&b.token]);
+    h.ok(EXEC);
+    assert!(!b.requests().is_empty());
+
+    h.config(&a.block());
+    h.ok(&["config", "approve"]);
+    assert_all_refused(&h, &a, "nokey remote login");
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn audit_records_how_a_login_was_confirmed() {
+    let h = Harness::new();
+    h.config("remote:\n  type: vault\n  address: https://v.example.com\n");
+    h.login(&["fake-first"]);
+    h.login(&["fake-second"]);
+    h.trust
+        .set_internal(nokey_provider::store::PIN_HASH_KEY, "fake-hash")
+        .unwrap();
+    let no_dialog = || Err(PresenceError::Unavailable("headless".into()));
+    h.presence.lock().unwrap().push_back(no_dialog());
+    h.login(&["fake-third"]);
+    h.presence.lock().unwrap().push_back(no_dialog());
+    h.ok(&["remote", "logout"]);
+
+    let audit = h.ok(&["audit", "list", "--json"]).out;
+    let audit: serde_json::Value = serde_json::from_str(&audit).unwrap();
+    let methods: Vec<(&str, &str)> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["operation"].as_str().unwrap(),
+                e["auth_method"].as_str().unwrap(),
+            )
+        })
+        .filter(|(op, _)| op.starts_with("remote:"))
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            ("remote:logout", "pin"),
+            ("remote:login", "pin"),
+            ("remote:login", "presence"),
+            ("remote:login", "none"),
+        ]
+    );
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn the_approve_screen_shows_the_previous_server_like_the_new_one() {
+    let h = Harness::new();
+    h.config("remote:\n  type: vault\n  address: https://old.example.com\n");
+    h.ok(&["config", "approve"]);
+    h.config("remote:\n  type: openbao\n  address: https://new.example.com\n");
+    let screen = h.ok(&["config", "approve"]).err;
+    let old = "approved until now: vault at https://old.example.com, mount secret (KV v2), prefix nokey, token auth\n";
+    assert!(screen.contains(old), "{screen}");
+
+    // A record this version cannot read is said to be one, never printed.
+    for record in [
+        "not json \u{1b}[2K",
+        r#"{"type":"vault","address":"https://a\u001b[2K","namespace":null,"mount":"m","kv_version":2,"prefix":"p","auth":"token"}"#,
+    ] {
+        h.trust.set_internal(APPROVED_KEY, record).unwrap();
+        let screen = h.ok(&["config", "approve"]).err;
+        assert!(screen.contains("approved until now: a server"), "{screen}");
+        assert!(!screen.contains('\u{1b}'), "{screen}");
+    }
+}
+
+/// A trust store that cannot answer for one key.
+struct Unreadable {
+    inner: Arc<MemoryProvider>,
+    key: &'static str,
+}
+
+impl InternalKvStore for Unreadable {
+    fn delete_internal(&self, key: &str) -> Result<(), StoreError> {
+        self.inner.delete_internal(key)
+    }
+    fn get_internal_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
+        if key == self.key {
+            return Err(StoreError::Backend("keyring is locked".into()));
+        }
+        self.inner.get_internal_bytes(key)
+    }
+    fn set_internal_bytes(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        self.inner.set_internal_bytes(key, value)
+    }
+}
+
+impl LocalTrustStore for Unreadable {
+    fn backend_name(&self) -> &'static str {
+        "unreadable"
+    }
+}
+
+/// The names `list` returns when the approval record cannot be read.
+fn list_with_unreadable_approval(h: &Harness) -> Result<Vec<String>, String> {
+    let trust = Unreadable {
+        inner: h.trust.clone(),
+        key: APPROVED_KEY,
+    };
+    let cfg = nokey_core::config::load_from_dir(h.dir.path()).unwrap();
+    let local = KeyringStore::new(h.trust.clone(), Arc::new(trust));
+    let store = select_secrets(&cfg, None, local);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(store.list())
+        .map_err(|e| e.to_string())
+}
+
+/// "Cannot tell whether a server is approved" is not "none is".
+#[test]
+fn an_approval_that_cannot_be_checked_refuses_the_local_keyring() {
+    let h = Harness::new();
+    h.config("");
+    h.ok(&["list"]);
+    let err = list_with_unreadable_approval(&h).unwrap_err();
+    assert!(err.contains("cannot check whether"), "{err}");
+    assert!(err.contains("keyring is locked"), "{err}");
+}
+
+/// Everything else is in place, so only the check stops the request.
+#[cfg(feature = "remote-vault")]
+#[test]
+fn an_approval_that_cannot_be_read_does_not_approve() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&fake.token]);
+    h.ok(&["list"]);
+    let before = fake.requests();
+    let err = list_with_unreadable_approval(&h).unwrap_err();
+    assert!(
+        err.contains("cannot read the approved remote server"),
+        "{err}"
+    );
+    assert_eq!(fake.requests(), before);
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn proxy_start_reads_its_secrets_from_the_approved_server() {
+    use nokey_cli::app::AppContext;
+    use nokey_cli::commands::proxy::{ProxyStartArgs, run_start_with_shutdown};
+
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&fake.token]);
+
+    let (stdout, stderr) = (SharedBuf::default(), SharedBuf::default());
+    let mut deps = h.deps(&stdout, &stderr);
+    let app = AppContext::load(None, &mut deps).unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    stop.send(()).unwrap();
+    let args = ProxyStartArgs {
+        addr: "127.0.0.1:0".to_string(),
+    };
+    run_start_with_shutdown(&app, &args, &mut deps, Some(stopped)).unwrap();
+    let out = stdout.take();
+    assert!(out.contains("1 rule(s) covering 1 secret(s)"), "{out}");
+    assert!(!out.contains("remote-gh-value"), "{out}");
+    let reads: Vec<String> = fake
+        .requests()
+        .into_iter()
+        .filter(|r| r.contains("/data/"))
+        .collect();
+    assert_eq!(reads, ["GET secret/data/nokey/GITHUB_TOKEN"]);
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn mcp_tools_use_the_approved_server() {
+    use nokey_cli::commands::mcp::{KeyringOpenerFn, build_handler};
+
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&fake.token]);
+
+    let cfg = nokey_core::config::load_from_dir(h.dir.path()).unwrap();
+    let (trust, opened) = (h.trust.clone(), cfg.clone());
+    let opener: KeyringOpenerFn = Arc::new(move || {
+        let local = KeyringStore::with_shared(trust.clone());
+        Ok(select_secrets(&opened, None, local))
+    });
+    let handler = build_handler(
+        cfg,
+        h.dir.path().to_path_buf(),
+        Arc::default(),
+        opener,
+        Arc::new(|_| Box::pin(async { Ok(()) })),
+    )
+    .unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let shown = |result| serde_json::to_string(&result).unwrap();
+    let listed = shown(rt.block_on(handler.handle_list_secrets()));
+    assert!(listed.contains("GITHUB_TOKEN"), "{listed}");
+
+    #[cfg(unix)]
+    {
+        let args = serde_json::json!({
+            "command": "printenv",
+            "args": ["GITHUB_TOKEN"],
+            "only": "GITHUB_TOKEN",
+        });
+        let ran = shown(rt.block_on(handler.handle_exec(
+            tokio_util::sync::CancellationToken::new(),
+            Arc::new(nokey_mcp::approval::NoSessionRequester),
+            args.as_object().unwrap(),
+        )));
+        assert!(ran.contains("[REDACTED:GITHUB_TOKEN]"), "{ran}");
+        assert!(!ran.contains("remote-gh-value"), "{ran}");
+    }
+
+    // Each call reads the approval again, so revoking it takes effect.
+    h.trust.delete_internal(APPROVED_KEY).unwrap();
+    let before = fake.requests();
+    let refused = shown(rt.block_on(handler.handle_list_secrets()));
+    assert!(refused.contains("nokey config approve"), "{refused}");
+    assert_eq!(fake.requests(), before);
+}
+
+// --------------------------------------------------------------- live servers
+
+#[cfg(feature = "remote-vault")]
+mod live {
+    use std::collections::BTreeSet;
+
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const READ_NOKEY: &str = r#"
 path "secret/data/nokey/*"     { capabilities = ["read"] }
 path "secret/metadata/nokey/*" { capabilities = ["list"] }
 path "secret/metadata/nokey"   { capabilities = ["list"] }
 "#;
 
-/// A token that can read and list under `secret/*/nokey` and nothing else.
-fn read_only_token(server: &support::DevServer) -> String {
-    let (status, body) = server.root(
-        "POST",
-        "/v1/sys/policies/acl/nokey-read",
-        Some(&json!({ "policy": READ_NOKEY }).to_string()),
-    );
-    assert!(status == 200 || status == 204, "policy: {status} {body}");
-    let (status, body) = server.root(
-        "POST",
-        "/v1/auth/token/create",
-        Some(&json!({ "policies": ["nokey-read"], "ttl": "1h" }).to_string()),
-    );
-    assert_eq!(status, 200, "token: {body}");
-    let parsed: Value = serde_json::from_str(&body).unwrap();
-    parsed["auth"]["client_token"].as_str().unwrap().to_string()
+    fn post(server: &support::DevServer, path: &str, body: &Value) -> Value {
+        let (status, reply) = server.root("POST", path, Some(&body.to_string()));
+        assert!(status == 200 || status == 204, "{path}: {status} {reply}");
+        serde_json::from_str(&reply).unwrap_or_default()
+    }
+
+    #[test]
+    fn exec_reads_remote_secrets_and_keeps_trust_anchors_local() {
+        for (binary, kind) in [("bao", "openbao"), ("vault", "vault")] {
+            let Some(server) = support::dev_server(binary, true) else {
+                continue;
+            };
+            for (name, value) in [
+                ("GITHUB_TOKEN", "remote-gh-value"),
+                ("AWS_KEY", "remote-aws-value"),
+                ("UNUSED", "remote-unused"),
+            ] {
+                let path = format!("/v1/secret/data/nokey/{name}");
+                post(&server, &path, &json!({ "data": { "value": value } }));
+            }
+            // A credential that can read and list under `secret/*/nokey` only.
+            post(
+                &server,
+                "/v1/sys/policies/acl/nokey-read",
+                &json!({ "policy": READ_NOKEY }),
+            );
+            let made = post(
+                &server,
+                "/v1/auth/token/create",
+                &json!({ "policies": ["nokey-read"], "ttl": "1h" }),
+            );
+            let token = made["auth"]["client_token"].as_str().unwrap().to_string();
+            post(
+                &server,
+                "/v1/sys/auth/approle",
+                &json!({ "type": "approle" }),
+            );
+            post(
+                &server,
+                "/v1/auth/approle/role/nokey",
+                &json!({ "token_policies": ["nokey-read"] }),
+            );
+            let (_, role) = server.root("GET", "/v1/auth/approle/role/nokey/role-id", None);
+            let role: Value = serde_json::from_str(&role).unwrap();
+            let role_id = role["data"]["role_id"].as_str().unwrap().to_string();
+            let secret = post(&server, "/v1/auth/approle/role/nokey/secret-id", &json!({}));
+            let secret_id = secret["data"]["secret_id"].as_str().unwrap().to_string();
+
+            let h = Harness::new();
+            let block = format!("remote:\n  type: {kind}\n  address: {}\n", server.addr);
+            h.config(&block);
+            let before = server.audited_paths().len();
+            let err = h.fails(EXEC);
+            assert!(err.contains("nokey config approve"), "{binary}: {err}");
+            assert_eq!(server.audited_paths().len(), before, "{binary}");
+
+            h.ok(&["config", "approve"]);
+            h.login(&[&token]);
+            // Allowed: the one referenced secret reaches the command.
+            let want = [BTreeMap::from([(
+                "GITHUB_TOKEN".to_string(),
+                "remote-gh-value".to_string(),
+            )])];
+            assert_eq!(h.ok(EXEC).injected, want, "{binary}");
+
+            // Denied by policies.yaml exactly as with a local backend.
+            let err = h.fails(&["exec", "--yes", "--only", "AWS_KEY", "--", "printenv"]);
+            assert!(!err.contains("remote-aws-value"), "{binary}: {err}");
+
+            // The trust anchors were written during this test. None of them
+            // went to the server.
+            let seen = server.audited_paths()[before..].to_vec();
+            assert!(h.trust.has_item(RECORD_KEY).unwrap(), "{binary}");
+            assert!(
+                seen.iter().all(|p| !p.contains("__nokey")),
+                "{binary}: a trust anchor reached the server: {seen:?}"
+            );
+            let log = fs::read_to_string(server.audit_log.as_ref().unwrap()).unwrap_or_default();
+            assert!(!log.contains("__nokey"), "{binary}");
+            // The server saw the two referenced secrets and never the third.
+            let secret_reads: BTreeSet<&str> = seen
+                .iter()
+                .filter(|p| p.starts_with("secret/data/"))
+                .map(String::as_str)
+                .collect();
+            assert_eq!(
+                secret_reads,
+                BTreeSet::from([
+                    "secret/data/nokey/GITHUB_TOKEN",
+                    "secret/data/nokey/AWS_KEY"
+                ]),
+                "{binary}"
+            );
+
+            // AppRole is another destination: approve it, then it works.
+            h.config(&format!("{block}  auth: approle\n"));
+            assert!(h.fails(EXEC).contains("nokey config approve"), "{binary}");
+            h.login(&[&role_id, &secret_id]);
+            h.ok(&["config", "approve"]);
+            assert_eq!(h.ok(EXEC).injected, want, "{binary}");
+
+            h.ok(&["audit", "list"]);
+            let printed = h.printed.lock().unwrap();
+            for credential in [&token, &role_id, &secret_id] {
+                assert!(!printed.contains(credential), "{binary}");
+            }
+        }
+    }
+}
+
+// ---------------------------------------- the binary and its `open_keyring`
+
+fn config_home(home: &Path) -> PathBuf {
+    let dir = if cfg!(windows) {
+        home.join("AppData").join("nokey")
+    } else {
+        home.join(".config").join("nokey")
+    };
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn binary(home: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_nokey"));
+    cmd.env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("APPDATA", home.join("AppData"))
+        .env_remove("NOKEY_BACKEND")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd
+}
+
+/// What this build says about a remote block nobody approved.
+const REFUSED: &str = if cfg!(feature = "remote-vault") {
+    "nokey config approve"
+} else {
+    "not built with remote servers"
+};
+
+/// `--backend` and `NOKEY_BACKEND` pick another local keyring. It holds no
+/// approval, so neither gets past the check.
+#[test]
+fn choosing_another_backend_does_not_skip_the_approval() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = Fake::start();
+    fs::write(config_home(home.path()).join("config.yaml"), fake.block()).unwrap();
+    for args in [&["list"][..], EXEC] {
+        let by_env = binary(home.path())
+            .env("NOKEY_BACKEND", "memory")
+            .args(args)
+            .output()
+            .unwrap();
+        let by_flag = binary(home.path())
+            .args(["--backend", "memory"])
+            .args(args)
+            .output()
+            .unwrap();
+        for out in [by_env, by_flag] {
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{err}");
+            assert!(err.contains(REFUSED), "{err}");
+        }
+    }
+    assert!(fake.requests().is_empty());
+}
+
+/// `keyring.dedicated` names a local keychain like any other config does; only
+/// the `keychain` commands may ask for one and skip the server.
+#[test]
+fn a_dedicated_keychain_does_not_skip_the_approval() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = Fake::start();
+    let config = format!("keyring:\n  dedicated: true\n{}", fake.block());
+    fs::write(config_home(home.path()).join("config.yaml"), config).unwrap();
+    let out = binary(home.path())
+        .args(["--backend", "memory", "list"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains(REFUSED), "{err}");
+    assert!(fake.requests().is_empty());
 }
 
 #[test]
-fn exec_reads_remote_secrets_and_keeps_trust_anchors_local() {
-    for (binary, flavour) in [("bao", Flavour::OpenBao), ("vault", Flavour::Vault)] {
-        let Some(server) = support::dev_server(binary, true) else {
-            continue;
-        };
-        for (name, value) in [
-            ("GITHUB_TOKEN", "remote-gh-value"),
-            ("AWS_KEY", "remote-aws-value"),
-            ("UNUSED", "remote-unused"),
-        ] {
-            let (status, body) = server.root(
-                "POST",
-                &format!("/v1/secret/data/nokey/{name}"),
-                Some(&json!({ "data": { "value": value } }).to_string()),
-            );
-            assert_eq!(status, 200, "{binary}: {body}");
-        }
-        let token = read_only_token(&server);
-
-        let dir = tempfile::tempdir().unwrap();
-        let trust = Arc::new(MemoryProvider::new());
-        let provider: Arc<dyn SecretProvider> = Arc::new(
-            VaultKvProvider::new(
-                VaultKvConfig::new(&server.addr, flavour),
-                Arc::new(TokenAuth::new(Zeroizing::new(token))),
-            )
-            .unwrap(),
-        );
-        let open = {
-            let trust = trust.clone();
-            move || {
-                let trust: Arc<dyn LocalTrustStore> = trust.clone();
-                KeyringStore::new(provider.clone(), trust)
-            }
-        };
-        fs::write(dir.path().join("policies.yaml"), POLICY).unwrap();
-        fs::write(dir.path().join("config.yaml"), "audit:\n  enabled: true\n").unwrap();
-        approval::store(
-            &open(),
-            &policy::digest(POLICY.as_bytes()),
-            chrono::Utc::now(),
-        )
+fn mcp_tools_refuse_an_unapproved_server() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = Fake::start();
+    fs::write(config_home(home.path()).join("config.yaml"), fake.block()).unwrap();
+    let mut child = binary(home.path())
+        .args(["--backend", "memory", "mcp", "serve"])
+        .stdin(Stdio::piped())
+        .spawn()
         .unwrap();
-        let before = server.audited_paths().len();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = io::BufRead::lines(io::BufReader::new(child.stdout.take().unwrap()));
+    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","clientInfo":{{"name":"t","version":"0"}},"capabilities":{{}}}}}}"#).unwrap();
+    lines.next().unwrap().unwrap();
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#
+    )
+    .unwrap();
+    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"list_secrets","arguments":{{}}}}}}"#).unwrap();
+    let reply = lines.next().unwrap().unwrap();
+    assert!(reply.contains(REFUSED), "{reply}");
+    drop(stdin);
+    child.wait().unwrap();
+    assert!(fake.requests().is_empty());
+}
 
-        let run = |args: &[&str]| {
-            let injected: Arc<Mutex<Vec<BTreeMap<String, String>>>> = Arc::default();
-            let captured = injected.clone();
-            let stderr = SharedBuf::default();
-            let mut deps = RuntimeDeps::production();
-            deps.config_dir = Some(dir.path().to_path_buf());
-            deps.env_backend = Some(None);
-            deps.stdout = Box::new(SharedBuf::default());
-            deps.stderr = Box::new(stderr.clone());
-            let open = open.clone();
-            deps.open_keyring = Box::new(move |_cfg, _| Ok((open(), KeyringHandle::noop())));
-            deps.exec_run = Box::new(move |_cmd, _args, secrets, _extra, _redact| {
-                captured.lock().unwrap().push(
-                    secrets
-                        .iter()
-                        .map(|(k, v)| (k.clone(), v.as_str().to_string()))
-                        .collect(),
-                );
-                Ok(0)
-            });
-            let mut argv = vec!["nokey"];
-            argv.extend_from_slice(args);
-            let code = run_cli_args(argv, &mut deps);
-            let err = String::from_utf8_lossy(&stderr.0.lock().unwrap()).into_owned();
-            let injected = injected.lock().unwrap().clone();
-            (code, injected, err)
-        };
+/// The success path of the real `open_keyring`: the `file` keyring holds the
+/// approval and the credential, and its password is typed at a terminal.
+#[cfg(all(unix, feature = "remote-vault"))]
+#[test]
+fn binary_reads_the_approved_server_with_a_file_keyring() {
+    use std::io::Read as _;
 
-        // Allowed: the one referenced secret reaches the command.
-        let (code, injected, err) =
-            run(&["exec", "--yes", "--only", "GITHUB_TOKEN", "--", "printenv"]);
-        assert_eq!(code, 0, "{binary}: {err}");
-        assert_eq!(
-            injected,
-            [BTreeMap::from([(
-                "GITHUB_TOKEN".to_string(),
-                "remote-gh-value".to_string()
-            )])],
-            "{binary}"
-        );
+    use nokey_core::remote;
+    use nokey_provider::file::{FileProvider, StaticPasswordPrompt};
+    use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
-        // Denied by policies.yaml exactly as with a local backend: the command never runs.
-        let (code, injected, err) = run(&["exec", "--yes", "--only", "AWS_KEY", "--", "printenv"]);
-        assert_ne!(code, 0, "{binary}");
-        assert!(injected.is_empty(), "{binary}: the denied command ran");
-        assert!(!err.contains("remote-aws-value"), "{binary}: {err}");
+    let home = tempfile::tempdir().unwrap();
+    let fake = Fake::start();
+    let dir = config_home(home.path());
+    fs::write(dir.join("config.yaml"), fake.block()).unwrap();
+    fs::write(dir.join("policies.yaml"), POLICY).unwrap();
+    let password = format!(
+        "keyring-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let keyring = FileProvider::new(
+        dir.join("keyring"),
+        Arc::new(StaticPasswordPrompt::new(password.as_str())),
+    );
+    let dest = nokey_core::config::load_from_dir(&dir)
+        .unwrap()
+        .remote
+        .unwrap()
+        .resolve()
+        .unwrap();
+    remote::approve(&keyring, Some(&dest)).unwrap();
+    let token = remote::Credential::Token(Zeroizing::new(fake.token.clone()));
+    remote::store_credential(&keyring, &dest, &token).unwrap();
+    approval::store(
+        &keyring,
+        &policy::digest(POLICY.as_bytes()),
+        chrono::Utc::now(),
+    )
+    .unwrap();
 
-        // The trust anchors (policy digest, audit key) were written during
-        // this test. None of them went to the server.
-        let seen = server.audited_paths()[before..].to_vec();
-        assert!(trust.has_item(RECORD_KEY).unwrap(), "{binary}");
-        assert!(
-            seen.iter().all(|p| !p.contains("__nokey")),
-            "{binary}: a trust anchor reached the server: {seen:?}"
-        );
-        let log = fs::read_to_string(server.audit_log.as_ref().unwrap()).unwrap_or_default();
-        assert!(!log.contains("__nokey"), "{binary}");
-        // The server saw the two referenced secrets and never the third.
-        let secret_reads: BTreeSet<&str> = seen
-            .iter()
-            .filter(|p| p.starts_with("secret/data/"))
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            secret_reads,
-            BTreeSet::from([
-                "secret/data/nokey/GITHUB_TOKEN",
-                "secret/data/nokey/AWS_KEY"
-            ]),
-            "{binary}"
-        );
-
-        // nokey's own audit log recorded both runs, with names and no values.
-        let (code, _, _) = run(&["audit", "list"]);
-        assert_eq!(code, 0, "{binary}");
+    let pty = native_pty_system().openpty(PtySize::default()).unwrap();
+    let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_nokey"));
+    cmd.args(["--backend", "file"]);
+    cmd.args(EXEC);
+    cmd.arg("GITHUB_TOKEN");
+    cmd.env("HOME", home.path());
+    let mut child = pty.slave.spawn_command(cmd).unwrap();
+    drop(pty.slave);
+    let mut reader = pty.master.try_clone_reader().unwrap();
+    // The terminal keeps the line until the password prompt reads it.
+    let mut writer = pty.master.take_writer().unwrap();
+    let mut shown = String::new();
+    let mut buf = [0u8; 1024];
+    let mut answered = false;
+    while let Ok(n) = reader.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        shown.push_str(&String::from_utf8_lossy(&buf[..n]));
+        if !answered && shown.contains("password") && shown.ends_with(": ") {
+            writer
+                .write_all(format!("{password}\n").as_bytes())
+                .unwrap();
+            answered = true;
+        }
     }
+    let status = child.wait().unwrap();
+    let leaked = shown.contains(&fake.token);
+    assert!(!leaked, "the terminal shows the token");
+    assert!(status.success(), "{shown}");
+    assert!(shown.contains("remote-gh-value"), "{shown}");
 }

@@ -47,6 +47,8 @@ struct StatusOutput {
     policy_rules: usize,
     proxy_rules: usize,
     secrets: isize,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    remote: String,
     audit_enabled: bool,
     auth_method: String,
     config_dir: String,
@@ -117,6 +119,11 @@ fn collect_status(app: &AppContext, deps: &mut RuntimeDeps) -> StatusReport {
             }
         },
         None => app.config.clone(),
+    };
+    r.out.remote = match cfg.remote.as_ref().map(|block| block.resolve()) {
+        None => String::new(),
+        Some(Ok(dest)) => dest.to_string(),
+        Some(Err(err)) => format!("error: {err}"),
     };
     r.out.audit_enabled = cfg.audit.enabled;
     r.out.auth_method = if !cfg.auth.default_method.is_empty() {
@@ -286,7 +293,11 @@ fn status_checks(r: &StatusReport) -> Vec<StatusCheck> {
             CHECK_FAIL,
             "keyring",
             format!("cannot list secrets: {list_err}"),
-            "Unlock the keyring or check its access settings".to_string(),
+            if r.out.remote.is_empty() {
+                "Unlock the keyring or check its access settings".to_string()
+            } else {
+                "Check the server and the remote: block in config.yaml".to_string()
+            },
         );
     } else {
         add(
@@ -367,6 +378,9 @@ pub fn run(app: &AppContext, args: &StatusArgs, deps: &mut RuntimeDeps) -> Resul
     writeln!(deps.stdout, "nokey status:")?;
     writeln!(deps.stdout, "  Version:             {}", out.version)?;
     writeln!(deps.stdout, "  Keyring backend:     {}", out.keyring)?;
+    if !out.remote.is_empty() {
+        writeln!(deps.stdout, "  Remote server:       {}", out.remote)?;
+    }
     writeln!(deps.stdout, "  PIN authentication:  {}", out.pin)?;
     writeln!(deps.stdout, "  Auth method:         {}", out.auth_method)?;
     writeln!(deps.stdout, "  Config:              {}", out.config)?;

@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
+use crate::remote::RemoteBlock;
+
 /// Errors returned when locating, reading, parsing, or validating `config.yaml`.
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -144,6 +146,13 @@ pub struct Config {
     pub auth: AuthConfig,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub keyring: KeyringConfig,
+    /// Reads user secrets from a remote server instead of the local keyring.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteBlock>,
+    /// Why `config.yaml` exists but could not be loaded. The other fields are
+    /// then the defaults, and may name another keyring than the file does.
+    #[serde(skip)]
+    pub load_error: Option<String>,
 }
 
 impl Default for Config {
@@ -156,6 +165,8 @@ impl Default for Config {
             audit: AuditConfig::default(),
             auth: AuthConfig::default(),
             keyring: KeyringConfig::default(),
+            remote: None,
+            load_error: None,
         }
     }
 }
@@ -231,7 +242,7 @@ pub fn parse(data: &[u8]) -> Result<Config, ConfigError> {
 }
 
 /// Loads `config.yaml` from the default config directory with strict validation:
-/// rejects unknown YAML keys and validates `auth.default_method`.
+/// rejects unknown YAML keys and validates `auth.default_method` and `remote`.
 pub fn load_strict() -> Result<Config, ConfigError> {
     let dir = config_dir()?;
     load_strict_from_dir(&dir)
@@ -256,7 +267,7 @@ fn has_yaml_content(text: &str) -> bool {
 }
 
 /// Parses and strictly validates YAML config bytes, rejecting empty input, unknown keys,
-/// and invalid `auth.default_method` values.
+/// and invalid `auth.default_method` or `remote` values.
 pub fn parse_strict(data: &[u8]) -> Result<Config, ConfigError> {
     let text =
         std::str::from_utf8(data).map_err(|e| ConfigError::Parse(format!("invalid UTF-8: {e}")))?;
@@ -288,6 +299,10 @@ pub fn parse_strict(data: &[u8]) -> Result<Config, ConfigError> {
                 "auth.default_method {other:?} is invalid (supported: pin, none)"
             )));
         }
+    }
+
+    if let Some(remote) = &cfg.remote {
+        remote.resolve().map_err(ConfigError::Validation)?;
     }
 
     Ok(cfg)

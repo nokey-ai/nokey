@@ -12,6 +12,7 @@ pub mod list;
 pub mod mcp;
 pub mod policy;
 pub mod proxy;
+pub mod remote;
 pub mod rename;
 pub mod set;
 pub mod status;

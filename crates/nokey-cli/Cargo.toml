@@ -18,8 +18,8 @@ name = "nokey"
 path = "src/main.rs"
 
 [features]
-# Remote backends. No command selects one yet: the config schema is an open
-# decision. These features build the providers and run tests/remote_exec.rs.
+# Remote backends. remote-vault lets the `remote:` block in config.yaml select
+# Vault or OpenBao. remote-aws-sm only builds its provider: no config selects it.
 remote-vault = ["nokey-provider/remote-vault"]
 remote-aws-sm = ["nokey-provider/remote-aws-sm"]
 

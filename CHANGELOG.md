@@ -21,8 +21,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keys. Terminal escape sequences could hide a rule from the person approving
   it. Write repeated values out in full, and quote values that contain `&` or
   `!` if they are refused.
+- A `config.yaml` that exists but does not load now stops every command that
+  reads or writes a secret, with the parse error. nokey used to warn and carry
+  on with the defaults, which also dropped `default_backend`, `service_name`
+  and `keyring.*`, so a secret could be stored in or read from another keyring
+  than yours. `nokey config validate`, `nokey status` and the other commands
+  that need no secret still work. A missing or empty file still means the
+  defaults.
 
 ### Added
+- A `remote:` block in `config.yaml` keeps user secrets on a HashiCorp Vault
+  or OpenBao server. It needs a build with the `remote-vault` cargo feature,
+  which release builds do not have; any other build refuses to use secrets
+  while the block is there. The PIN, approvals and audit key stay in the local
+  keyring, as does the server credential: `nokey remote login` stores it from a
+  hidden prompt and `nokey remote logout` removes it. nokey contacts the server
+  only after `nokey config approve` has recorded the whole block. Changing or
+  removing an approved block stops every command that needs a secret until you
+  approve again.
 - `nokey policy approve` shows what changed since the version you last
   approved, and says how many rules there are and how many never ask you,
   both above the PIN prompt and in the macOS dialog. It keeps a copy of the
@@ -33,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a policy denies a request, the message no longer gives a rule to add
   or tells the reader to run `nokey policy approve`. Agents relay these
   messages, and were coaching people through widening the agent's own access.
+
+### Fixed
+- With the `remote-vault` feature, a request to an `http://` server no longer
+  goes through the proxy in `HTTP_PROXY` or `ALL_PROXY`, which would have seen
+  the token in cleartext.
 
 ## [0.13.1] - 2026-12-22
 

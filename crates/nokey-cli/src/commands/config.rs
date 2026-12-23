@@ -2,11 +2,14 @@ use std::collections::BTreeMap;
 
 use clap::{Args, Subcommand};
 use nokey_core::floor::{self, ConfigFloor};
-use nokey_core::{config, policy};
+use nokey_core::remote::RemoteDestination;
+use nokey_core::{config, policy, remote};
+use nokey_provider::presence::MAX_REASON_BYTES;
 use serde::Serialize;
 
 use crate::app::{AppContext, AuditEvent};
 use crate::gate::confirm_human;
+use crate::keyring::check_remote_built;
 use crate::{CliError, RuntimeDeps};
 
 #[derive(Debug, Args)]
@@ -24,7 +27,7 @@ pub enum ConfigCommands {
     Validate(ConfigValidateArgs),
     /// Approve the security settings in config.yaml as they are now
     #[command(
-        long_about = "config.yaml is a file any program running as you can edit, so an edit can\nonly tighten its security settings: audit.enabled, audit.max_entries,\naudit.retention_days, auth.session_ttl, auth.auto_mint_token,\nredact_by_default and require_auth. A looser value is ignored, with a\nwarning, until you approve it here.\n\nShows those settings, asks you to confirm with Touch ID, the login password\nor your PIN, and records them in the keyring."
+        long_about = "config.yaml is a file any program running as you can edit, so an edit can\nonly tighten its security settings: audit.enabled, audit.max_entries,\naudit.retention_days, auth.session_ttl, auth.auto_mint_token,\nredact_by_default and require_auth. A looser value is ignored, with a\nwarning, until you approve it here.\n\nThe remote block decides which server gets your credential and supplies your\nsecrets. nokey refuses to read or write secrets while the block differs in any\nway from the one approved here, and also after an approved block is removed.\n\nShows those settings, asks you to confirm with Touch ID, the login password\nor your PIN, and records them in the keyring."
     )]
     Approve,
 }
@@ -63,12 +66,22 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
     let file_cfg =
         config::load_strict_from_dir(&config_dir).map_err(|e| CliError::context(&path, e))?;
     let proposed = ConfigFloor::from_config(&file_cfg);
+    let dest = match &file_cfg.remote {
+        Some(block) => {
+            check_remote_built().map_err(CliError::Message)?;
+            Some(block.resolve().map_err(CliError::Message)?)
+        }
+        None => None,
+    };
 
     let (store, _) = (deps.open_keyring)(&app.config, None)
         .map_err(|e| CliError::context("failed to open keyring", e))?;
     let approved = floor::load(&store)
         .map_err(|e| CliError::context("failed to read the approved config", e))?;
-    if approved.as_ref() == Some(&proposed) {
+    let approved_dest = remote::approved(&store)
+        .map_err(|e| CliError::context("failed to read the approved remote server", e))?;
+    let dest_changed = !remote::matches_record(dest.as_ref(), approved_dest.as_deref())?;
+    if approved.as_ref() == Some(&proposed) && !dest_changed {
         writeln!(deps.stdout, "{path} is already approved.")?;
         return Ok(());
     }
@@ -88,15 +101,59 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
         };
         writeln!(deps.stderr, "{name}: {value}{mark}")?;
     }
+    for (name, value) in dest.iter().flat_map(RemoteDestination::describe) {
+        writeln!(deps.stderr, "{name}: {value}")?;
+    }
+    if dest.as_ref().is_some_and(RemoteDestination::is_cleartext) {
+        writeln!(
+            deps.stderr,
+            "Warning: with http, any program on this machine can take that port while the server is stopped, and would then get the credential."
+        )?;
+    }
+    let source = match &dest {
+        Some(dest) => dest.to_string(),
+        None => "the local keyring".to_string(),
+    };
+    if dest_changed {
+        writeln!(
+            deps.stderr,
+            "\nThis changes where secrets are stored.\n  approved until now: {}\n  from now on:        {source}",
+            remote::describe_record(approved_dest.as_deref())
+        )?;
+        if dest.is_some() {
+            writeln!(
+                deps.stderr,
+                "nokey will send that server the credential you store for it with 'nokey remote login', and no\ncredential stored for another one."
+            )?;
+        }
+    }
     writeln!(deps.stderr, "---")?;
 
-    let reason = if loosened.is_empty() {
+    let mut audited: Vec<String> = loosened.iter().map(ToString::to_string).collect();
+    let loosening = loosened.join(", ");
+    let reason = if dest_changed {
+        audited.push(format!("remote: {source}"));
+        // The dialog cuts a long text at the end, and says so with one mark
+        // that is easy to miss. Name the server first, and cut nothing.
+        let mut reason = format!("keep secrets in {source}");
+        if !loosened.is_empty() {
+            reason.push_str(&format!("; config.yaml also loosens {loosening}"));
+        }
+        if reason.len() > MAX_REASON_BYTES {
+            return Err(CliError::Message(format!(
+                "the remote: block is too long to show whole in the approval dialog ({} bytes, at most {MAX_REASON_BYTES}), so it cannot be approved. Shorten its address or paths",
+                reason.len()
+            )));
+        }
+        reason
+    } else if loosened.is_empty() {
         "approve the security settings in config.yaml".to_string()
     } else {
-        format!("approve config.yaml loosening {}", loosened.join(", "))
+        format!("approve config.yaml loosening {loosening}")
     };
     confirm_human(&store, &reason, false, deps)?;
     floor::store(&store, &proposed)?;
+    remote::approve(&store, dest.as_ref())?;
     app.record_audit(
         &store,
         AuditEvent {
@@ -105,7 +162,7 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
             auth_method: "presence",
             secret_names: Vec::new(),
             success: true,
-            err_msg: &loosened.join(","),
+            err_msg: &audited.join(","),
         },
         deps,
     );

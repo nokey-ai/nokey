@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use nokey_core::remote::{DEFAULT_MOUNT, DEFAULT_PREFIX};
 use reqwest::Method;
 use tokio::sync::{Mutex, Semaphore};
 use zeroize::Zeroizing;
@@ -85,9 +86,9 @@ impl VaultKvConfig {
             address: address.to_string(),
             flavour,
             server_namespace: None,
-            mount: "secret".into(),
+            mount: DEFAULT_MOUNT.into(),
             kv: KvVersion::V2,
-            prefix: "nokey".into(),
+            prefix: DEFAULT_PREFIX.into(),
             scheme: NameScheme::Flat,
             concurrency: 8,
             renew: RenewPolicy::default(),

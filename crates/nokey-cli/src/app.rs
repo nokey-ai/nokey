@@ -73,6 +73,9 @@ pub enum Commands {
     /// Approve changes to policies.yaml
     Policy(commands::policy::PolicyArgs),
 
+    /// Manage the credential for the remote server in config.yaml
+    Remote(commands::remote::RemoteArgs),
+
     /// Show nokey health check and configuration status
     Status(commands::status::StatusArgs),
 
@@ -118,15 +121,19 @@ pub struct AuditEvent<'a> {
 }
 
 impl AppContext {
-    /// Loads configuration (falling back to defaults with a stderr warning on
-    /// error), applies `NOKEY_BACKEND` and `--backend` overrides, and builds the
-    /// Tokio runtime used for keyring operations.
+    /// Loads configuration, applies `NOKEY_BACKEND` and `--backend` overrides,
+    /// and builds the Tokio runtime used for keyring operations. On an error
+    /// it warns and uses the defaults; a file that exists but does not load
+    /// also sets [`Config::load_error`], which refuses user secrets.
     pub fn load(backend_flag: Option<&str>, deps: &mut RuntimeDeps) -> Result<Self, CliError> {
-        let mut cfg = match deps
-            .resolve_config_dir()
-            .and_then(|dir| Ok(config::load_from_dir(&dir)?))
-        {
-            Ok(c) => c,
+        let mut cfg = match deps.resolve_config_dir() {
+            Ok(dir) => config::load_from_dir(&dir).unwrap_or_else(|err| {
+                let _ = writeln!(deps.stderr, "Warning: failed to load config: {err}");
+                Config {
+                    load_error: Some(err.to_string()),
+                    ..Config::default()
+                }
+            }),
             Err(err) => {
                 let _ = writeln!(deps.stderr, "Warning: failed to load config: {err}");
                 Config::default()
@@ -278,6 +285,7 @@ pub fn run_cli(args: impl IntoIterator<Item = OsString>, deps: &mut RuntimeDeps)
         Commands::Audit(args) => commands::audit::run(&app, &args, deps).map(|()| 0),
         Commands::Config(args) => commands::config::run(&app, &args, deps).map(|()| 0),
         Commands::Policy(args) => commands::policy::run(&app, &args, deps).map(|()| 0),
+        Commands::Remote(args) => commands::remote::run(&app, &args, deps).map(|()| 0),
         Commands::Status(args) => commands::status::run(&app, &args, deps).map(|()| 0),
         Commands::Keychain(args) => commands::keychain::run(&app, &args, deps).map(|()| 0),
         Commands::Completion(args) => commands::completion::run(&args, deps).map(|()| 0),
