@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1ed0a1ada1880063f975e0dd1f3ef5cc03d1376f50fd5df1eacdb905622ee569",
+  "pageVersion": "sha256:c47e6f11c1336169f80647f5b4e3f00379cc489a35cdfce7538e0ff4d02c5023",
   "claims": [
     {
       "id": "claim_5fa4a273a2774e849192268425793c38",
       "statement": "nokey-cli injects OS dependencies via RuntimeDeps so cli_integration TestHarness runs commands in-process with stubbed presence, auth, exec, and keyring hooks without touching the real keychain or showing Touch ID.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/lib.rs#L137-L221",
+          "resource": "repo://crates/nokey-cli/src/lib.rs#L138-L222",
           "version": "repo-lines-v1:sha256:772a2aa17db48ba383db120fe9d14c746948087bfb8d4b74975b5264ebbcca6a:eyJzZWxlY3RlZExpbmVDb3VudCI6ODUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMWQ5NWY4ZDk0MWZiZjEyNTBjZTU4M2IwMzI0Y2JjNGQwZTVjOGQyMGU4N2ZmNDc5YzM2ZTBjN2FlZmM4ZTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY1YWU4YWZkNDdiZmE2MGU5MmEwNmIyZGEzZTRlMTYyZDc4ZDIzYzVlNzFkOWNjMTZmOTViMDUzZmM5NGI3NDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhNjUxZmRiOWViZDhlNDUxZjM4Y2M0YTg3YzI5OTUwOTBkMTgzYTBjZDk2MzBiZTkxNGE2ZGNmZGUxZGMwZjkifQ"
         },
         {
-          "resource": "repo://crates/nokey-cli/tests/cli_integration.rs#L52-L100",
+          "resource": "repo://crates/nokey-cli/tests/cli_integration.rs#L53-L101",
           "version": "repo-lines-v1:sha256:cf70cf64c38394ed0e1b2702d3e6d184cf944d2fdc69ed99c60ee96836d6f321:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlNDg1ODIyNTYzYTE0NDhhZWZhYzUzZjQ0OWMwNDM3ZjIwOTFmMmExZGI1NTY1NThjNWM4MDU1ODI0NzBmZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlMTAwZWMyZjk3YjNmNWVlZWFhYzZiZTEwNWViYjE4NGQ2M2VjNjY0NjczMmE1ZTQ4MWU2YzkzZWNkODJjMmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUyNDk5NTAyZGRiOWFjZWQ3MDUxNjE1YjJlN2I3MGUzMmE0YzI1NDM0NGQxMzgxNzJiYmRhZmRiYzMzNTBhZmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU0ZjIwNjQ4ZjFkNDJjYjcxMWNkMTc5YTEzOWExOTBjNjA3NWJiYjI4Nzc0MTFhOTIyNGM4ZGFlYmFhZWU5M2QifQ"
         }
       ]
@@ -21,11 +21,11 @@
       "statement": "CLI integration tests back KeyringStore with in-memory MemoryProvider instances (separate login and dedicated providers), a TempDir config directory, and SharedBuf stdio capture.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/tests/cli_integration.rs#L77-L100",
+          "resource": "repo://crates/nokey-cli/tests/cli_integration.rs#L78-L101",
           "version": "repo-lines-v1:sha256:c2cff69e3470f2bfb08aedd8227853da4ac815d0f595c8073367aee712a02b07:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5Njk2ZDA3OTYxOTg3ZTdmMWZhMWUxMDY2OGEwYmFmNWRiMjU4NmQ5ODU5Nzg3MmFmYmU4ZWJlMDllNmM0YzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlMTAwZWMyZjk3YjNmNWVlZWFhYzZiZTEwNWViYjE4NGQ2M2VjNjY0NjczMmE1ZTQ4MWU2YzkzZWNkODJjMmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNmOTRhYWQzNWUwNWM0MjA4ODQ3NTQ4ZWMzNjUxZWMyMmMzZTNmMzg3ZjA5YjdlOGYyOTQwM2QyZDBhYzA4N2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU0ZjIwNjQ4ZjFkNDJjYjcxMWNkMTc5YTEzOWExOTBjNjA3NWJiYjI4Nzc0MTFhOTIyNGM4ZGFlYmFhZWU5M2QifQ"
         },
         {
-          "resource": "repo://crates/nokey-provider/src/store.rs#L68-L75",
+          "resource": "repo://crates/nokey-provider/src/store.rs#L71-L78",
           "version": "repo-lines-v1:sha256:3e82ff0d45640ef7287f10c1ba758e384089e32b83364ab715404ae23afa8516:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmM1YjQyY2M1YWI1MTIxYjk2ZWE3NmI1ZjMwM2VkYTMxYzA4OTExOTY2MTgxNGVlMGUzMzljMGE3NGE4OTYxNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODk4NTI1NzQwMTkyOTZjYjkyYTE4OWU3NjI2OTNlMDVhM2VlMzE1OTkzNjg0NzhhODFmMzJmY2U2MjJiZDI5NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWNiYjI2NTNiM2Q0NzY3ZjAwMDg5YmM5MjNlZTYyZmNjNDUyZDZkMzEzY2IxYWY4YTVhMGQ2MWIwNTg0YzYwYSJ9"
         }
       ]
@@ -82,15 +82,19 @@
     },
     {
       "id": "claim_834a592182214a8ca9295bd19fc339f8",
-      "statement": "Workspace lints deny unsafe_code and enable clippy::all, enforced in make check and CI via cargo clippy --workspace --all-targets --locked -- -D warnings, cargo fmt --all -- --check, and cargo deny check.",
+      "statement": "Workspace lints deny unsafe_code and enable clippy::all; make check and CI enforce them with cargo clippy -D warnings and cargo fmt --check, and CI and make deny also run cargo deny check.",
       "evidence": [
         {
-          "resource": "repo://Cargo.toml#L21-L25",
-          "version": "repo-lines-v1:sha256:d329b215928e8bdadbc9213f71fd122ac693fdbfcb9ab36173671c1e51545589:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzRlZTY5MWRjYjhkYTU5NzE4M2U2Y2ZjOGE3MDBhMjc0NDY0NjhjZGE3M2YyZjhlNGMyNmY2Zjg2OTgxYjdiMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWM3NmQxMDhmZmY5YjA1NTFkZTVlYTk5YzQwMDBlYzBmMzJkMGRmZDlhYmI4Mjg0MzBmYjYzNzhiNWUzZTg3YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmM0YjY4ZTZlMWRjODEzNDVkNDJjODNlZDUxNzU3OGJiMzQ2MzFmYWQyMDVhNmY5ODZlMzVmM2ZlMGQ4OTFkZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+          "resource": "repo://.github/workflows/ci.yml#L190-L218",
+          "version": "repo-lines-v1:sha256:5d6cf700cc5ac752d20a29851ab3a9ff4988b873cce7fb728f31a3f3dd47dd16:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2NDJjMWRiZmM2MGFkNGYxNTYzYmI4ZDc1MmEyODg1OWMxZTVjYzE2YWI0ZDVkNzRhNDMxZWJjNjJkMjAyNGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0ODllYzBmN2RhODZmYmE1ZmEzODRkMmZhZGE2MDg1MDMyMzUxMmRlNmE4OTk0NzNhNDNmNDUyMTFkNWYxOTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNjZmVmMTc5MjgyYzhiN2I2ZDM5N2I3MzNlYTU5M2E1MDAwZDI1NjMzNzg5OTFlNzBmOWNiZjk5MTFkNTI5YmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFiYmQ2ODhhMDAxOTFmYzYxNGNmNjk3ZmEyNGI5ZmJiOTZjYjIyZDY3Yzk1ZDVmMDc4MWJlYmQyY2M0NDZlMGYifQ"
         },
         {
-          "resource": "repo://Makefile#L27-L39",
-          "version": "repo-lines-v1:sha256:477a9393d08e715ddfb909ac703a775ffec0dad0113e6bcc6a67c3e1d5265f1d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiMDk1ZDI5MjU2MTViZDUzOTBmOTRiNjQ1MzYzY2I0ODE1YzJjOTU2YWZmNDdlNWFjYTFkODg1MTg3YjIwODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyMDEzMjIwZDZjYzM5MmNjMWRmYWEzMjkxNTliOWI2MjU3MjY1MjVkOGFmMTUxZTk3MDAzOTczY2I2MjliZWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0YmY1NTM1NGE1MTFkY2MzNGZlMGY5MzBiYjU3N2QwZjA1ZjA3MjFmMWJhNTNhMmI0ZDE3Njk2ZGNhYTBkYzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiNDllMmIxNWVjNmM3NWEzZGRjMjYwMjgxODk0Y2Q1MTU0YWExYzAxNDM0MmI0YWJmNWFiNDg3M2YwMDhkOGYifQ"
+          "resource": "repo://Cargo.toml#L21-L25",
+          "version": "repo-lines-v1:sha256:d329b215928e8bdadbc9213f71fd122ac693fdbfcb9ab36173671c1e51545589:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzRlZTY5MWRjYjhkYTU5NzE4M2U2Y2ZjOGE3MDBhMjc0NDY0NjhjZGE3M2YyZjhlNGMyNmY2Zjg2OTgxYjdiMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWM3NmQxMDhmZmY5YjA1NTFkZTVlYTk5YzQwMDBlYzBmMzJkMGRmZDlhYmI4Mjg0MzBmYjYzNzhiNWUzZTg3YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmM0YjY4ZTZlMWRjODEzNDVkNDJjODNlZDUxNzU3OGJiMzQ2MzFmYWQyMDVhNmY5ODZlMzVmM2ZlMGQ4OTFkZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODc4ZTQ1ODQwYjhkNWMyZDdlNWNiZTQwOWExMzYwMTc1YzRlNDdlNmM4MjZlNWUxY2JkN2JmNTQwNGQ2NDIzYSJ9"
+        },
+        {
+          "resource": "repo://Makefile#L31-L47",
+          "version": "repo-lines-v1:sha256:8f2a4581737b0ef437d9c0798157fa1f652e134636d439bfcf8b3bd2397993e6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiMDk1ZDI5MjU2MTViZDUzOTBmOTRiNjQ1MzYzY2I0ODE1YzJjOTU2YWZmNDdlNWFjYTFkODg1MTg3YjIwODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyMDEzMjIwZDZjYzM5MmNjMWRmYWEzMjkxNTliOWI2MjU3MjY1MjVkOGFmMTUxZTk3MDAzOTczY2I2MjliZWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU0NDYxMzUyOTVkN2U0YmYxZWZhMWVlNjczNzdlYzhhMjIyOWMxMmU0ZGQzZGFhMGRmZDQ4Y2Y1ZDgyNmY2MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiNDllMmIxNWVjNmM3NWEzZGRjMjYwMjgxODk0Y2Q1MTU0YWExYzAxNDM0MmI0YWJmNWFiNDg3M2YwMDhkOGYifQ"
         },
         {
           "resource": "repo://deny.toml#L1-L46",
@@ -100,29 +104,29 @@
     },
     {
       "id": "claim_f8eb1f5424834e7ebfbb066795d8c9a0",
-      "statement": "differential_cli compares the compiled Rust nokey binary against the legacy Go oracle binary (commit 95d9b7f) and is enforced in CI via NOKEY_REQUIRE_GO_ORACLE=1.",
+      "statement": "differential_cli compares the compiled Rust nokey binary against the legacy Go oracle binary (commit 95d9b7f) and is enforced in CI via NOKEY_REQUIRE_GO_ORACLE=1; elsewhere a skipped test writes a visible SKIP line to stderr.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/ci.yml#L108-L140",
-          "version": "repo-lines-v1:sha256:b5074f1a9fec0fe7358b65ae80afc38e43ec684416b422c706c06cf6e41fedf1:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4NWRmNjA4MDU0ZjlhYjY3ZDg5NmViODIyOWNkYWVmMjZhZDBiMDQ5OTRjNGFlNTE5ZGZkODMyZTk3ZmIxZDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0YTkwYjQyMDhmZjkzYmI2MzQzMTMyNDVlNTI1NTE5YjZlYTY2ZjU2MDM5YmYxZThkZjY5NTcxMjA0ODM1NjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0MmY5MmI0YmI1MGZhY2M2ZWY4ZjE1NzQ2ZDk0NzBmNjJhY2VmNzU0YWRhZDIwN2YwOWExYjRmOTI5YzliNGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://.github/workflows/ci.yml#L220-L253",
+          "version": "repo-lines-v1:sha256:57f07de0a396b966fcb64a51bf85e97c9f482f60adcf276603f997d2f36fe96b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4NWRmNjA4MDU0ZjlhYjY3ZDg5NmViODIyOWNkYWVmMjZhZDBiMDQ5OTRjNGFlNTE5ZGZkODMyZTk3ZmIxZDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0YTkwYjQyMDhmZjkzYmI2MzQzMTMyNDVlNTI1NTE5YjZlYTY2ZjU2MDM5YmYxZThkZjY5NTcxMjA0ODM1NjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0MmY5MmI0YmI1MGZhY2M2ZWY4ZjE1NzQ2ZDk0NzBmNjJhY2VmNzU0YWRhZDIwN2YwOWExYjRmOTI5YzliNGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVjODNiYmVkNjQ4NTk4ODQ2NzNhMzg4M2Y1OGIxNTE4NmVhN2IwOWY3ODkwMzBkOTVhNmQwNTNkODIyMjUyM2QifQ"
         },
         {
-          "resource": "repo://crates/nokey-cli/tests/differential_cli.rs#L55-L90",
-          "version": "repo-lines-v1:sha256:8447c2964f24dcacd39020a021f68924a395811932c71bc9357b27b4e4134a43:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjZGNhNThkMWZiNDA5YTM3NDA0YzI3MzM0MTY2ODMzMTg1OTViODE1NDQ0MGIyMDg4M2RkZjc1ZjQyZDNmZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJkNDM0ZjRlMzVjMjRjODVkMWI2MzgzZjhiMWI1ZWExZmI5NDMyYmE3M2QxNTM4NWI4ZTMyNGNiYWFjNmJkZTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyMTdlYTJmZjE2ODNjODNkNzdmYzg2MThhYWQzMjVmODM4Zjg3NzhkMmM5MmFjZjEwOGM0MDRkNzE4NjY2Y2EifQ"
+          "resource": "repo://crates/nokey-cli/tests/differential_cli.rs#L57-L235",
+          "version": "repo-lines-v1:sha256:922c1300d4513759dc4102047f981c6a65f0c87a9d06fb0f3cae350d3ebd2d1b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTc5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxY2RjYTU4ZDFmYjQwOWEzNzQwNGMyNzMzNDE2NjgzMzE4NTk1YjgxNTQ0NDBiMjA4ODNkZGY3NWY0MmQzZmYzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyZDQzNGY0ZTM1YzI0Yzg1ZDFiNjM4M2Y4YjFiNWVhMWZiOTQzMmJhNzNkMTUzODViOGUzMjRjYmFhYzZiZGU2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3N2ZmZGQ4OTQ2ZTMyODE2ZmM3MTczMGUwZWE4YTkxZTFlYThhNjI0NDNjZmQ1MjE1ZWNmMGM4MDE3ZTgzN2M3In0"
         }
       ]
     },
     {
       "id": "claim_629d6b0eff2d4bf29beb38151ba7eedd",
-      "statement": "make coverage runs the workspace tests under cargo-llvm-cov and writes coverage/cobertura.xml; the pinned toolchain ships the llvm-tools-preview component it needs, and coverage output is git-ignored.",
+      "statement": "make coverage runs the workspace tests under cargo-llvm-cov with the remote-provider features on and writes coverage/cobertura.xml; the pinned toolchain ships the llvm-tools-preview component it needs, and coverage output is git-ignored.",
       "evidence": [
         {
           "resource": "repo://.gitignore#L63-L65",
           "version": "repo-lines-v1:sha256:aa23cae0b7a842c66183bf61ba87a0912fac6eaef648acea332f4c0d8057e222:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTkxODQ5NTk1ZGUyZTFkY2E2ZjJiMmI4ZjMwODgzNmM4NjZhMDUyOTVjOWJjZDljMzBmNzVhNGRjMzk1ZDVhZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDdhNGExNmY5YWQ0MmFkYTljZmE4MGU1NzlmMTYwNDY4MzQwODliNjkxMWEzM2IyMGI1MTQ5ZTk5NDBkNGI4ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmJlMDhjMDc1OWJhZjk5OWFiOTExY2NkYjdlOTc3YmEwYTk3YTU0MDJlZTgxMjcyNzg0YWJlZTFmNWE1MjQ3YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         },
         {
-          "resource": "repo://Makefile#L23-L25",
-          "version": "repo-lines-v1:sha256:489b6fb60a866858af76b5a1ecff967d6cedee57fbb1b92f44824f498f9839c4:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWJkN2E1ZDU2MDIxYTA3YzI5Yzg2ODlmMzEwOTc4MWQ5Y2ExZThlZTNiYzM4Njg1MDVhYzY0YTE0ZWI4NDQ1YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDZhMDE0MGM2YWI5YjA0NzJjZWNhODEzNzRhOTc5YjAxMmVhYWIyYjYxMjMzY2VjZWI1ZWE3MDE5NjBjYWNmMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmQ0NWNmZGYxMjljYWFjZTczYjJhYzczMTY5NGZiOWRmNTljNWExM2I5NWNjYzAzNmEwMzcyYzhjNTYyOTNiMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRhN2FiN2E4YzdlYTZlOTg3NWI4Nzc4YzQxZmJkMDY5NWIyMDNlN2Y3N2RkNTE4NTZhNzNkNzZlZDRkODFkOSJ9"
+          "resource": "repo://Makefile#L23-L29",
+          "version": "repo-lines-v1:sha256:51c4b6ed6b41f1a3cc9903477b6424ddf13bd820aa89fc33c01dd77188e3e70b:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDIyOWQ1MzkzZDJiM2ViMzdjNjAyZmJiOTc1MTZlODlhNDQ2ZDcwMDI3YTBlMGZiM2I5YjBmM2VjYzk5YWU4OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjQyMWQ1YWVhY2MwMzg2NTc2ZTY3YzUyYzY2NDE5MjgzMzg1ZWE3YzQ5NmI2YWJlMjJmYTU4NTJmY2QyOGNlNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmQ0NWNmZGYxMjljYWFjZTczYjJhYzczMTY5NGZiOWRmNTljNWExM2I5NWNjYzAzNmEwMzcyYzhjNTYyOTNiMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRhN2FiN2E4YzdlYTZlOTg3NWI4Nzc4YzQxZmJkMDY5NWIyMDNlN2Y3N2RkNTE4NTZhNzNkNzZlZDRkODFkOSJ9"
         },
         {
           "resource": "repo://rust-toolchain.toml#L1-L3",
@@ -143,10 +147,48 @@
           "version": "repo-lines-v1:sha256:297b44218e4b4f1218b4cbf541daaa7888db53f6c1b6ade1bbecb7f5d1f890ef:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmQzOTlkOWIyMzkyM2FlOTNiMDIwZWQ2YWRjMTNlODM0NmIwMzhiNDI2ZTM3NzY3ZTIwNjEzMGM4MmEyZGJlYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTE4OTM3NThiOWI2ZmFiMDcxOTA5NDc4Y2Y1NTUzNDdkOWMzMmYzYjNhNTQ2YjM5OWM1M2QxNGE4NTAyODU3ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTJlZTY5ZGI0OTI0MzU3NDBhOTRlNTljOTA0ZjQwZDY2YzVmNDI5ZDYyMjAwNjNhNTMyZDdmMzlmZWNkOTBmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         }
       ]
+    },
+    {
+      "id": "claim_62abb6a40d234b6b8e2c21afafc2df6f",
+      "statement": "make test does not compile the remote providers; their tests need the remote-vault or remote-aws-sm features, and live-server tests skip unless bao or vault is on PATH or NOKEY_REQUIRE_LIVE=1.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/ci.yml#L152-L170",
+          "version": "repo-lines-v1:sha256:07e4984a689123a29d966cf1bec9244c449bd0d3497cc663e0159649a08319b2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1YzVkZWUyYjE2YTZkNGIwODIyMGNiN2YwZGM3NDU0OGViMjM4NjllOTczYmRjOGYxOGE2YTUwYWEyZWM2YWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYTdmZWQyNWQzMjI5YjhiMWY1NTlmYmFmOWJmNTFlNTM1MDAxNWM0OTFjYWNlZmE5NmQ4MWU2YjZhMzU5YTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyZjcyNGViMmY2N2IzNGM0YTAxNmZjNTJlMTRhOGEwNTQ1YzIyMmZlYTY0MDQ0MjY0Y2UyODM2OGIxZGRhNTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhjMWMzYTRmMmUzNDljNzA1YzE2MDZhODNmNzZkN2Y5M2M1ZWE4ZTUxOThmOTM4OThjZWJjYTE5OTJiMWViNTcifQ"
+        },
+        {
+          "resource": "repo://Makefile#L20-L25",
+          "version": "repo-lines-v1:sha256:5c1a4eb2d969395b1997db34b8cdc81cfc7f03343399ae8c8648f9d95f2d4242:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDAwN2I1MTE4ODQ1MWRiMzc5M2FlMjRlYTE3OTQ4NTgzNjcyZWM1NTE0MmFmYWI5NWYzMTQxM2RmMTFkNWI5ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWFiODQyYTA4MmRlN2NmNGY1ZWNlMDY5MzFkOGNlZmE3YmQzYWNmMGM4NzgyMzdiNTRlOWYwZWE3MzZlOTMzMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGJjYzM2MDJhZTUzZjE5ZGZiZmE5MzIxNzkyNTNlYzYwNTAyMWZmNmI2YmZkODlmODVmYTg1M2FiZDA3M2E2ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDNlOTU1ZWE4YzQ4N2ZjYzk0NmRjZjQ2YjVlM2Y0ZDQ1NGQwYjNmMDU2MzEzYjdhZTVkNTFmZjBlYjQyMmRiMSJ9"
+        },
+        {
+          "resource": "repo://crates/nokey-provider/tests/support/mod.rs#L39-L49",
+          "version": "repo-lines-v1:sha256:13fb3870e99635e248efe70d731873d971762b74c740bfca5b828b43bc61928d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2OGZkZWViOGZhZDExYzdkMmI1NDE1MjE2Mzc5MDI1MTgxMmUzMTY4MjFmMGQwZThiMGJjZmY0ODhhMzM1ZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM5MDMzN2QxY2RlNzdmMTY1NjNjZjNkNTAyMjBhYzYwMTFkODlmMDY3NWE0MDM3Y2MyMDI5YmVjOTQyNjhkYjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlN2Y4Y2I5MTlmODJlM2U5MzZiNjc0NWJmMGRiYjA5ZWU0MDA3N2Q0OGZkY2EyMzdhN2I4NjY4OTk4NjZhZmIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7e82f518b17d4fa98b7eb801b963060c",
+      "statement": "The dev profile optimizes five hashing and compression crates to speed up tests without affecting release builds.",
+      "evidence": [
+        {
+          "resource": "repo://Cargo.toml#L27-L42",
+          "version": "repo-lines-v1:sha256:e7c6f4d4f37f8fa2b1fefce17ec796366c95fd816c1c08be83d9fd997c68266f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzZWNiMWY0NDZjYTM0NmEwN2Y4Njc1YTBiNGM5Zjk2MzYxNjljZDFkZTBmYjEwM2U4OGZjNjQzM2RmMWYwYzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1MGIxNTZmZGViMmY3NzY0ZmUyODNmMGQ0NGMyZmY4MzUwYjNhMmMwNjM3NmQ5MDRkNGNkOGFkMTNhYmMzMjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2ZDg4ZWUzYjllMzZlMjIxMDE2ZjQ2ZjU1ZGNmODQzZjg2ZjJkZDg3MTIzZTUzODE2YjgyY2VkODFjM2JkNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_87d68a64dbeb445189951ebe963dab41",
+      "statement": "scripts/lint-macos.sh runs Clippy on macOS-only Rust code from any host with stubbed C tools, so it does not check the C and Objective-C code.",
+      "evidence": [
+        {
+          "resource": "repo://scripts/lint-macos.sh#L1-L38",
+          "version": "repo-lines-v1:sha256:65af58800e1ef7c21914a2d3c6884faabd9424f3f452aa77115a64f675af915c:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MDc2ZDNkMjhkMjFlMDIwMTJiMjBlYWY3ZGJmNzU0MDlhNjI3NzEzNDQzOTAyNWYyODJlMzY4ZTMzMDVhYmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiMjg0ZmMwMWM4MzFhZmY0MWUyMzk2ZDEwMjg2MmRmMjkzMjBhOTk3NDk1YjgyMDRhNzUyNjk4MGQ2MjMzNmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T03:40:16.768Z"
+    "at": "2026-12-23T05:29:24.267Z"
   }
 }

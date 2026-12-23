@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:781ce5f13db3b78dccc25a6e1176a6c8a96c19137f65faa41599f35d067196ef",
+  "pageVersion": "sha256:ee70c115addbf4d59e0464b646263f7c1c0cb18cccb6dd52af5eb097108ce7da",
   "claims": [
     {
       "id": "claim_a7bafb22838a4d32ac678ca2a909f7cc",
@@ -17,7 +17,7 @@
       "statement": "Both the CLI exec command and the MCP server list secret names and filter them with env::filter_names before reading values from the keyring, so only the values to be injected are read.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L112-L137",
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L110-L135",
           "version": "repo-lines-v1:sha256:b5973f03cf0a23e15a3b23fdcb00528ce371da3ceba5c6164cc665b1fb2363c2:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmZGFjNTM1Yzg0YzdmZTA0MmZlZmFkZjViMDAyNTM1M2RkODg5YTM3ZWYzMDEzNzhhMTkwNmM5MDdmN2Y4ZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MzQwYjM1MjYxNTg1ZmI1ZGQ4YmRjODExYjYzZTZmYmIyNTQwYjIyYWJkNWQ2MjI1MDA4Mjg1YmE1NTQwN2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmMjEyOTc2MWYwNTRhOThhNTIxYjdkMjM5ZGMxMTE4M2ZjMDg4Y2FjMTE3ZmMyMzJhNmIwMmM3ZTY3YWU2NDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViNzMzODdjMTliNDI3Yzk2NWU3MmRlMDcwMTQ3MTMxZjYxOWZjMzcxNDZmNjcwZjc0NjY5ZGM1OTg1YzBhMTQifQ"
         },
         {
@@ -31,7 +31,7 @@
       "statement": "Secret names that would set a reserved environment variable (64 loader, helper, toolchain, config-redirect, host-redirect, proxy, or CA names and 14 prefixes, matched case-insensitively) are refused, except names ending in a credential suffix (_TOKEN, _KEY, _SECRET, _PASSWORD, or _AUTH).",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L139-L143",
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L137-L141",
           "version": "repo-lines-v1:sha256:adac8a46c96c62a521d6857a773d01184b08530f69f24f0beb807e6cba8e394b:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VjYTYwM2E0ODdiODYzZWViMTY1NDY1Y2E2NWRmNDBhZjFjMTQwNTc0MjQ3YmNhNGQ0MzBhMjNjMmU3YWM4MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTJkMDQxYjJkYmEyZWU3ZTExMmRlZTc2ZjBhNWQ5YThkNTcwZmQ0YjIxYWZjNzc4NDAwZjlhYTdlZjM5YWY2MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTc2MThmNTg1NTU2NjE0NjQ2NjA0MWU2MGYwYzU1NjM3YzVjNjRiY2I0ZGNlM2RhYjJhNDJlYzc2NTMzZDM2MiJ9"
         },
         {
@@ -63,7 +63,7 @@
       "statement": "run_unredacted forwards SIGINT and SIGTERM on Unix only after the child starts and returns the child's exit code (or 128 + signal); CLI exec stops the isolation proxy and drops the Zeroizing secret map before returning the exit code to main.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L267-L271",
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L265-L269",
           "version": "repo-lines-v1:sha256:0da532b0a69a3fe2ad2f223c7c2bb01b8494ab2333a05cbe4cd1e1612699bcdf:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZThhZDA2YjdmMWU3ZmRlZmE0ZDE3NjU0MGU3Y2Y5OGNjODg5MTE5MGYzZWE3OGE0NTk4OTk0OGYyZjc1ZTE4YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTI5ZjdiOWJiZWM0ZjQ0MzVkMDRjMThjM2M4M2VjOWZlODI5YThmNGNjYzI2MjhkZjAwMTkxMjk4YzE2YTQ0YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjJlYjlhYjljMTY4NzUwNTdjMjNjOWFhNTg2YTdmNTQ1YmJmZWQ4OGNiODJjNjFmYTczOTkyNDM1NjUwODNhNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzgwMGVmNzY2YmRiMjVlMDI1NWVkNmNjZjg2YTMxMTM4OWIyZGVjMmRiMDM2NGIyODI4Y2VkZTZhOWQ5NDdmYyJ9"
         },
         {
@@ -74,14 +74,18 @@
     },
     {
       "id": "claim_4046b4c582e941deaafa5696ade44268",
-      "statement": "Redaction is enabled by --redact or, when the flag is not set explicitly, by the redact_by_default config setting.",
+      "statement": "Redaction is enabled by --redact or, when the flag is not set explicitly, by redact_by_default from the config with the approved security floor applied.",
       "evidence": [
         {
-          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L228-L228",
-          "version": "repo-lines-v1:sha256:63c9041418d78237ddfe1fff6966a60977757f14c6709deb7c4c76f3ebabc2a9:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjNjOTA0MTQxOGQ3ODIzN2RkZmUxZmZmNjk2NmE2MDk3Nzc1N2YxNGM2NzA5ZGViN2M0Yzc2ZjNlYmFiYzJhOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjNjOTA0MTQxOGQ3ODIzN2RkZmUxZmZmNjk2NmE2MDk3Nzc1N2YxNGM2NzA5ZGViN2M0Yzc2ZjNlYmFiYzJhOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjFmMzQyY2M4ZGQwY2FjZWZiNTFmYzJkYjEzZDdhMWRiNTA5OWE1NjhlOGVmMGM2NjRhMzEwYmU0ODM0Y2E0MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWVlZDk2NDc0NmIyZmU1ZWExNTE2MzYzOGE2MWI5YjliYzNkMDAxOTRhNjgxYzlkYmUwYjFhYTM2ZWY3MWZiZCJ9"
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L101-L101",
+          "version": "repo-lines-v1:sha256:1cff04be8d12441a6c4271c2636900663b570bebddaf5abf438eca7fd5b2ff8b:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWNmZjA0YmU4ZDEyNDQxYTZjNDI3MWMyNjM2OTAwNjYzYjU3MGJlYmRkYWY1YWJmNDM4ZWNhN2ZkNWIyZmY4YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWNmZjA0YmU4ZDEyNDQxYTZjNDI3MWMyNjM2OTAwNjYzYjU3MGJlYmRkYWY1YWJmNDM4ZWNhN2ZkNWIyZmY4YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGNhZmI0ZGNkODdkZGIzZDI2YzM1MGYzMzA1YmQxYWRkYmMzNmM3Yzg2MTYzZTVkZGVkYWVkYWEyMmU4OTgxMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGQwNmUwOWQ3ODU4NDM5NThiYzQ4ZDMyNWVhYTgzY2Q2YjIzODIzYTVjZDliOGI3M2VjODMxNWU0ZGM5NWI1YSJ9"
         },
         {
-          "resource": "repo://crates/nokey-core/src/config.rs#L133-L133",
+          "resource": "repo://crates/nokey-cli/src/commands/exec.rs#L226-L226",
+          "version": "repo-lines-v1:sha256:d9dba954e408c9c62a25df184358d1bcb7b0f94bb8e16220a2524978af8da20c:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDlkYmE5NTRlNDA4YzljNjJhMjVkZjE4NDM1OGQxYmNiN2IwZjk0YmI4ZTE2MjIwYTI1MjQ5NzhhZjhkYTIwYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDlkYmE5NTRlNDA4YzljNjJhMjVkZjE4NDM1OGQxYmNiN2IwZjk0YmI4ZTE2MjIwYTI1MjQ5NzhhZjhkYTIwYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjFmMzQyY2M4ZGQwY2FjZWZiNTFmYzJkYjEzZDdhMWRiNTA5OWE1NjhlOGVmMGM2NjRhMzEwYmU0ODM0Y2E0MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWVlZDk2NDc0NmIyZmU1ZWExNTE2MzYzOGE2MWI5YjliYzNkMDAxOTRhNjgxYzlkYmUwYjFhYTM2ZWY3MWZiZCJ9"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/config.rs#L135-L135",
           "version": "repo-lines-v1:sha256:984baaf8e9dd3b228d00a021bd8b64b82b4df155e6e521b3b4f4d65887cd208e:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTg0YmFhZjhlOWRkM2IyMjhkMDBhMDIxYmQ4YjY0YjgyYjRkZjE1NWU2ZTUyMWIzYjRmNGQ2NTg4N2NkMjA4ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTg0YmFhZjhlOWRkM2IyMjhkMDBhMDIxYmQ4YjY0YjgyYjRkZjE1NWU2ZTUyMWIzYjRmNGQ2NTg4N2NkMjA4ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTZjMWQzYjE4N2YzZjM0ZDQyN2EwMjkxNGRjZWE0MzAwNzVlOGRiNDg4YWMyMjE5OWFmMGEyY2ZlYWIxNTdjNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTFiN2E0NWVlYTBlYjNjNjIxYTY1ZWM5ZGYxNDUxMjk0N2RlZDg3OTQ3N2EyODMxNWI2YjUzOGIwMDIyYWQzNiJ9"
         }
       ]
@@ -183,6 +187,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T04:57:08.761Z"
+    "at": "2026-12-23T05:29:24.267Z"
   }
 }

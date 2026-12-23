@@ -5,12 +5,14 @@ description: How the MCP server obtains human consent. Covers two-step approval 
 tags: [security, approval, elicitation, tokens, mcp, presence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-23T05:29:24.267Z
 sources:
   - id: openwiki-source-9625b408445509cde4538042
     resource: repo://crates/nokey-cli/src/commands/mcp.rs
   - id: openwiki-source-99ea5dcab92dbbb12d979708
     resource: repo://crates/nokey-cli/src/gate.rs
+  - id: openwiki-source-6cebfac20c5a9875ce796704
+    resource: repo://crates/nokey-core/src/floor.rs
   - id: openwiki-source-fda0c4b595a9ad0ff2fb6a4b
     resource: repo://crates/nokey-core/src/token.rs
   - id: openwiki-source-ebb3453f2ebcce6e2680544a
@@ -21,7 +23,7 @@ sources:
     resource: repo://crates/nokey-provider/src/presence/darwin.rs
   - id: openwiki-source-f1c244a8f241a64a8354ff9f
     resource: repo://crates/nokey-provider/src/presence/other.rs
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+generated: { by: "claude-code", at: "2026-12-23T05:29:24.267Z" }
 ---
 
 # Approvals and session tokens
@@ -94,7 +96,7 @@ On success, decrements `uses_left` (when `max_uses > 0`) and deletes exhausted t
 
 **Revoke and list:** `revoke_token` removes the token and audits only a 6-byte SHA-256 fingerprint (`sha256:...`). `list_tokens` returns active tokens sorted by ID.
 
-**`token_required` and `auto_mint_token`:** Policy rules with `token_required: true` refuse calls without a valid token (and are refused outright on the CLI). When `auth.auto_mint_token: true`, the first call needing approval triggers a singleflight prompt (`try_auto_mint`, 3-minute prompt timeout) for a 1-hour, unlimited-use, any-command session token covering all stored secrets; declining falls through to the per-call prompt.
+**`token_required` and `auto_mint_token`:** Policy rules with `token_required: true` refuse calls without a valid token (and are refused outright on the CLI). `auth.auto_mint_token: true` loosens approvals, so it has no effect until `nokey config approve` records it ([Config approval and the security floor](config-approval.md)). The MCP server reads it once at start-up. With it on, the first call needing approval triggers a singleflight prompt (`try_auto_mint`, 3-minute prompt timeout) for a 1-hour, unlimited-use, any-command session token covering all stored secrets; declining falls through to the per-call prompt.
 
 ## Tests
 
@@ -102,4 +104,4 @@ On success, decrements `uses_left` (when `max_uses > 0`) and deletes exhausted t
 - `crates/nokey-core/src/token.rs` (unit tests): `TokenStore` with injectable clock.
 - `crates/nokey-provider/src/presence/other.rs` (unit tests): non-macOS fail-closed behavior.
 
-Related: [MCP server](../architecture/mcp-server.md), [Human presence, PIN and sessions](human-presence-and-pin.md), [Policy file](policies.md), [Threat model](threat-model.md).
+Related: [MCP server](../architecture/mcp-server.md), [Human presence, PIN and sessions](human-presence-and-pin.md), [Policy file](policies.md), [Config approval and the security floor](config-approval.md), [Threat model](threat-model.md).

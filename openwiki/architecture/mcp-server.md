@@ -5,19 +5,23 @@ description: The nokey MCP server started by `nokey mcp serve`. Covers its seven
 tags: [mcp, server, exec, placeholders, approval, tokens]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-23T05:29:24.267Z
 sources:
+  - id: openwiki-source-8feb3adf22028cfb9f6c3a2a
+    resource: repo://crates/nokey-cli/src/app.rs
   - id: openwiki-source-9625b408445509cde4538042
     resource: repo://crates/nokey-cli/src/commands/mcp.rs
   - id: openwiki-source-492eec717b55ea00f0cf77dd
     resource: repo://crates/nokey-core/src/placeholder.rs
+  - id: openwiki-source-c43902835364c54ec179cde7
+    resource: repo://crates/nokey-core/src/policy.rs
   - id: openwiki-source-0b7a13486ae93a3b0282ac7d
     resource: repo://crates/nokey-mcp/src/handler.rs
   - id: openwiki-source-62727a5c386a4ac2e9af1202
     resource: repo://crates/nokey-mcp/src/proc.rs
   - id: openwiki-source-0185bffe828146c06196ea17
     resource: repo://crates/nokey-mcp/src/server.rs
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+generated: { by: "claude-code", at: "2026-12-23T05:29:24.267Z" }
 ---
 
 # MCP server
@@ -34,6 +38,10 @@ generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
 | `get_policy` | `PolicyStore::current`, which hot-reloads `policies.yaml` and verifies its SHA-256 digest against a fresh keyring read on each reload so approvals made in another terminal take effect immediately (`None` means no policy) |
 | `approval_fn` / `remember_approval_fn` | `mcp_approval_fn` / `mcp_remember_approval_fn`: MCP elicitation followed by OS human presence confirmation (`presence::confirm`, fail-closed, no PIN fallback; see [Approvals and session tokens](../security/approval-and-tokens.md)) |
 | `audit_fn` | `make_mcp_audit_fn`, recording encrypted audit entries under auth method `"keyring_acl"` when `audit.enabled` is true (see [Audit log](../security/audit-log.md)) |
+
+`run_serve` applies the approved security floor **once, at start-up** (`secure_config` in `crates/nokey-cli/src/app.rs`), and the `Handler` keeps that config for the whole session. A looser `auth.auto_mint_token` or `audit.*` value in `config.yaml` is ignored until `nokey config approve`, and a running server picks up an approved change only when it restarts. If the floor cannot be read, the server does not start. See [Config approval and the security floor](../security/config-approval.md).
+
+With an approved `remote:` block, `get_store` reads user secrets from that server while approvals and the audit key stay in the local keyring ([Remote secret servers](remote-secrets.md)).
 
 State the `Handler` keeps in memory for the lifetime of the server process:
 
@@ -69,7 +77,7 @@ Both `exec` and `exec_with_secrets` refuse calls that would inject zero secrets 
 1. Validate `command` (non-empty, no `..`), parse `args` (JSON array or JSON-encoded string array), parse `ExecOptions` (`cwd`, `stdin`, `env`, `separate_stderr`), validate `only`/`except` filter names, and clamp `timeout_seconds`.
 2. Open the keyring and list secret names **without reading values**. Reject any caller `env` entry whose name matches a stored secret (`check_env_not_secret`, case-insensitive on Windows).
 3. Filter names via `env::filter_names(&all_names, &only, &except)`. Refuse empty sets and any reserved secret name (`env::reserved_secret_name`).
-4. Snapshot the policy once via `(self.get_policy)()`. Call `p.check(&command, &secret_names)`; on denial, audit and return the denial with a hint pointing to `policies.yaml`.
+4. Snapshot the policy once via `(self.get_policy)()`. Call `p.check(&command, &secret_names)`; on denial, audit and return the denial with a hint that only the user can change `policies.yaml`. The hint gives no rule to add, so an agent cannot use it to coach the user into widening its access.
 5. Run `check_token_or_approval` with the same policy snapshot (below).
 6. Read only the surviving secret values from the store. Refuse any value shorter than `MIN_REDACTABLE_LEN` (4 bytes) via `check_redactable`.
 7. Build the child environment (`current_os_env` + `opts.env` + `secrets`, later entries overriding) and execute via `run_redacted_process` using `redaction_set(&secrets)`.

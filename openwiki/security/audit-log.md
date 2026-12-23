@@ -5,7 +5,7 @@ description: nokey's optional encrypted audit log in nokey-core::audit. Covers r
 tags: [security, audit, logging, hmac, encryption]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-16T03:40:16.768Z
+    at: 2026-12-23T05:29:24.267Z
 sources:
   - id: openwiki-source-8feb3adf22028cfb9f6c3a2a
     resource: repo://crates/nokey-cli/src/app.rs
@@ -19,18 +19,27 @@ sources:
     resource: repo://crates/nokey-core/src/audit.rs
   - id: openwiki-source-144a34662b200e97ca2652a6
     resource: repo://crates/nokey-core/src/filelock.rs
-generated: { by: "claude-code", at: "2026-12-16T03:40:16.768Z" }
+  - id: openwiki-source-6cebfac20c5a9875ce796704
+    resource: repo://crates/nokey-core/src/floor.rs
+generated: { by: "claude-code", at: "2026-12-23T05:29:24.267Z" }
 ---
 
 # Audit log
 
 `nokey-core::audit` (`crates/nokey-core/src/audit.rs`) maintains a tamper-evident record of secret access. It is **off by default**; enable it by setting `audit.enabled: true` in `config.yaml`. When disabled, all record hooks are no-ops.
 
+A `config.yaml` edit cannot switch auditing off, or lower `max_entries` or `retention_days`, below the approved floor:
+
+- **Nothing approved yet**: auditing stays on once the keyring holds an audit key.
+- **After a `nokey config approve`**: the approved value decides. If auditing was off at that approval and turned on later, an edit can turn it off again, so approve again after turning it on.
+
+The CLI, `audit` commands, MCP server and proxy all use the floored values. If the CLI cannot read the floor, it records the entry anyway. See [Config approval and the security floor](config-approval.md).
+
 ## Who records
 
 | Source | Hook | Typical operations |
 |---|---|---|
-| CLI commands | `AppContext::record_audit` (`crates/nokey-cli/src/app.rs`), using the actual auth method | `exec`, `exec:policy_deny`, `exec:approval_denied`, `set`, `rename`, `export`, `policy:approve`, `keychain:backup` |
+| CLI commands | `AppContext::record_audit` (`crates/nokey-cli/src/app.rs`), using the actual auth method | `exec`, `exec:policy_deny`, `exec:approval_denied`, `set`, `rename`, `delete`, `import`, `export`, `policy:approve`, `config:approve`, `remote:login`, `remote:logout`, `keychain:backup` |
 | MCP server | `make_mcp_audit_fn` (`crates/nokey-cli/src/commands/mcp.rs`, auth method `keyring_acl`) | `mcp:exec`, `mcp:exec:approval`, `mcp:token_use`, `mcp:grant`, `mcp:auto_mint`, `mcp:mint_token`, `mcp:revoke_token`, `mcp:list_secrets`, `mcp:rename_secret` |
 | Proxy | `make_proxy_audit_fn` (`crates/nokey-cli/src/commands/proxy.rs`, auth method `keyring_acl`) | `proxy:https`, `proxy:https:blocked`, `proxy:https:tunnel`, `proxy:http:blocked`, `proxy:unauthorized` |
 
@@ -87,7 +96,7 @@ Each line is `base64(nonce(24) || XSalsa20-Poly1305(JSON{entry, prev_hmac}))`.
 ## Clearing and migration
 
 - `nokey audit clear` (`crates/nokey-cli/src/commands/audit.rs`) checks `store.has_pin()?` (fail-closed) and requires PIN authentication whenever a PIN is configured or `require_auth` is true. `AuditContext::clear_in` removes `audit.log`, `chain_head.json`, and legacy keyring entries (`__nokey_audit_log__`, `__nokey_audit_chain_head__`), leaving `__nokey_audit_encryption_key__` intact.
-- Legacy keyring-stored audit logs and chain heads are migrated to files once on first `record_in` (`migrate_from_keyring`, `migrate_chain_head_from_keyring`).
+- Legacy keyring-stored audit logs and chain heads are migrated to files once on first `record_in` (`migrate_from_keyring`, `migrate_chain_head_from_keyring`). If the checkpoint cannot be saved, the migration removes the new `audit.log` and keeps the keyring copy, so the next load retries in full.
 
 ## Tests
 
@@ -95,4 +104,4 @@ Each line is `base64(nonce(24) || XSalsa20-Poly1305(JSON{entry, prev_hmac}))`.
 - `crates/nokey-core/src/filelock.rs` (unit tests): exclusive advisory locking.
 - `crates/nokey-cli/tests/cli_integration.rs`: `audit list`, `audit export` (JSON/CSV), and `audit clear` PIN gate.
 
-Related: [Configuration](../reference/configuration.md), [CLI command reference](../reference/cli-commands.md), [Threat model](threat-model.md).
+Related: [Configuration](../reference/configuration.md), [Config approval and the security floor](config-approval.md), [CLI command reference](../reference/cli-commands.md), [Threat model](threat-model.md).

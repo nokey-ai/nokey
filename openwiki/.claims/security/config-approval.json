@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:8d6848b8574bec11ac92adfae9d59b6c0e31c9ceaa24a11b5fc04752c45fe4d5",
+  "claims": [
+    {
+      "id": "claim_a4b5c26ea8c24848953063babd445c8b",
+      "statement": "For seven security settings nokey applies the stricter of the config.yaml value and the floor approved in the keyring, warning when the file is looser.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/app.rs#L216-L236",
+          "version": "repo-lines-v1:sha256:1c5d4a5b9ea0e6217fd46565a93de0b94d06ee16ba9d4086e52089ceec030d94:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlMzVlNWNiNWIzODBkMWE3ZGU4Njk4MjViNDJkMDEwMDc2NzMwMTllNDVkNmE4MThmMzE4YzgwMjQ4MTU2OWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhmZGEyMjVhMWY1MTRjOTIwYTgyMWFlOWM1YTE1YWYyY2UxZjJiNzQ5ODJlYjAwNjc1N2I0ZDg5OTMwNTIwYmIifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/floor.rs#L1-L103",
+          "version": "repo-lines-v1:sha256:7a91d55e17cf9437152ba7632bd0295f48e189fad1642dc252c2584514145186:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2ZTA1MGM1M2MxN2ExYThhZWY2N2IxMGY0MjA0ODI2MDI0MTRhNjY1ODUwY2VmYzkzMjljMGExMjVkN2IzZmI3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmZmIxMDBmZWQ5MDMxYjk1MTVmZDVmOGY3NTZiZjg0ODBjNjAwZjA3ZWE4NDhiZWFlNjZiMTc5M2ViODk2MWU3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyMjNmMTMyNjY2OTViNjg1YTQyNGFjZjEyYTFjZGVjM2NjZjU5ZjcyYmQzMTBmNmY2MzU1MTdmYTQxNmQ3MDk5In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_b67c9a07983f49a4843743f66c5cd682",
+      "statement": "The floor changes only through nokey config approve, so a setting tightened in the file without approval can be loosened back to the floor.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/config.rs#L154-L156",
+          "version": "repo-lines-v1:sha256:d3ebe285caddecbd8d257f87e654d98da69cda399c8a6b705768163d2578922a:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDdkZTU5ZTc3YTQyZThmOTg3MmFkZWY1NzMwNjE0NTAyZDlhZGM2MDg5NDk4YjlmMWEwYzY5MDMzOTEyMmI0OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTg4YTViMmFiZTNjNTdmNDZiZmExODFhZmYzMmY4MmFkMzg4YTBhY2E2M2Q4YmQwNWJmNmFmMjU4ZGM0Y2Q0ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTU2OWZiZWM2MTAyYzdmOTU0ZWJhMjcwN2IzYzNmZDMxMDRlYzRmZjkyZWE5MjdjMTQ3MmVhZmRhY2U1MTdmYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzZjNGI2NjdkZDk4NTc2YTg4YWI4MmMxNzYzMzNiNjhhOTk4ZjVkMGU5ZDE0MmNkNGI0ZjU3MDVhMGY0YzdmMiJ9"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/floor.rs#L148-L176",
+          "version": "repo-lines-v1:sha256:7d9ec4c1ca5f21add81f36350527884366cbf9117b0651eb17225b64ddfd1479:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5NjIxMDYyOWQ2YTc5OTI2MmQwMDU5OTZiMTUwNjJlYWM3Y2NiMTI5MDdhZDljOGU4NDgwODdhYjY2NzJiMTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjMDI2OWE1NjU1Y2YzZTQ3YTI2ZDQwMDI3NTEyNDBjYjVlYmI2NDdmYmVmNjQ0Yjc1NWI4NTQzNmU4MWQ5OWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMyYzc5NDgyODY2NWY4YmViZmEwODM0ZTJiZjMxZmMwMTgxYTA5OTNmZjI2ZDM3NDk0YjYzNWQxOGY4YjViYzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzNTY4ZDhkZTZkMTkwYWFmY2FkNjczOWY1NTdkNmM3MWQ2OGE0ODIzODhjNThkODAyYmQwMGI1NGEwOTUxYzAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_65b9913535e34068997b1fee8f71b31a",
+      "statement": "Before any approval the floor is the built-in defaults with auditing on if an audit key exists, and any keyring read error other than not-found is returned rather than treated as nothing approved.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-core/src/floor.rs#L132-L159",
+          "version": "repo-lines-v1:sha256:c4f121fe5092e33e92c2f18fd687991bb94ccbaa34d4249af6b05861bea44d09:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3YWEwODQ2M2FmMzhhOWZjYjNjNzBlMmM5Mzc0MmNjZWE5ZDczNGYyOTY0Mjk3MjIxMTRhYTFiODVhM2Y0YzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyNjBmNmNjOTBjZDBlYTFhZTBjOWIxYzdiZjQ0NGU5NGQ0NmY4NzIyYjJjZGExMzI0NjczNjMxNWEwMWRkY2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyMTdiMmRjNWIxYTBhNGQ5NmU2MzY0MjFkYTgwOGRiZTRjNzk3NzkyNDNjOGM3YmI2MWFiOTFiODg4YzY0N2IifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/floor.rs#L49-L56",
+          "version": "repo-lines-v1:sha256:b6574112679c89bb10f94942ef5222b8488e547185eafff7bb5bcbe0d1c09b34:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzM1OWFjMTBjYzI2ZmYzYmMxNTU3MjViYzcwOTI2Y2VjZTJkYjZmNjFiMWE5MTVmZTc0ZWNhOTYzZmY4NmNhZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTk5YmRlZmVlYWNhNjM0MGUwMjkwZGM4NmU4ODljODlkNWUxODlhYTViYTQ0YjU4NWIzYjcwNzM0ZjRhNjJkOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGFiNDM4NjE4NzljYjRkOWVmM2VlOTA4NThhZWRhZjIzYjI3NmYzMzc4YjE2ODcwYjAyMWJlY2E5OTA5MmEwMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_27de4feefd3f4297bd5106e73d0be1bc",
+      "statement": "User secrets are refused unless the whole remote destination, defaults included, equals the approved record; removing an approved remote block is also refused until approved.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/keyring.rs#L158-L192",
+          "version": "repo-lines-v1:sha256:f06fc5d26c1690b9c9db6dc5719c130086044d4c2821aae674791e945b207251:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmMDI1MTJjY2E5MGNlN2ZmMTlhZTUzYTg1ZWMzNzA1OTE3OGY3MjY0MDUwZDhhM2RjMjI2MTY1YmIyZDY2Y2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExMGJiMjc2OTdlZjk2MzNiNzRjZmU3MmUwOGU3NjFiOTI4YzdkYjJlYTgyYmMxMzkzYTZmYzA0Mzc3NDY5ZGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0MjQxNTIwZTliM2FlYTlmOWUzNWIzMmFhYWFkMmZjZDQ4NGM4ZWQ3NTQzODEyNDBiNmMzNTQ2MTFmOWM1ODIifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/remote.rs#L1-L10",
+          "version": "repo-lines-v1:sha256:2238b3310c7295c26176c94a884972adf5fc017120cc82b0ff256b0a3a007f9a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxZWFiZDIzMjk1NDA2MTAyYThiNjA1M2I5MTc5M2Y3YjUxNGE3MjQxNmYwZTEzZWU2MmMyZmU1MDY1NTYxYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM5OTAzYzcwYjcxNDYyNWU1MDFkODAzM2NlZTU4MzIzYmM3ZmM2MGYyYTM0YTlmNjU1NjY2ZmJkYTMxMTVjMGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5MzcyNjkyMDlmY2VhNzNmMDQzYzdlNmFiZDQwMDc1YzU5YzRmMWMzYmIyYzYxMzgzMzMxZmEyMjYwN2YyYTUifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-core/src/remote.rs#L423-L433",
+          "version": "repo-lines-v1:sha256:614c6a53a4582b6c667d2f35d35e3024baf1d349effc40995876d4fed9a7a193:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3MTU0ZTZkOGU1ZjY3ZjgyYjA1N2NhOTE4ZTE5YmJkOTdiNGUxMDNlYTBhMTNmYjIyZjZjNDI3MmIxMGM3ZTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkYWM2ODhiMTdlNGExZWJmODE0MzdiMzJlNGNlM2ViNTNmNjQxOWIzZWIyYWVhNjhlZGU5MGQ5N2FiNDRiNmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIxNWEwZWYxZjllZTgyNDIyNzc3MTA5MjNmMjNiYTkzMTc5NTE5NTk1ODE2MDNmNTM0Y2FhZjNjMmE1MmZhNjQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_582b11ddcee542fe811ec5010138ef6c",
+      "statement": "nokey config approve loads the file strictly, shows the settings and any change of secret source, requires human confirmation, and then stores the floor and the destination and audits config:approve.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/config.rs#L59-L171",
+          "version": "repo-lines-v1:sha256:82f38e1bb8573663a186c24466a2f5fe0100a0bedefee5cd0f94da4b9dc4be79:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxZjMzODQ5MmYzZmIzMTNlOTU3ODg0NTAxNDAwYjgyY2RhZjkzZWZmNmQ4NTgwNDAyNWMxYWIzZDA0N2VlYWFmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1MmIyNzVhN2FmYTM5YzFhZGRlODEwMGE2ODFiNGVmYzhlMTdiMTFlYjUwOTU1MzA5MmNiZGUxMjgzNjEyNWE2In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_6896de0b5fa44cd5b6e9641a08a04cbc",
+      "statement": "A changed remote destination whose description does not fit the presence dialog cannot be approved.",
+      "evidence": [
+        {
+          "resource": "repo://crates/nokey-cli/src/commands/config.rs#L132-L148",
+          "version": "repo-lines-v1:sha256:3d5172a0caeac4afebc8c43e5e9cab751295b69197f2d690e7c0063d0cc2e22e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzM2JkOGIwNTgyMGVjNGNkMjgxNDg2ZDJkMDk4M2Y2OTk4OGJjYTk0ZTllMzMzZTllOTgyNDNmZWNjOTljZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg5NjgyMTYwMTM2NjU5YTEzMTNmMWFiZDdkYzUzNGVjMTY1NzBjMTIwZDViOThiYWM1YTRhOTEyMjU5MGE4ODIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdlYmIyZmRmMGRlNTQxMGJiOGVkZGZmNDg5YTc1NDhiYmUzNTBhY2Q4MWZlZjExYjlmZTI4ZDc1YTU1N2U5Y2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVjNDA1YTA0MWFiODk2NThmZjIzMzY5M2Y1ODFmMDc1Mzk3NGI4ZTNiOWY4ZTBkNDhiMGFkMmI5MDI0NWFhNzgifQ"
+        },
+        {
+          "resource": "repo://crates/nokey-provider/src/presence/mod.rs#L11-L11",
+          "version": "repo-lines-v1:sha256:81169acf25be3a8c65c71fb30c58fb722ac3d0df3da374b46a9aa88349bc821a:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODExNjlhY2YyNWJlM2E4YzY1YzcxZmIzMGM1OGZiNzIyYWMzZDBkZjNkYTM3NGI0NmE5YWE4ODM0OWJjODIxYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODExNjlhY2YyNWJlM2E4YzY1YzcxZmIzMGM1OGZiNzIyYWMzZDBkZjNkYTM3NGI0NmE5YWE4ODM0OWJjODIxYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzdlZTQ5ZjU1OTZjYWYyM2MxMmY4YWM3YWFiODA4ZmNiMjY2YjE3NDdlZDc3MGEyOTc4NjZlMzZmMGIxNTZlNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDUyM2JkM2Q3MTYxMzRmYTIzMzJkYzk2NDA1ZGQ4Y2JiMmYyNjVkZjAzNjFiMzJhZGIwMDc5ZGIxN2ZkOTVkNSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_3750212fb1834d5c86d36f9c247ecdec",
+      "statement": "Config approval protects only while nokey uses the same keyring; keyring selection through config, environment or flags is outside its scope.",
+      "evidence": [
+        {
+          "resource": "repo://README.md#L430-L433",
+          "version": "repo-lines-v1:sha256:09623795c43d004d8a90ed7cc563dc5a2ccb1240c4d2ad38b5859d981a564012:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTg2YTJmNDFmOTA5MWY0ZmQ5NGI1ZWYzMDM2YjE3NjBlYmUzMzA5YzEzMWUzYWMwYTY3MzYxMDc2ZDU0ZGEwOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWI3ODg1Yzk0ODlmNWVjYjFmY2RmMjQ4YzBlODg0Mzc0NzE5NGNiMGVkM2RiZmQ1NGRlNGY5ODY3MGM0NjRiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWQyNDdhOGMzMTEwODYwZGRiOWZjZWZiMjE5YTI0NTA4MzAxZGY1MjRmYmI1ZTNiMWQyNDJhZDhlMGU1OGU5NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzczOTBkMmZmOTM4YzY1ODkwNGY4MzVmZjYwMDVlYzc5Y2U2ZTQ1MDAwZDFlMzI0NWZhN2E5ZWQxZDY3YzNiYiJ9"
+        },
+        {
+          "resource": "repo://README.md#L579-L583",
+          "version": "repo-lines-v1:sha256:4137ad499e5808312d1c29fdd034fe0c26d3cb3aad9b9aae61b8db6e8c366618:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmFhZTQ1YTRmOGQ4ZGZhZTk4ZjVkZDU1NmIxNTY0ZjU0YzRlMDhjOWNkMjIwYmRiN2Y4MjFiYzc2MzIzOTAzOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzY1OTFiNThkNjVhMDM5YjA1Y2ZkODljNGUxYjUzNDgzYmZiMDZiOWVkYTIyYzI0NzY0MjM1ZjU4YTU0N2M2ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmI5OTM0OGZmZTA5MmUxMWViNzVmN2NiYWI3YjcyOThhNzVkZDhjZGZmODhhZDJlOWZmYjMyOTc0MTEwZTEzOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzVlODdjNWMxMDc3YThmODc1ZGM3NDI4NzNlZmQxOGVlYjliZDI0MThiODBkMzU0OWQwYTdmYTIwZDYwYTU3MSJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-23T05:29:24.267Z"
+  }
+}

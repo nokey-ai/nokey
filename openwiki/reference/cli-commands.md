@@ -5,12 +5,14 @@ description: Every nokey CLI command in crates/nokey-cli, grouped by job, with i
 tags: [cli, commands, reference, flags]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T04:57:08.761Z
+    at: 2026-12-23T05:29:24.267Z
 sources:
   - id: openwiki-source-8feb3adf22028cfb9f6c3a2a
     resource: repo://crates/nokey-cli/src/app.rs
   - id: openwiki-source-9a805139d6b010e7c04780fc
     resource: repo://crates/nokey-cli/src/commands/audit.rs
+  - id: openwiki-source-6ed81424946cb4e081dccbbe
+    resource: repo://crates/nokey-cli/src/commands/config.rs
   - id: openwiki-source-d969c74af9f2c734da99e228
     resource: repo://crates/nokey-cli/src/commands/delete.rs
   - id: openwiki-source-5b95cbef9dae9200dec37870
@@ -23,6 +25,8 @@ sources:
     resource: repo://crates/nokey-cli/src/commands/policy.rs
   - id: openwiki-source-77ff8364f6101bc999f66d62
     resource: repo://crates/nokey-cli/src/commands/proxy.rs
+  - id: openwiki-source-7831cddca984d626e6c69e47
+    resource: repo://crates/nokey-cli/src/commands/remote.rs
   - id: openwiki-source-1e20a320ac09bb613f85cbce
     resource: repo://crates/nokey-cli/src/commands/rename.rs
   - id: openwiki-source-d56aa1d4d520b4b9940729a9
@@ -33,7 +37,7 @@ sources:
     resource: repo://crates/nokey-cli/src/commands/update.rs
   - id: openwiki-source-99ea5dcab92dbbb12d979708
     resource: repo://crates/nokey-cli/src/gate.rs
-generated: { by: "antigravity", at: "2026-12-14T04:57:08.761Z" }
+generated: { by: "claude-code", at: "2026-12-23T05:29:24.267Z" }
 ---
 
 # CLI command reference
@@ -63,7 +67,7 @@ All commands are defined with Clap in `crates/nokey-cli/src/app.rs` (`Cli` / `Co
 
 | Command | Notes |
 |---|---|
-| `exec [flags] [--] CMD [ARGS...]` | Injects selected secrets as environment variables. Flags: `--only`, `--except`, `--redact[=bool]`, `--yes`, `--auth-method pin\|none` (can add authentication, never remove it), `--isolate` (egress-blocking proxy). Lists and filters names before reading values, enforces approved policy, and requires the human gate for `approval: always` or when no policy exists. See [Architecture overview](../architecture/overview.md) and [Command execution and output redaction](../architecture/exec-and-redaction.md). |
+| `exec [flags] [--] CMD [ARGS...]` | Injects selected secrets as environment variables. Flags: `--only`, `--except`, `--redact[=bool]`, `--yes`, `--auth-method pin\|none` (can add authentication, never remove it), `--isolate` (egress-blocking proxy). Lists and filters names before reading values, enforces approved policy, and requires the human gate when no policy exists or the matching rule does not resolve to `approval: never`. See [Architecture overview](../architecture/overview.md) and [Command execution and output redaction](../architecture/exec-and-redaction.md). |
 | `mcp serve` | Starts the MCP stdio server ([MCP server](../architecture/mcp-server.md)). |
 | `proxy start [--addr 127.0.0.1:0]` | Validates loopback address before touching the keyring, requires approved proxy rules, requires the human gate naming injected secrets, and runs in the foreground. |
 | `proxy init-ca` | Creates or verifies the local name-constrained proxy CA. |
@@ -73,9 +77,19 @@ All commands are defined with Clap in `crates/nokey-cli/src/app.rs` (`Cli` / `Co
 
 | Command | Notes |
 |---|---|
-| `policy approve` | Approves `policies.yaml` as-is by storing its SHA-256 digest in the keyring, or approves running with no policy file if deleted. Requires the human gate in both cases. See [Policy file](../security/policies.md). |
+| `policy approve` | Shows `policies.yaml` and what changed since the last approval, then records its SHA-256 digest in the keyring. If the file is gone, approves running without one. Requires the human gate in both cases. See [Policy file](../security/policies.md#digest-approval). |
+| `config approve` | Shows the security settings and any `remote:` block, then records them as approved. Requires the human gate, unless nothing changed. See [Config approval and the security floor](../security/config-approval.md). |
 | `config validate [--json]` | Strictly validates `config.yaml` and `policies.yaml`. |
 | `init [--force]` | Writes starter `config.yaml` and `policies.yaml`. |
+
+## Remote server
+
+These manage the credential for the Vault or OpenBao server in the `remote:` block. `login` needs a build with the `remote-vault` feature. See [Remote secret servers](../architecture/remote-secrets.md#the-credential).
+
+| Command | Notes |
+|---|---|
+| `remote login` | Reads a token, or a role ID and secret ID, from a hidden prompt on a terminal and stores it in the local keyring. Contacts no server. Replacing a stored credential requires the human gate. |
+| `remote logout` | Removes the stored credential after the human gate. It stays valid on the server. |
 
 ## Authentication
 
@@ -104,7 +118,7 @@ See [Audit log](../security/audit-log.md).
 
 | Command | Notes |
 |---|---|
-| `status [--json] [--strict]` | Health check and config summary. `--strict` exits non-zero if any check fails (warnings never fail). |
-| `update [--check] [--force]` | Self-update with SHA-256 checksum verification; delegates Homebrew installs to `brew upgrade --cask nokey-ai/tap/nokey`. See [Build, CI and release](../operations/build-test-release.md). |
+| `status [--json] [--strict]` | Health check and config summary. Reports the settings in force after the approved floor, and the remote server if one is configured. `--strict` exits non-zero if any check fails (warnings never fail). |
+| `update [--check] [--force]` | Self-update with SHA-256 checksum verification and, on macOS, a Developer ID signature check; delegates Homebrew installs to `brew upgrade --cask nokey-ai/tap/nokey`. See [Build, CI and release](../operations/build-test-release.md). |
 
 Related: [nokey quickstart](../quickstart.md), [Configuration](configuration.md), [Architecture overview](../architecture/overview.md).
