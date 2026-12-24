@@ -13,7 +13,11 @@ pub const MAX_REASON_BYTES: usize = 400;
 /// Errors returned by human presence confirmation checks.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PresenceError {
-    /// No human-presence mechanism is available (non-macOS, headless/SSH, or no passcode).
+    /// This platform has no dialog that nokey can use (every one but macOS).
+    #[error("no Touch ID or login-password prompt is available: {0}")]
+    Unsupported(String),
+
+    /// The dialog can't be shown right now (headless/SSH, or no passcode).
     #[error("no Touch ID or login-password prompt is available: {0}")]
     Unavailable(String),
 
@@ -24,6 +28,14 @@ pub enum PresenceError {
     /// Authentication failed or encountered an unexpected platform error.
     #[error("not confirmed: {0}")]
     Failed(String),
+}
+
+impl PresenceError {
+    /// Whether nobody could be asked, as opposed to someone not confirming.
+    #[must_use]
+    pub fn is_unavailable(&self) -> bool {
+        matches!(self, Self::Unsupported(_) | Self::Unavailable(_))
+    }
 }
 
 /// Truncates `reason` to at most [`MAX_REASON_BYTES`] bytes on a valid UTF-8
@@ -43,8 +55,9 @@ pub fn cap_reason(reason: &str) -> String {
 /// Prompts the person at the machine to confirm an action using the OS
 /// authentication dialog (Touch ID or login password on macOS).
 ///
-/// Fails closed with [`PresenceError::Unavailable`] on non-macOS platforms,
-/// non-interactive sessions, or when no device passcode is set.
+/// Fails closed with [`PresenceError::Unsupported`] on non-macOS platforms, and
+/// with [`PresenceError::Unavailable`] in non-interactive sessions or when no
+/// device passcode is set.
 pub async fn confirm(reason: &str, timeout: Option<Duration>) -> Result<(), PresenceError> {
     let capped = cap_reason(reason);
     #[cfg(target_os = "macos")]

@@ -55,7 +55,15 @@ fn run_setup(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     }
 
     match (deps.presence_confirm)("set a PIN for nokey") {
-        Ok(()) | Err(PresenceError::Unavailable(_)) => {}
+        // Where no dialog exists at all, the PIN is the only check there is.
+        Ok(()) | Err(PresenceError::Unsupported(_)) => {}
+        // A PIN can approve things later, so a program must not be able to
+        // choose one by running where the dialog can't appear.
+        Err(err @ PresenceError::Unavailable(_)) => {
+            return Err(CliError::Message(format!(
+                "setting a PIN needs Touch ID or your login password ({err}); run 'nokey auth setup' in a terminal on this Mac's own screen, not over SSH, and make sure your account has a password"
+            )));
+        }
         Err(err) => return Err(CliError::Presence(err)),
     }
 
