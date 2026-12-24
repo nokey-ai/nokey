@@ -19,8 +19,11 @@ pub fn run(app: &AppContext, args: &DeleteArgs, deps: &mut RuntimeDeps) -> Resul
         .map_err(|e| CliError::context("failed to open keyring", e))?;
 
     let keys = [args.key.clone()];
-    let mut op_res = stored_among(&app.runtime, &store, &keys)
-        .and_then(|existing| confirm_secret_change(&store, "delete the secret", &existing, deps));
+    let mut op = "delete";
+    let mut op_res = stored_among(&app.runtime, &store, &keys).and_then(|existing| {
+        confirm_secret_change(&store, "delete the secret", &existing, deps)
+            .inspect_err(|_| op = "delete:approval_denied")
+    });
     if op_res.is_ok() {
         op_res = app
             .runtime
@@ -35,7 +38,7 @@ pub fn run(app: &AppContext, args: &DeleteArgs, deps: &mut RuntimeDeps) -> Resul
     app.record_audit(
         &store,
         AuditEvent {
-            op: "delete",
+            op,
             command: &args.key,
             auth_method: "none",
             secret_names: vec![args.key.clone()],

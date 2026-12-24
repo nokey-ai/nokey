@@ -147,7 +147,7 @@ pub fn run(app: &AppContext, args: &ImportArgs, deps: &mut RuntimeDeps) -> Resul
         app.record_audit(
             &store,
             AuditEvent {
-                op: "import",
+                op: "import:approval_denied",
                 command: &file_str,
                 auth_method: "none",
                 secret_names: Vec::new(),

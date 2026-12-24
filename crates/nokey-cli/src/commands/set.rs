@@ -49,8 +49,11 @@ pub fn run(app: &AppContext, args: &SetArgs, deps: &mut RuntimeDeps) -> Result<(
         .map_err(|e| CliError::context("failed to open keyring", e))?;
 
     let keys = [args.key.clone()];
-    let mut op_res = stored_among(&app.runtime, &store, &keys)
-        .and_then(|existing| confirm_secret_change(&store, "replace the secret", &existing, deps));
+    let mut op = "set";
+    let mut op_res = stored_among(&app.runtime, &store, &keys).and_then(|existing| {
+        confirm_secret_change(&store, "replace the secret", &existing, deps)
+            .inspect_err(|_| op = "set:approval_denied")
+    });
     if op_res.is_ok() {
         op_res = app
             .runtime
@@ -65,7 +68,7 @@ pub fn run(app: &AppContext, args: &SetArgs, deps: &mut RuntimeDeps) -> Result<(
     app.record_audit(
         &store,
         AuditEvent {
-            op: "set",
+            op,
             command: &args.key,
             auth_method: "none",
             secret_names: vec![args.key.clone()],

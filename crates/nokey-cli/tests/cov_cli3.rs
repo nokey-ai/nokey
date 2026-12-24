@@ -850,6 +850,29 @@ fn exec_failures_and_denials_are_audited() {
     assert!(out.contains("✗"), "{out}");
     assert!(out.contains("    Error:     "), "{out}");
     assert!(out.contains("\n\n[2] "), "{out}");
+    assert_eq!(out.matches("    Flag:      ").count(), 1, "{out}");
+    assert!(out.contains("    Flag:      denied by policy"), "{out}");
+
+    // --flagged leaves out the command that merely failed, before the limit.
+    let (code, out, _) = h.run(&["audit", "list", "--flagged", "--limit", "1", "--json"]);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v[0]["operation"], "exec:policy_deny");
+    assert_eq!(v[0]["flag"], "policy_denied");
+    let (code, out, _) = h.run(&["audit", "export", "--flagged", "--format", "csv"]);
+    assert_eq!(code, 0);
+    assert_eq!(out.trim().lines().count(), 2, "{out}");
+    assert!(out.trim().ends_with(",policy_denied"), "{out}");
+
+    let (code, out, _) = h.run(&["status"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains(
+            "  Refused requests:    1 in the last 7 days (see 'nokey audit list --flagged"
+        ),
+        "{out}"
+    );
 }
 
 #[test]
@@ -1046,6 +1069,11 @@ fn audit_reports_tampered_lines_and_key_read_failures() {
     let (code, _, err) = h.run(&["audit", "export"]);
     assert_eq!(code, 0);
     assert!(err.contains("WARNING: "), "{err}");
+    // Status says that its count may be too low, without failing.
+    let (code, out, _) = h.run(&["status"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("  Refused requests:    0 in"), "{out}");
+    assert!(out.contains("[WARN] audit log      damaged"), "{out}");
 
     // With an approved floor in place, the floor no longer needs the audit
     // key, so an unreadable key fails the audit load itself.
@@ -1060,6 +1088,15 @@ fn audit_reports_tampered_lines_and_key_read_failures() {
         assert_eq!(code, 1, "{args:?}");
         assert!(err.contains("failed to load audit log"), "{err}");
     }
+    let (code, out, _) = h.run(&["status", "--json"]);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert!(v.get("audit_flagged_7d").is_none(), "{v}");
+    let (_, out, _) = h.run(&["status"]);
+    assert!(
+        out.contains("[WARN] audit log      cannot be read"),
+        "{out}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1163,6 +1200,35 @@ fn import_dry_run_flags_invalid_names_and_partial_failures_are_reported() {
 }
 
 #[test]
+fn refused_secret_changes_are_flagged_and_other_failures_are_not() {
+    let mut h = Harness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.set_secret("KEEP", "old");
+    h.st().stdin_lines.push_back(Ok("new\n".into()));
+    for args in [
+        &["set", "KEEP"][..],
+        &["delete", "KEEP"][..],
+        &["rename", "KEEP", "MOVED"][..],
+    ] {
+        h.st()
+            .presence_results
+            .push_back(Err(PresenceError::Cancelled));
+        assert_eq!(h.run(args).0, 1, "{args:?}");
+        let refused = h.audit_entries(&format!("{}:approval_denied", args[0]));
+        assert_eq!(refused.len(), 1, "{args:?}");
+        assert_eq!(refused[0]["flag"], "approval_refused");
+        assert!(h.audit_entries(args[0]).is_empty(), "{args:?}");
+    }
+    assert_eq!(h.get_secret("KEEP").as_deref(), Some("old"));
+
+    // Nothing to ask about: the secret is missing, so this is a failure.
+    assert_eq!(h.run(&["delete", "MISSING"]).0, 1);
+    let failed = h.audit_entries("delete");
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].get("flag").is_none(), "{failed:?}");
+}
+
+#[test]
 fn import_declined_overwrite_is_audited_and_open_failure_is_reported() {
     let mut h = Harness::new();
     h.write_config("audit:\n  enabled: true\n");
@@ -1179,8 +1245,9 @@ fn import_declined_overwrite_is_audited_and_open_failure_is_reported() {
         reason.starts_with("replace 1 secret(s) from over.env:"),
         "{reason}"
     );
-    let entries = h.audit_entries("import");
+    let entries = h.audit_entries("import:approval_denied");
     assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["flag"], "approval_refused");
     assert_eq!(entries[0]["success"], false);
 
     h.st().open_fail = true;

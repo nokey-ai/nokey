@@ -25,6 +25,7 @@ fn confirm_rename(
     store: &KeyringStore,
     old_key: &str,
     new_key: &str,
+    op: &mut &'static str,
     deps: &mut RuntimeDeps,
 ) -> Result<(), CliError> {
     if validate_secret_name(new_key).is_err() || old_key == new_key {
@@ -36,14 +37,15 @@ fn confirm_rename(
         return Ok(());
     }
     let reason = format!("rename the secret {} to {}", quote(old_key), quote(new_key));
-    confirm_human(store, &reason, false, deps)
+    confirm_human(store, &reason, false, deps).inspect_err(|_| *op = "rename:approval_denied")
 }
 
 pub fn run(app: &AppContext, args: &RenameArgs, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     let (store, _) = (deps.open_keyring)(&app.config, None)
         .map_err(|e| CliError::context("failed to open keyring", e))?;
 
-    let mut op_res = confirm_rename(app, &store, &args.old_key, &args.new_key, deps);
+    let mut op = "rename";
+    let mut op_res = confirm_rename(app, &store, &args.old_key, &args.new_key, &mut op, deps);
     if op_res.is_ok() {
         op_res = app
             .runtime
@@ -58,7 +60,7 @@ pub fn run(app: &AppContext, args: &RenameArgs, deps: &mut RuntimeDeps) -> Resul
     app.record_audit(
         &store,
         AuditEvent {
-            op: "rename",
+            op,
             command: &args.old_key,
             auth_method: "none",
             secret_names: vec![args.old_key.clone(), args.new_key.clone()],

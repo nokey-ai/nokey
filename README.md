@@ -348,6 +348,9 @@ nokey audit list --command claude
 # Filter by operation
 nokey audit list --operation exec
 
+# Show only what nokey refused
+nokey audit list --flagged
+
 # Limit results
 nokey audit list --limit 50
 
@@ -378,6 +381,16 @@ Each audit entry contains:
 - Authentication method
 - Success or failure, with the error message if there is one
 - Username, hostname and process ID
+
+nokey flags the entries for requests it refused:
+
+| Flag | Meaning |
+|------|---------|
+| `policy_denied` | The policy doesn't allow the command to use those secrets |
+| `proxy_blocked` | The proxy refused the request, for example because no rule covers the host |
+| `approval_refused` | The request needed approval or a session token and didn't get it |
+
+A command that ran and failed is not flagged. `--flagged` works with `audit list` and `audit export`, the flag is in the JSON and CSV output, and `nokey status` counts the flagged entries of the last 7 days.
 
 ### Example audit output
 
@@ -969,6 +982,7 @@ nokey status:
   Config dir:          /Users/you/.config/nokey
   Policy:              valid (3 rules, 2 proxy rules)
   Audit logging:       enabled
+  Refused requests:    2 in the last 7 days (see 'nokey audit list --flagged --since 7d')
   Proxy CA:            present
   Secrets stored:      12
 

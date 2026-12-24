@@ -139,6 +139,70 @@ impl AuditEntry {
     }
 }
 
+/// Why an entry is out of bounds: nokey refused the request instead of
+/// running it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditFlag {
+    /// The policy does not allow the command to use the secrets.
+    PolicyDenied,
+    /// The proxy refused the request.
+    ProxyBlocked,
+    /// Approval was needed and was not given.
+    ApprovalRefused,
+}
+
+impl AuditFlag {
+    /// The name used in JSON and CSV output.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PolicyDenied => "policy_denied",
+            Self::ProxyBlocked => "proxy_blocked",
+            Self::ApprovalRefused => "approval_refused",
+        }
+    }
+
+    /// The wording used in text output.
+    #[must_use]
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::PolicyDenied => "denied by policy",
+            Self::ProxyBlocked => "blocked by the proxy",
+            Self::ApprovalRefused => "approval refused",
+        }
+    }
+}
+
+impl AuditEntry {
+    /// Returns why this entry is out of bounds, or `None` if it is not.
+    ///
+    /// Derived from the operation name, which nokey sets and a caller cannot
+    /// influence. It is not stored, so it also covers entries written before
+    /// flags existed, and an older nokey can still read the log.
+    #[must_use]
+    pub fn flag(&self) -> Option<AuditFlag> {
+        if self.success {
+            return None;
+        }
+        match self.operation.rsplit_once(':')?.1 {
+            "policy_deny" => Some(AuditFlag::PolicyDenied),
+            "blocked" => Some(AuditFlag::ProxyBlocked),
+            "approval" | "approval_denied" => Some(AuditFlag::ApprovalRefused),
+            _ => None,
+        }
+    }
+}
+
+/// An entry as JSON output shows it: the stored fields and the derived flag.
+#[derive(Serialize)]
+struct FlaggedEntry<'a> {
+    #[serde(flatten)]
+    entry: &'a AuditEntry,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flag: Option<AuditFlag>,
+}
+
 fn current_username() -> String {
     for var in ["USER", "USERNAME"] {
         if let Ok(val) = std::env::var(var)
@@ -198,6 +262,8 @@ pub struct FilterOptions {
     pub secret_name: String,
     pub command: String,
     pub operation: String,
+    /// Keep only entries that have an [`AuditFlag`].
+    pub flagged: bool,
     pub limit: usize,
 }
 
@@ -269,6 +335,9 @@ impl AuditLog {
                 if !opts.operation.is_empty() && entry.operation != opts.operation {
                     return false;
                 }
+                if opts.flagged && entry.flag().is_none() {
+                    return false;
+                }
                 true
             })
             .cloned()
@@ -283,20 +352,29 @@ impl AuditLog {
         filtered
     }
 
-    /// Serializes `entries` as pretty-printed JSON.
+    /// Serializes `entries` as pretty-printed JSON, each with its `flag` if
+    /// it has one.
     pub fn export_json(&self, entries: &[AuditEntry]) -> Result<Vec<u8>, AuditError> {
-        serde_json::to_vec_pretty(entries).map_err(|e| AuditError::Json {
+        let flagged: Vec<FlaggedEntry<'_>> = entries
+            .iter()
+            .map(|entry| FlaggedEntry {
+                entry,
+                flag: entry.flag(),
+            })
+            .collect();
+        serde_json::to_vec_pretty(&flagged).map_err(|e| AuditError::Json {
             context: "failed to export JSON",
             source: e,
         })
     }
 
-    /// Serializes `entries` as CSV with Go-compatible headers and RFC 3339 timestamps.
+    /// Serializes `entries` as CSV with RFC 3339 timestamps. `Flag` comes last,
+    /// so the columns before it keep their positions.
     pub fn export_csv(&self, entries: &[AuditEntry]) -> Result<Vec<u8>, AuditError> {
         use std::fmt::Write as _;
 
         let mut out = String::from(
-            "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error\n",
+            "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag\n",
         );
 
         for entry in entries {
@@ -314,7 +392,7 @@ impl AuditLog {
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
             let _ = writeln!(
                 out,
-                "{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{}",
                 ts,
                 entry.operation,
                 csv_escape(&entry.command),
@@ -325,6 +403,7 @@ impl AuditLog {
                 csv_escape(&entry.hostname),
                 entry.pid,
                 csv_escape(&entry.error_message),
+                entry.flag().map_or("", AuditFlag::as_str),
             );
         }
 
@@ -1296,7 +1375,7 @@ mod tests {
 
         let csv = String::from_utf8(log.export_csv(&log.entries).unwrap()).unwrap();
         assert!(csv.starts_with(
-            "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error\n"
+            "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag\n"
         ));
         assert!(csv.contains("cmd-4"));
 
@@ -1521,6 +1600,81 @@ mod tests {
     }
 
     #[test]
+    fn flags_mark_refusals_and_nothing_else() {
+        let entry = |op: &str, success: bool| {
+            let mut e = entry_at("cmd", Utc::now());
+            e.operation = op.to_string();
+            e.success = success;
+            e
+        };
+        for (op, want) in [
+            ("exec:policy_deny", AuditFlag::PolicyDenied),
+            ("mcp:exec:policy_deny", AuditFlag::PolicyDenied),
+            ("mcp:exec_with_secrets:policy_deny", AuditFlag::PolicyDenied),
+            ("proxy:http:blocked", AuditFlag::ProxyBlocked),
+            ("proxy:https:blocked", AuditFlag::ProxyBlocked),
+            ("exec:approval_denied", AuditFlag::ApprovalRefused),
+            ("set:approval_denied", AuditFlag::ApprovalRefused),
+            ("mcp:exec:approval", AuditFlag::ApprovalRefused),
+            ("mcp:mint_token:approval", AuditFlag::ApprovalRefused),
+        ] {
+            assert_eq!(entry(op, false).flag(), Some(want), "{op}");
+            assert_eq!(entry(op, true).flag(), None, "{op} succeeded");
+        }
+        // A command that ran and failed, and other failures, are in bounds.
+        for op in [
+            "exec",
+            "mcp:exec",
+            "proxy:https",
+            "proxy:https:tunnel",
+            "proxy:unauthorized",
+            "policy:approve",
+            "blocked",
+            "",
+        ] {
+            assert_eq!(entry(op, false).flag(), None, "{op}");
+        }
+    }
+
+    #[test]
+    fn flags_are_filtered_and_exported_but_not_stored() {
+        let mut denied = entry_at("curl", Utc::now());
+        denied.operation = "exec:policy_deny".to_string();
+        denied.success = false;
+        let log = AuditLog {
+            entries: vec![entry_at("git", Utc::now()), denied.clone()],
+            warnings: vec![],
+        };
+
+        let hits = log.filter(&FilterOptions {
+            flagged: true,
+            ..Default::default()
+        });
+        assert_eq!(hits, std::slice::from_ref(&denied));
+
+        let json = log.export_json(&log.entries).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert!(v[0].get("flag").is_none(), "{v}");
+        assert_eq!(v[1]["flag"], "policy_denied");
+        assert_eq!(v[1]["operation"], "exec:policy_deny");
+
+        let csv = String::from_utf8(log.export_csv(&log.entries).unwrap()).unwrap();
+        let rows: Vec<&str> = csv.lines().collect();
+        assert!(rows[1].ends_with(','), "{csv}");
+        assert!(rows[2].ends_with(",policy_denied"), "{csv}");
+
+        let stored = serde_json::to_value(&denied).unwrap();
+        assert!(stored.get("flag").is_none(), "{stored}");
+        for flag in [
+            AuditFlag::PolicyDenied,
+            AuditFlag::ProxyBlocked,
+            AuditFlag::ApprovalRefused,
+        ] {
+            assert_eq!(serde_json::to_value(flag).unwrap(), flag.as_str());
+        }
+    }
+
+    #[test]
     fn export_csv_quotes_fields_that_need_it() {
         let ts = DateTime::parse_from_rfc3339("2026-01-02T03:04:05.678Z")
             .unwrap()
@@ -1540,9 +1694,9 @@ mod tests {
 
         let log = AuditLog::default();
         let csv = String::from_utf8(log.export_csv(&[e, plain]).unwrap()).unwrap();
-        let expected = "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error\n\
-            2026-01-02T03:04:05Z,exec,\"echo \"\"a,b\"\"\",\"[\"\"A\"\",\"\"B\"\"]\",pin,false,\"doe, j\",box,42,\"line1\nline2\"\n\
-            2026-01-02T03:04:05Z,exec,ls,,pin,true,u,h,7,\n";
+        let expected = "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag\n\
+            2026-01-02T03:04:05Z,exec,\"echo \"\"a,b\"\"\",\"[\"\"A\"\",\"\"B\"\"]\",pin,false,\"doe, j\",box,42,\"line1\nline2\",\n\
+            2026-01-02T03:04:05Z,exec,ls,,pin,true,u,h,7,,\n";
         assert_eq!(csv, expected);
     }
 
