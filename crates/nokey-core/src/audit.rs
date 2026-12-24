@@ -1614,6 +1614,7 @@ mod tests {
             ("proxy:http:blocked", AuditFlag::ProxyBlocked),
             ("proxy:https:blocked", AuditFlag::ProxyBlocked),
             ("exec:approval_denied", AuditFlag::ApprovalRefused),
+            ("set:approval_denied", AuditFlag::ApprovalRefused),
             ("mcp:exec:approval", AuditFlag::ApprovalRefused),
             ("mcp:mint_token:approval", AuditFlag::ApprovalRefused),
         ] {
