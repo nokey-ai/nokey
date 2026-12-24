@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   goes through the proxy in `HTTP_PROXY` or `ALL_PROXY`, which would have seen
   the token in cleartext.
 
+### Security
+- On macOS, nokey now checks that it wrote the policy approval, the PIN, the
+  approved config floor and the approved remote itself, and ignores a keychain
+  record that another program added or changed. Records from earlier versions
+  can't pass this check. After upgrading, run `nokey policy approve` again,
+  `nokey auth setup` if you use a PIN, and `nokey config approve` if you
+  approved settings or a remote.
+
 ## [0.13.1] - 2026-12-22
 
 0.13.0 was tagged but never published, so this release also contains

@@ -7,6 +7,7 @@ use nokey_macos_sys::{
 use zeroize::Zeroizing;
 
 use crate::error::ProviderError;
+use crate::origin;
 
 /// Login-keychain account under which the dedicated keychain's passphrase is
 /// stored for Touch ID unlock.
@@ -165,6 +166,11 @@ pub fn store_touch_id_passphrase(
     keychain_name: &str,
     passphrase: &[u8],
 ) -> Result<(), ProviderError> {
+    if origin::looks_sealed(passphrase) {
+        return Err(ProviderError::ReservedKey(
+            "this passphrase starts like an internal nokey record and cannot be stored".to_string(),
+        ));
+    }
     let label = touch_id_label(keychain_name);
     set_item(&KeychainItemWrite {
         keychain_path: None,

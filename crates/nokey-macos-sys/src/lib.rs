@@ -87,6 +87,16 @@ pub mod ffi {
         pub fn nk_osstatus_message(status: OSStatus, out: *mut c_char, out_len: usize) -> c_int;
 
         pub fn nk_self_cdhash(out: *mut c_char, has_cert: *mut c_int) -> OSStatus;
+        pub fn nk_read_if_created_by(
+            kc_path: *const c_char,
+            svc: *const c_char,
+            acct: *const c_char,
+            creator: *const c_char,
+            trusted: *mut c_int,
+            data: *mut *mut c_void,
+            len: *mut UInt32,
+        ) -> OSStatus;
+        pub fn nk_login_keychain_path(out: *mut c_char, out_len: usize) -> c_int;
         pub fn nk_partition_status(
             kc_path: *const c_char,
             svc: *const c_char,
@@ -630,6 +640,61 @@ pub fn self_cdhash() -> Result<(String, bool), MacOsError> {
         .to_string_lossy()
         .into_owned();
     Ok((hex, has_cert != 0))
+}
+
+/// Reads an item if `creator` is the partition ID macOS gave it at creation.
+/// Returns `None`, without asking the user, if something else created it.
+pub fn read_if_created_by(
+    keychain_path: &str,
+    service: &str,
+    account: &str,
+    creator: &str,
+) -> Result<Option<Vec<u8>>, MacOsError> {
+    let c_kc = to_cstring(keychain_path)?;
+    let c_svc = to_cstring(service)?;
+    let c_acct = to_cstring(account)?;
+    let c_creator = to_cstring(creator)?;
+    let mut trusted: c_int = 0;
+    let mut data: *mut c_void = std::ptr::null_mut();
+    let mut len: u32 = 0;
+    // SAFETY: All C strings and out-pointers are valid.
+    let s = unsafe {
+        ffi::nk_read_if_created_by(
+            c_kc.as_ptr(),
+            c_svc.as_ptr(),
+            c_acct.as_ptr(),
+            c_creator.as_ptr(),
+            &mut trusted,
+            &mut data,
+            &mut len,
+        )
+    };
+    let mut out = Vec::new();
+    if !data.is_null() {
+        if s == ffi::ERR_SEC_SUCCESS {
+            // SAFETY: on success data points to len bytes.
+            out = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len as usize) }.to_vec();
+        }
+        // SAFETY: Returned by SecKeychainItemCopyContent and not used again.
+        unsafe { ffi::nk_free_keychain_content(data, len) };
+    }
+    check_status(s)?;
+    Ok((trusted != 0).then_some(out))
+}
+
+/// Returns the login keychain's path from the account database, not `$HOME`.
+pub fn login_keychain_path() -> Option<String> {
+    let mut buf = vec![0u8; 4096];
+    // SAFETY: buf is valid for its length and NUL-terminated on success.
+    unsafe {
+        if ffi::nk_login_keychain_path(buf.as_mut_ptr().cast::<c_char>(), buf.len()) == 0 {
+            return None;
+        }
+        CStr::from_ptr(buf.as_ptr().cast::<c_char>())
+            .to_str()
+            .ok()
+            .map(str::to_string)
+    }
 }
 
 pub fn partition_missing(

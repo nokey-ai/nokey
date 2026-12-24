@@ -15,6 +15,10 @@ pub enum StoreError {
     #[error("{0}")]
     InvalidKey(String),
 
+    /// The record exists, but nothing shows that nokey wrote it.
+    #[error("{0}")]
+    Untrusted(String),
+
     /// Underlying storage backend or UTF-8 decoding failure.
     #[error("{0}")]
     Backend(String),
@@ -25,6 +29,12 @@ impl StoreError {
     #[must_use]
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::NotFound(_))
+    }
+
+    /// Returns `true` if a record was found but cannot be trusted.
+    #[must_use]
+    pub fn is_untrusted(&self) -> bool {
+        matches!(self, Self::Untrusted(_))
     }
 }
 

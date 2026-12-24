@@ -48,7 +48,7 @@ pub fn run(app: &AppContext, args: &AuthArgs, deps: &mut RuntimeDeps) -> Result<
 fn run_setup(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     let (store, _) = (deps.open_keyring)(&app.config, None)?;
 
-    if store.has_pin()? {
+    if !store.pin_is_untrusted() && store.has_pin()? {
         return Err(CliError::Message(
             "PIN already configured\nUse 'nokey auth change' to change it or 'nokey auth disable' to remove it".to_string(),
         ));

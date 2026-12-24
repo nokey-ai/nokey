@@ -401,7 +401,7 @@ pub fn load_credential(
 pub fn approved(store: &dyn InternalKvStore) -> Result<Option<String>, StoreError> {
     match store.get_internal(APPROVED_KEY) {
         Ok(record) => Ok(Some(record)),
-        Err(err) if err.is_not_found() => Ok(None),
+        Err(err) if err.is_not_found() || err.is_untrusted() => Ok(None),
         Err(err) => Err(err),
     }
 }

@@ -137,7 +137,8 @@ pub fn load(store: &dyn InternalKvStore) -> Result<Option<ConfigFloor>, StoreErr
         Ok(json) => serde_json::from_str(&json).map(Some).map_err(|e| {
             StoreError::Backend(format!("approved config floor is not valid JSON: {e}"))
         }),
-        Err(err) if err.is_not_found() => Ok(None),
+        // The unapproved floor is the strict default.
+        Err(err) if err.is_not_found() || err.is_untrusted() => Ok(None),
         Err(err) => Err(err),
     }
 }

@@ -1,9 +1,11 @@
 #define __STDC_WANT_LIB_EXT1__ 1
 #include "nokey_macos.h"
 
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* Declared in Apple's private SecKeychainItemPriv.h and exported by
  * Security.framework; /usr/bin/security uses it for
@@ -476,4 +478,85 @@ OSStatus nk_read_noninteractive(const char *kc_path, const char *svc, const char
     }
     CFRelease(kc);
     return s;
+}
+
+static int nk_created_by(SecKeychainItemRef item, CFStringRef creator, OSStatus *status) {
+    SecAccessRef access = NULL;
+    *status = SecKeychainItemCopyAccess(item, &access);
+    if (*status != errSecSuccess) {
+        return 0;
+    }
+    int trusted = 0;
+    CFArrayRef acls = SecAccessCopyMatchingACLList(access, kSecACLAuthorizationPartitionID);
+    /* macOS sets exactly one. More would mean that someone added their own. */
+    if (acls != NULL && CFArrayGetCount(acls) == 1) {
+        CFArrayRef apps = NULL;
+        CFStringRef desc = NULL;
+        SecKeychainPromptSelector sel = 0;
+        if (SecACLCopyContents((SecACLRef)CFArrayGetValueAtIndex(acls, 0), &apps, &desc, &sel) == errSecSuccess) {
+            CFArrayRef parts = desc ? nk_partitions(desc) : NULL;
+            if (parts != NULL) {
+                CFIndex n = CFArrayGetCount(parts);
+                trusted = n > 0 && CFEqual(CFArrayGetValueAtIndex(parts, 0), creator);
+                /* nokey itself only ever appends its own builds. */
+                for (CFIndex i = 1; trusted && i < n; i++) {
+                    CFTypeRef p = CFArrayGetValueAtIndex(parts, i);
+                    trusted = CFGetTypeID(p) == CFStringGetTypeID() &&
+                        (CFEqual(p, creator) || CFStringHasPrefix((CFStringRef)p, CFSTR("cdhash:")));
+                }
+                CFRelease(parts);
+            }
+            if (apps) CFRelease(apps);
+            if (desc) CFRelease(desc);
+        }
+    }
+    if (acls) CFRelease(acls);
+    CFRelease(access);
+    return trusted;
+}
+
+OSStatus nk_read_if_created_by(
+    const char *kc_path,
+    const char *svc,
+    const char *acct,
+    const char *creator,
+    int *trusted,
+    void **data,
+    UInt32 *len
+) {
+    if (creator == NULL || trusted == NULL || data == NULL || len == NULL) {
+        return errSecParam;
+    }
+    *trusted = 0;
+    *data = NULL;
+    *len = 0;
+    CFStringRef want = CFStringCreateWithCString(NULL, creator, kCFStringEncodingUTF8);
+    if (want == NULL) {
+        return errSecAllocate;
+    }
+    SecKeychainRef kc = NULL;
+    SecKeychainItemRef item = NULL;
+    OSStatus s = nk_find_item(kc_path, svc, acct, &kc, &item);
+    if (s != errSecSuccess) {
+        CFRelease(want);
+        return s;
+    }
+    /* Both steps use the same item reference, so a swap in between fails. */
+    *trusted = nk_created_by(item, want, &s);
+    if (s == errSecSuccess && *trusted) {
+        s = SecKeychainItemCopyContent(item, NULL, NULL, len, data);
+    }
+    CFRelease(want);
+    CFRelease(item);
+    CFRelease(kc);
+    return s;
+}
+
+int nk_login_keychain_path(char *out, size_t out_len) {
+    const struct passwd *pw = getpwuid(getuid());
+    if (out == NULL || pw == NULL || pw->pw_dir == NULL) {
+        return 0;
+    }
+    int n = snprintf(out, out_len, "%s/Library/Keychains/login.keychain-db", pw->pw_dir);
+    return n > 0 && (size_t)n < out_len;
 }

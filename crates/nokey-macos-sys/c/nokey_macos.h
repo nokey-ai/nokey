@@ -32,6 +32,22 @@ int nk_osstatus_message(OSStatus status, char *out, size_t out_len);
 /* ---- buildtrust.c ---- */
 
 OSStatus nk_self_cdhash(char out[41], int *has_cert);
+/* Reads an item only if `creator` is its first partition ID, which is the one
+ * macOS set when the item was created. Sets *trusted to 0 and returns no data
+ * otherwise. Never asks the user about an untrusted item. */
+OSStatus nk_read_if_created_by(
+    const char *kc_path,
+    const char *svc,
+    const char *acct,
+    const char *creator,
+    int *trusted,
+    void **data,
+    UInt32 *len
+);
+
+/* Path of the user's login keychain, from the account database, not $HOME. */
+int nk_login_keychain_path(char *out, size_t out_len);
+
 OSStatus nk_partition_status(const char *kc_path, const char *svc, const char *acct, const char *pid, int *missing);
 OSStatus nk_partition_list(const char *kc_path, const char *svc, const char *acct, char *out, size_t out_len);
 OSStatus nk_add_partition(const char *kc_path, const char *svc, const char *acct, const char *pids, const void *pw, UInt32 pw_len);
