@@ -61,10 +61,10 @@ async fn presence_non_macos_fails_closed() {
     let err = presence::confirm("test reason", Some(Duration::from_secs(1)))
         .await
         .unwrap_err();
-    assert!(matches!(err, PresenceError::Unavailable(_)));
+    assert!(matches!(err, PresenceError::Unsupported(_)));
 
     let err_sync = presence::confirm_blocking("test reason", None).unwrap_err();
-    assert!(matches!(err_sync, PresenceError::Unavailable(_)));
+    assert!(matches!(err_sync, PresenceError::Unsupported(_)));
 }
 
 #[cfg(target_os = "macos")]

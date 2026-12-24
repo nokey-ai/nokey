@@ -355,6 +355,17 @@ fn set_new_vs_replace_presence_and_pin_fallback() {
     assert_eq!(code, 1);
     assert!(err.contains("nokey auth setup"));
 
+    // The same on a platform without the dialog
+    {
+        let mut g = h.state.lock().unwrap();
+        g.stdin_all = Some("secret-v2\n".to_string());
+        g.presence_results
+            .push_back(Err(PresenceError::Unsupported("linux".into())));
+    }
+    let (code, _, err) = h.run(&["set", "API_KEY", "--stdin"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("nokey auth setup"));
+
     // Presence unavailable WITH PIN -> falls back to auth_authenticate
     h.set_pin("1234");
     {
@@ -593,12 +604,23 @@ fn auth_setup_change_disable_status_and_session_clear() {
     assert_eq!(code, 1);
     assert!(!h.store().has_pin().unwrap());
 
-    // Setup succeeds even if presence is Unavailable
+    // A dialog that can't be shown right now does not count as confirmed
     h.state
         .lock()
         .unwrap()
         .presence_results
         .push_back(Err(PresenceError::Unavailable("headless".into())));
+    let (code, _, err) = h.run(&["auth", "setup"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("not over SSH"), "{err}");
+    assert!(!h.store().has_pin().unwrap());
+
+    // Setup succeeds on a platform that has no such dialog
+    h.state
+        .lock()
+        .unwrap()
+        .presence_results
+        .push_back(Err(PresenceError::Unsupported("linux".into())));
     let (code, out, _) = h.run(&["auth", "setup"]);
     assert_eq!(code, 0);
     assert!(out.contains("PIN authentication enabled"));

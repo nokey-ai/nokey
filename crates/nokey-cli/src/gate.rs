@@ -5,7 +5,6 @@ use std::time::Duration;
 use nokey_core::approval;
 use nokey_core::config::Config;
 use nokey_core::policy::{self, Policy};
-use nokey_provider::presence::PresenceError;
 use nokey_provider::store::KeyringStore;
 use tokio::runtime::Runtime;
 use zeroize::Zeroizing;
@@ -37,7 +36,7 @@ pub fn confirm_human_by(
 ) -> Result<&'static str, CliError> {
     match (deps.presence_confirm)(reason) {
         Ok(()) => Ok("presence"),
-        Err(err @ PresenceError::Unavailable(_)) => {
+        Err(err) if err.is_unavailable() => {
             let has_pin = store.has_pin()?;
             if !has_pin {
                 return Err(CliError::Message(format!(

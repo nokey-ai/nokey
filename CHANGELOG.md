@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can't pass this check. After upgrading, run `nokey policy approve` again,
   `nokey auth setup` if you use a PIN, and `nokey config approve` if you
   approved settings or a remote.
+- On macOS, `nokey auth setup` refuses to set a PIN when it can't show the
+  Touch ID or login password dialog, for example over SSH or when your account
+  has no password. It used to go ahead without asking. Run it on the Mac's own
+  screen. A PIN you already have still works over SSH.
 
 ## [0.13.1] - 2026-12-22
 

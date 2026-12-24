@@ -209,7 +209,8 @@ nokey exec --only GITHUB_TOKEN --redact -- gh api /user
 With a PIN set, `nokey exec` asks for it before it reads any secret. An AI assistant that runs the command can't answer the prompt.
 
 ```bash
-# Set up a PIN (requires an interactive terminal)
+# Set up a PIN (requires an interactive terminal; on macOS also Touch ID or
+# your login password, so not over SSH)
 nokey auth setup
 
 # Check status
