@@ -4,17 +4,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
+use nokey_core::auth::PIN_HASH_KEY;
 use nokey_core::error::StoreError;
 use nokey_core::trust::InternalKvStore;
 use nokey_macos_sys::{
     Accessible, KeychainItemWrite, MacOsError, Synchronizable, TrustMode, delete_item, get_item,
-    keychain_create, keychain_lock, keychain_status, keychain_unlock, list_accounts, set_item,
+    keychain_create, keychain_lock, keychain_status, keychain_unlock, list_accounts,
+    login_keychain_path, read_if_created_by, set_item,
 };
 use zeroize::Zeroizing;
 
 use crate::error::ProviderError;
 use crate::file::PasswordPrompt;
 use crate::macos::{buildtrust, handover, settings, touchid};
+use crate::origin;
 use crate::traits::{LocalTrustStore, ProviderCapabilities, SecretProvider};
 
 /// Configuration for [`MacOsProvider`].
@@ -404,10 +407,86 @@ impl MacOsProvider {
         if key.is_empty() {
             return Err(ProviderError::InvalidKey("key cannot be empty".to_string()));
         }
+        // Renaming such a secret would turn it into a trust record.
+        if origin::looks_sealed(value) {
+            return Err(ProviderError::ReservedKey(
+                "this value starts like an internal nokey record and cannot be stored".to_string(),
+            ));
+        }
         if self.dedicated {
             self.create_or_open_dedicated()?;
         }
-        let kc = self.kc_path_str()?;
+        self.write_item(self.kc_path_str()?, key, value, label)
+    }
+
+    /// The keychain that holds protected records. It is always one file:
+    /// any program can add its own keychain to the user's search list.
+    fn protected_keychain(&self) -> Result<String, ProviderError> {
+        match self.kc_path_str()? {
+            Some(path) => Ok(path.to_string()),
+            None => login_keychain_path().ok_or_else(|| {
+                ProviderError::Backend("failed to find the login keychain".to_string())
+            }),
+        }
+    }
+
+    fn untrusted(key: &str) -> StoreError {
+        StoreError::Untrusted(format!(
+            "the keychain record {key} was not written by this version of nokey or was changed by another program, so it is ignored{}",
+            if key == PIN_HASH_KEY {
+                "; set your PIN again with: nokey auth setup"
+            } else {
+                ""
+            }
+        ))
+    }
+
+    /// Reads a protected record, if nokey wrote it for this place.
+    fn get_protected(&self, key: &str) -> Result<Vec<u8>, StoreError> {
+        let kc = self.protected_keychain()?;
+        if !Path::new(&kc).exists() {
+            return Err(StoreError::NotFound(key.to_string()));
+        }
+        self.unlock_if_needed_for_read()?;
+        let creator = buildtrust::creator_partition()?;
+        let raw = read_if_created_by(&kc, &self.service_name, key, &creator)
+            .map_err(|e| Self::map_macos_error(key, e))?
+            .map(Zeroizing::new)
+            .ok_or_else(|| Self::untrusted(key))?;
+        origin::open(&self.service_name, key, &raw)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| Self::untrusted(key))
+    }
+
+    /// Writes a protected record. An item nokey did not create is removed
+    /// first, because updating it would keep its creator and access list.
+    fn set_protected(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        if self.dedicated {
+            self.create_or_open_dedicated()?;
+        }
+        let kc = self.protected_keychain()?;
+        match self.get_protected(key) {
+            Err(err) if err.is_untrusted() => delete_item(Some(&kc), &self.service_name, key)
+                .map_err(|e| Self::map_macos_error(key, e))?,
+            Err(err) if !err.is_not_found() => return Err(err),
+            _ => {}
+        }
+        let sealed = Zeroizing::new(origin::seal(&self.service_name, key, value));
+        self.write_item(Some(&kc), key, &sealed, None)?;
+        // Another program could have planted an item in between.
+        if self.get_protected(key)? != value {
+            return Err(Self::untrusted(key));
+        }
+        Ok(())
+    }
+
+    fn write_item(
+        &self,
+        kc: Option<&str>,
+        key: &str,
+        value: &[u8],
+        label: Option<&str>,
+    ) -> Result<(), ProviderError> {
         let default_label = format!("nokey: {key}");
         let effective_label = label.unwrap_or(&default_label);
         set_item(&KeychainItemWrite {
@@ -470,7 +549,16 @@ impl MacOsProvider {
 
         let mut entries = Vec::with_capacity(keys.len());
         for k in keys {
+            // Re-creating a planted record would make it look like nokey's own.
+            if origin::is_protected(&k) {
+                continue;
+            }
             match get_item(kc, &self.service_name, &k) {
+                Ok(item) if origin::looks_sealed(&item.data) => {
+                    eprintln!(
+                        "Warning: skipping {k:?} during migration: it imitates an internal nokey record"
+                    );
+                }
                 Ok(item) => {
                     entries.push(LoadedItem {
                         key: k,
@@ -590,12 +678,18 @@ impl InternalKvStore for MacOsProvider {
     }
 
     fn get_internal_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
+        if origin::is_protected(key) {
+            return self.get_protected(key);
+        }
         self.get_sync(key)
             .map(|z| z.to_vec())
             .map_err(StoreError::from)
     }
 
     fn set_internal_bytes(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        if origin::is_protected(key) {
+            return self.set_protected(key, value);
+        }
         let label = format!("nokey: {key}");
         self.set_sync(key, value, Some(&label))
             .map_err(StoreError::from)

@@ -508,6 +508,13 @@ impl KeyringStore {
         }
     }
 
+    /// Reports whether a PIN record exists that nokey cannot show it wrote.
+    /// Only setting a new PIN gets past it.
+    #[must_use]
+    pub fn pin_is_untrusted(&self) -> bool {
+        matches!(self.get_internal(PIN_HASH_KEY), Err(err) if err.is_untrusted())
+    }
+
     /// Retrieves the stored Argon2id (or legacy SHA-256) PIN hash.
     pub fn get_pin_hash(&self) -> Result<Zeroizing<String>, ProviderError> {
         match self.get_internal(PIN_HASH_KEY) {

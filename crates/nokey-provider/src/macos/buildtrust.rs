@@ -3,7 +3,8 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 use crate::error::ProviderError;
-use crate::macos::touchid;
+use crate::macos::{handover, touchid};
+use crate::origin;
 
 fn path_str(path: &Path) -> Result<&str, ProviderError> {
     path.to_str()
@@ -16,6 +17,14 @@ pub fn running_build_partition() -> Result<(String, bool), ProviderError> {
     let (hex, has_cert) = nokey_macos_sys::self_cdhash()
         .map_err(|e| ProviderError::Backend(format!("read code signature: {e}")))?;
     Ok((format!("cdhash:{hex}"), has_cert))
+}
+
+/// Returns the partition ID macOS gives to items this build creates.
+pub fn creator_partition() -> Result<String, ProviderError> {
+    if handover::self_meets(handover::DEVELOPER_ID_REQUIREMENT)? {
+        return Ok(handover::DEVELOPER_ID_PARTITION.to_string());
+    }
+    Ok(running_build_partition()?.0)
 }
 
 /// Reports whether the keychain item's partition list restricts access and lacks `partition`.
@@ -104,6 +113,11 @@ where
 {
     let mut missing = Vec::new();
     for acct in accounts {
+        // nokey creates these with access for all its releases. One without
+        // it was planted, and must not get it here.
+        if origin::is_protected(acct) {
+            continue;
+        }
         if partition_missing(keychain_path, service, acct, partition)? {
             missing.push(acct.as_str());
         }

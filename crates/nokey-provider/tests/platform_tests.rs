@@ -89,6 +89,7 @@ mod macos_tests {
 
     use nokey_core::trust::InternalKvStore;
     use nokey_provider::file::StaticPasswordPrompt;
+    use nokey_provider::macos::buildtrust::{partitions_of, trust_build};
     use nokey_provider::macos::handover::{
         DEVELOPER_ID_REQUIREMENT, RELEASE_CERT_REQUIREMENT, await_handover, canonical_requirement,
         lock_handover,
@@ -98,6 +99,7 @@ mod macos_tests {
         dedicated_keychain_path, find_stale_touchid_item, keychain_status_info, keychain_unlocked,
         parse_security_label, touch_id_label,
     };
+    use nokey_provider::origin;
     use nokey_provider::store::KeyringStore;
     use nokey_provider::traits::SecretProvider;
     use tempfile::TempDir;
@@ -263,6 +265,136 @@ mod macos_tests {
         assert!(!keychain_unlocked(&kc_path));
     }
 
+    /// Adds an item the way any other program could, readable by every app.
+    fn plant(kc: &Path, service: &str, account: &str, value: &[u8]) {
+        let out = Command::new("/usr/bin/security")
+            .args(["add-generic-password", "-A", "-s", service, "-a", account])
+            .args(["-w", std::str::from_utf8(value).unwrap()])
+            .arg(kc)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn provider_at(kc: &Path, service: &str) -> MacOsProvider {
+        MacOsProvider::dedicated_at(
+            service,
+            "origin-test",
+            kc,
+            Some(Arc::new(StaticPasswordPrompt::new("testpw"))),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn planted_records_are_ignored_and_replaced() {
+        let dir = TempDir::new().unwrap();
+        let Some((kc, _guard)) = create_temp_keychain(&dir, "origin-test", "testpw") else {
+            return;
+        };
+        let svc = "nokey-origin-test";
+        let provider = provider_at(&kc, svc);
+        for key in [
+            nokey_core::approval::RECORD_KEY,
+            nokey_core::auth::PIN_HASH_KEY,
+            nokey_core::floor::FLOOR_KEY,
+            nokey_core::remote::APPROVED_KEY,
+        ] {
+            // Even a perfect seal does not help: another program made the item.
+            plant(&kc, svc, key, &origin::seal(svc, key, b"forged"));
+            assert!(provider.get_internal(key).unwrap_err().is_untrusted());
+
+            provider.migrate_all_items().unwrap();
+            assert!(provider.get_internal(key).unwrap_err().is_untrusted());
+
+            provider.set_internal(key, "genuine").unwrap();
+            assert_eq!(provider.get_internal(key).unwrap(), "genuine");
+            provider.set_internal(key, "updated").unwrap();
+            assert_eq!(provider.get_internal(key).unwrap(), "updated");
+        }
+    }
+
+    #[test]
+    fn a_renamed_secret_is_not_a_record() {
+        let dir = TempDir::new().unwrap();
+        let Some((kc, _guard)) = create_temp_keychain(&dir, "origin-test", "testpw") else {
+            return;
+        };
+        let svc = "nokey-origin-test";
+        let key = nokey_core::approval::RECORD_KEY;
+        let provider = provider_at(&kc, svc);
+        let kc_str = kc.to_str().unwrap();
+
+        // What the item looks like after the rename: made by this very program,
+        // under the record's name, with a value the attacker chose.
+        let write = |value: &[u8]| {
+            nokey_macos_sys::set_item(&nokey_macos_sys::KeychainItemWrite {
+                keychain_path: Some(kc_str),
+                service: svc,
+                account: key,
+                label: None,
+                description: None,
+                data: value,
+                synchronizable: nokey_macos_sys::Synchronizable::Default,
+                accessible: nokey_macos_sys::Accessible::Default,
+                trust_mode: nokey_macos_sys::TrustMode::SelfOnly,
+            })
+            .unwrap();
+        };
+        write(b"forged");
+        assert!(provider.get_internal(key).unwrap_err().is_untrusted());
+        write(&origin::seal(
+            svc,
+            nokey_core::auth::PIN_HASH_KEY,
+            b"forged",
+        ));
+        assert!(provider.get_internal(key).unwrap_err().is_untrusted());
+        // The creator is right here, so only the seal decides.
+        write(&origin::seal(svc, key, b"real"));
+        assert_eq!(provider.get_internal(key).unwrap(), "real");
+    }
+
+    #[test]
+    fn a_secret_cannot_imitate_a_sealed_record() {
+        let dir = TempDir::new().unwrap();
+        let provider = provider_at(&dir.path().join("absent.keychain-db"), "svc");
+        let value = origin::seal("svc", nokey_core::approval::RECORD_KEY, b"forged");
+        let err = provider.set_sync("RENAMEME", &value, None).unwrap_err();
+        assert!(err.to_string().contains("internal nokey record"), "{err}");
+    }
+
+    #[test]
+    fn trust_build_leaves_planted_internal_records_alone() {
+        let dir = TempDir::new().unwrap();
+        let Some((kc, _guard)) = create_temp_keychain(&dir, "origin-test", "testpw") else {
+            return;
+        };
+        let svc = "nokey-origin-test";
+        let record = nokey_core::approval::RECORD_KEY;
+        plant(&kc, svc, record, b"forged");
+        plant(&kc, svc, "USER_SECRET", b"value");
+        let build = "cdhash:0000000000000000000000000000000000000000";
+        let accounts = [record.to_string(), "USER_SECRET".to_string()];
+        let n = trust_build(&kc, svc, &accounts, build, |_| {
+            Ok(zeroize::Zeroizing::new(b"testpw".to_vec()))
+        })
+        .unwrap();
+        // The user secret shows that the call really changes items.
+        assert_eq!(n, 1);
+        let has = |account: &str| {
+            partitions_of(&kc, svc, account)
+                .unwrap()
+                .iter()
+                .any(|p| p == build)
+        };
+        assert!(has("USER_SECRET"));
+        assert!(!has(record));
+    }
+
     #[tokio::test]
     async fn dedicated_macos_provider_crud_list_isolation_and_migrate() {
         let dir = TempDir::new().unwrap();
@@ -338,7 +470,8 @@ mod macos_tests {
 
         // Migrate all items (re-creates ACLs safely)
         let migrated = provider.migrate_all_items().unwrap();
-        assert_eq!(migrated, 3);
+        // The PIN record stays as nokey wrote it.
+        assert_eq!(migrated, 2);
         assert_eq!(
             provider.get_sync("OPENAI_API_KEY").unwrap().as_slice(),
             b"sk-mac-123"

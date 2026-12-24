@@ -42,7 +42,8 @@ pub struct ApprovalRecord {
 pub enum Approval {
     /// Nothing was ever approved, or running without a policy was approved.
     None,
-    /// Only an older release's approval exists. It is not honoured.
+    /// Only an older release's approval exists, or a record that nokey cannot
+    /// show it wrote. It is not honoured.
     Superseded,
     Approved(ApprovalRecord),
 }
@@ -73,6 +74,8 @@ struct VersionOnly {
 pub fn load(store: &dyn InternalKvStore) -> Result<Approval, StoreError> {
     let raw = match store.get_internal(RECORD_KEY) {
         Ok(raw) => raw,
+        // Not "none": a missing policies.yaml must still count as removed.
+        Err(err) if err.is_untrusted() => return Ok(Approval::Superseded),
         Err(err) if err.is_not_found() => {
             return match store.get_internal(LEGACY_DIGEST_KEY) {
                 Ok(_) => Ok(Approval::Superseded),
@@ -251,6 +254,25 @@ mod tests {
             policy::load_approved(dir.path(), &digest),
             Err(policy::PolicyError::NotApproved { removed: true, .. })
         ));
+    }
+
+    #[test]
+    fn an_untrusted_record_approves_nothing() {
+        struct Untrusted;
+        impl InternalKvStore for Untrusted {
+            fn delete_internal(&self, _: &str) -> Result<(), StoreError> {
+                Ok(())
+            }
+            fn get_internal_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
+                Err(StoreError::Untrusted(key.to_string()))
+            }
+            fn set_internal_bytes(&self, _: &str, _: &[u8]) -> Result<(), StoreError> {
+                Ok(())
+            }
+        }
+        assert_eq!(load(&Untrusted).unwrap(), Approval::Superseded);
+        assert_eq!(crate::floor::load(&Untrusted).unwrap(), None);
+        assert_eq!(crate::remote::approved(&Untrusted).unwrap(), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod memory;
+pub mod origin;
 pub mod presence;
 #[cfg(feature = "remote")]
 pub mod remote;

@@ -75,6 +75,7 @@ impl From<StoreError> for ProviderError {
             StoreError::NotFound(msg) => Self::NotFound(msg),
             StoreError::ReservedKey(msg) => Self::ReservedKey(msg),
             StoreError::InvalidKey(msg) => Self::InvalidKey(msg),
+            StoreError::Untrusted(msg) => Self::AccessDenied(msg),
             StoreError::Backend(msg) => Self::Backend(msg),
         }
     }
