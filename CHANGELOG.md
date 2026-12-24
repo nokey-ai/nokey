@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-23
+
 ### Breaking Changes
 - If you use a `policies.yaml`, run `nokey policy approve` once after
   upgrading. Approvals are now kept in a new keyring record, and one made by
@@ -15,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every secret access asks for approval. Restart any proxy or MCP server that
   was running during the upgrade. Each approval also cancels the older
   record, so if you go back to 0.13 or earlier you have to approve there too.
+- On macOS, a PIN set with an earlier version no longer works, and commands
+  that need it stop until you set it again. Run `nokey auth setup` on the
+  Mac's own screen, not over SSH; your account needs a password. Also run
+  `nokey config approve` again if you approved settings or a remote. The
+  Security section says why.
 - `nokey policy approve` and `nokey config validate` refuse a `policies.yaml`
   that could look different from what it does: one with hidden, control or
   text-direction characters, or with YAML anchors, aliases, tags or merge
@@ -59,13 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS, nokey now checks that it wrote the policy approval, the PIN, the
   approved config floor and the approved remote itself, and ignores a keychain
   record that another program added or changed. Records from earlier versions
-  can't pass this check. After upgrading, run `nokey policy approve` again,
-  `nokey auth setup` if you use a PIN, and `nokey config approve` if you
-  approved settings or a remote.
+  can't pass this check, so you have to approve them and set the PIN again.
 - On macOS, `nokey auth setup` refuses to set a PIN when it can't show the
   Touch ID or login password dialog, for example over SSH or when your account
   has no password. It used to go ahead without asking. Run it on the Mac's own
-  screen. A PIN you already have still works over SSH.
+  screen. Once set in this version, the PIN also works over SSH.
 
 ## [0.13.1] - 2026-12-22
 
