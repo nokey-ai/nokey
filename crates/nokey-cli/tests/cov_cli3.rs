@@ -850,6 +850,29 @@ fn exec_failures_and_denials_are_audited() {
     assert!(out.contains("✗"), "{out}");
     assert!(out.contains("    Error:     "), "{out}");
     assert!(out.contains("\n\n[2] "), "{out}");
+    assert_eq!(out.matches("    Flag:      ").count(), 1, "{out}");
+    assert!(out.contains("    Flag:      denied by policy"), "{out}");
+
+    // --flagged leaves out the command that merely failed, before the limit.
+    let (code, out, _) = h.run(&["audit", "list", "--flagged", "--limit", "1", "--json"]);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v[0]["operation"], "exec:policy_deny");
+    assert_eq!(v[0]["flag"], "policy_denied");
+    let (code, out, _) = h.run(&["audit", "export", "--flagged", "--format", "csv"]);
+    assert_eq!(code, 0);
+    assert_eq!(out.trim().lines().count(), 2, "{out}");
+    assert!(out.trim().ends_with(",policy_denied"), "{out}");
+
+    let (code, out, _) = h.run(&["status"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains(
+            "  Refused requests:    1 in the last 7 days (see 'nokey audit list --flagged"
+        ),
+        "{out}"
+    );
 }
 
 #[test]
@@ -1046,6 +1069,11 @@ fn audit_reports_tampered_lines_and_key_read_failures() {
     let (code, _, err) = h.run(&["audit", "export"]);
     assert_eq!(code, 0);
     assert!(err.contains("WARNING: "), "{err}");
+    // Status says that its count may be too low, without failing.
+    let (code, out, _) = h.run(&["status"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("  Refused requests:    0 in"), "{out}");
+    assert!(out.contains("[WARN] audit log      damaged"), "{out}");
 
     // With an approved floor in place, the floor no longer needs the audit
     // key, so an unreadable key fails the audit load itself.
@@ -1060,6 +1088,15 @@ fn audit_reports_tampered_lines_and_key_read_failures() {
         assert_eq!(code, 1, "{args:?}");
         assert!(err.contains("failed to load audit log"), "{err}");
     }
+    let (code, out, _) = h.run(&["status", "--json"]);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert!(v.get("audit_flagged_7d").is_none(), "{v}");
+    let (_, out, _) = h.run(&["status"]);
+    assert!(
+        out.contains("[WARN] audit log      cannot be read"),
+        "{out}"
+    );
 }
 
 // ---------------------------------------------------------------------------

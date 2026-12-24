@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The audit log flags requests nokey refused: denied by policy, blocked by the
+  proxy, or not approved. `nokey audit list` and `nokey audit export` take
+  `--flagged` to show only those, JSON output has a `flag` field and CSV a last
+  `Flag` column. Flags also cover entries already in the log, except policy
+  denials from the MCP server, which earlier versions logged like a failed
+  command.
+- `nokey status` counts the requests refused in the last 7 days
+  (`audit_flagged_7d` in JSON), and warns when the audit log can't be read or
+  was damaged or changed outside nokey.
+
+### Changed
+- The MCP server logs a policy denial as `mcp:exec:policy_deny` or
+  `mcp:exec_with_secrets:policy_deny`. It used to log `mcp:exec` or
+  `mcp:exec_with_secrets`, the same as a command that ran and failed. Update
+  any `--operation` filter that looked for denials there.
+
 ## [0.14.0] - 2026-12-23
 
 ### Breaking Changes

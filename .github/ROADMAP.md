@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes after 0.12.0. These are plans, not promises, and none has a date.
+What comes after 0.14.0. These are plans, not promises, and none has a date.
 Progress is tracked in [issues](https://github.com/nokey-ai/nokey/issues).
 
 This is the roadmap from [nokey.ai](https://nokey.ai/#roadmap). Change both
@@ -8,7 +8,9 @@ together.
 
 ## Agent identity tied to secrets
 
-**Planned.** Say which agent may use which secret, and see in the audit log which agent used it. The first version goes by the client name an agent declares. Verified identity comes later.
+**Planned.** Approve an agent once, and say which secrets it may use, on which hosts and until when. It proves who it is on every connection, then works without prompts, and the audit log shows which agent did what. Linux comes first.
+
+The [design](../docs/design/agent-identity.md) is a proposal; none of it is built.
 
 ## OpenBao, Vault and password managers
 
@@ -24,6 +26,8 @@ feature ([#120](https://github.com/nokey-ai/nokey/pull/120)). Still open:
 ## Out-of-bounds audit flags
 
 **Planned.** Mark audit entries that fell outside policy, such as denied commands, blocked hosts and refused approvals. Filter to them, and see a count in `nokey status`.
+
+Progress: on `main`, and in the next release.
 
 ## Proxy v2 on the CLI
 

@@ -398,7 +398,42 @@ async fn exec_with_secrets_is_denied_by_policy_and_audited() {
     assert_eq!(a.len(), 1);
     assert_eq!(
         (a[0].0.as_str(), a[0].2.as_str(), a[0].3),
-        ("mcp:exec_with_secrets", "A", false)
+        ("mcp:exec_with_secrets:policy_deny", "A", false)
+    );
+}
+
+#[tokio::test]
+async fn exec_policy_denial_is_audited_apart_from_a_failed_command() {
+    let pol = Policy {
+        rules: vec![Rule {
+            commands: vec!["false".into()],
+            secrets: vec!["A".into()],
+            approval: ApprovalMode::Never,
+            token_required: false,
+        }],
+        ..Default::default()
+    };
+    let b = build(ScriptedStore::new(&[("A", VAL_A)]), Some(pol), None);
+    for command in ["echo", "false"] {
+        b.handler
+            .handle_exec(
+                ctx(),
+                no_session_requester(),
+                &obj(json!({"command": command})),
+            )
+            .await;
+    }
+    let a = b.audits.lock().unwrap().clone();
+    let got: Vec<_> = a
+        .iter()
+        .map(|e| (e.0.as_str(), e.1.as_str(), e.3))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("mcp:exec:policy_deny", "echo", false),
+            ("mcp:exec", "false", false)
+        ]
     );
 }
 

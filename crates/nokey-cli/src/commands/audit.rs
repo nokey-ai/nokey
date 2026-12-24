@@ -11,7 +11,7 @@ use crate::{CliError, RuntimeDeps};
 
 #[derive(Debug, Args)]
 #[command(
-    long_about = "View and export audit logs of secret access and operations.\n\nAudit logs track when secrets are accessed, by whom, and with what authentication method.\nEntries are encrypted and written to the audit.log file in the nokey config\ndirectory; the encryption key is kept in your OS keyring.\n\nExamples:\n  nokey audit list\n  nokey audit list --since 1d\n  nokey audit list --secret API_KEY\n  nokey audit export --format json --output audit.json"
+    long_about = "View and export audit logs of secret access and operations.\n\nAudit logs track when secrets are accessed, by whom, and with what authentication method.\nEntries are encrypted and written to the audit.log file in the nokey config\ndirectory; the encryption key is kept in your OS keyring.\n\nExamples:\n  nokey audit list\n  nokey audit list --since 1d\n  nokey audit list --secret API_KEY\n  nokey audit list --flagged\n  nokey audit export --format json --output audit.json"
 )]
 pub struct AuditArgs {
     #[command(subcommand)]
@@ -22,7 +22,7 @@ pub struct AuditArgs {
 pub enum AuditCommands {
     /// List audit log entries
     #[command(
-        long_about = "List audit log entries with optional filtering.\n\nTime filters:\n  --since 1h    Last hour\n  --since 1d    Last day\n  --since 1w    Last week\n  --since 1m    Last month\n\nExamples:\n  nokey audit list\n  nokey audit list --since 1d --limit 50\n  nokey audit list --secret OPENAI_API_KEY\n  nokey audit list --command claude\n  nokey audit list --operation exec\n  nokey audit list --json"
+        long_about = "List audit log entries with optional filtering.\n\nTime filters:\n  --since 1h    Last hour\n  --since 1d    Last day\n  --since 1w    Last week\n  --since 1m    Last month\n\nExamples:\n  nokey audit list\n  nokey audit list --since 1d --limit 50\n  nokey audit list --secret OPENAI_API_KEY\n  nokey audit list --command claude\n  nokey audit list --operation exec\n  nokey audit list --flagged\n  nokey audit list --json"
     )]
     List(AuditListArgs),
 
@@ -56,6 +56,11 @@ pub struct AuditListArgs {
     /// Filter by exact operation, e.g. exec, set, rename, mcp:exec
     #[arg(long)]
     pub operation: Option<String>,
+
+    /// Show only what nokey refused: denied by policy, blocked by the proxy,
+    /// or not approved
+    #[arg(long)]
+    pub flagged: bool,
 
     /// Maximum number of entries to show
     #[arg(long, default_value_t = 20)]
@@ -91,6 +96,11 @@ pub struct AuditExportArgs {
     /// Filter by operation
     #[arg(long)]
     pub operation: Option<String>,
+
+    /// Export only what nokey refused: denied by policy, blocked by the proxy,
+    /// or not approved
+    #[arg(long)]
+    pub flagged: bool,
 }
 
 pub fn run(app: &AppContext, args: &AuditArgs, deps: &mut RuntimeDeps) -> Result<(), CliError> {
@@ -116,7 +126,7 @@ fn run_list(
         writeln!(deps.stderr, "  audit:")?;
         writeln!(deps.stderr, "    enabled: true")?;
         if args.json {
-            print_audit_list_json(&[], deps)?;
+            writeln!(deps.stdout, "[]")?;
         }
         return Ok(());
     }
@@ -143,12 +153,17 @@ fn run_list(
         secret_name: args.secret.clone().unwrap_or_default(),
         command: args.command.clone().unwrap_or_default(),
         operation: args.operation.clone().unwrap_or_default(),
+        flagged: args.flagged,
         limit: args.limit,
     };
 
     let entries = log.filter(&opts);
     if args.json {
-        return print_audit_list_json(&entries, deps);
+        let data = log
+            .export_json(&entries)
+            .map_err(|e| CliError::context("failed to list audit entries", e))?;
+        writeln!(deps.stdout, "{}", String::from_utf8_lossy(&data))?;
+        return Ok(());
     }
 
     if entries.is_empty() {
@@ -200,6 +215,7 @@ fn run_export(
         secret_name: args.secret.clone().unwrap_or_default(),
         command: args.command.clone().unwrap_or_default(),
         operation: args.operation.clone().unwrap_or_default(),
+        flagged: args.flagged,
         limit: 0,
     };
 
@@ -277,12 +293,6 @@ fn run_clear(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     Ok(())
 }
 
-fn print_audit_list_json(entries: &[AuditEntry], deps: &mut RuntimeDeps) -> Result<(), CliError> {
-    let data = serde_json::to_string_pretty(entries)?;
-    writeln!(deps.stdout, "{data}")?;
-    Ok(())
-}
-
 fn print_audit_entry(
     entry: &AuditEntry,
     index: usize,
@@ -294,6 +304,9 @@ fn print_audit_entry(
         "[{index}] {status} {}",
         entry.timestamp.format("%Y-%m-%d %H:%M:%S UTC")
     )?;
+    if let Some(flag) = entry.flag() {
+        writeln!(deps.stdout, "    Flag:      {}", flag.describe())?;
+    }
     writeln!(deps.stdout, "    Operation: {}", entry.operation)?;
     writeln!(deps.stdout, "    Command:   {}", entry.command)?;
     if !entry.secret_names.is_empty() {

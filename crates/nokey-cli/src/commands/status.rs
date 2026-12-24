@@ -1,6 +1,8 @@
 use std::path::Path;
 
+use chrono::{TimeDelta, Utc};
 use clap::Args;
+use nokey_core::audit::FilterOptions;
 use nokey_core::{config, policy};
 use nokey_provider::store::KeyringStore;
 use serde::Serialize;
@@ -14,6 +16,9 @@ use crate::{CliError, RuntimeDeps};
 const CHECK_OK: &str = "OK";
 const CHECK_WARN: &str = "WARN";
 const CHECK_FAIL: &str = "FAIL";
+
+/// How many days of refused requests `status` counts.
+const FLAGGED_DAYS: i64 = 7;
 
 #[derive(Debug, Args)]
 #[command(
@@ -50,6 +55,10 @@ struct StatusOutput {
     #[serde(skip_serializing_if = "String::is_empty")]
     remote: String,
     audit_enabled: bool,
+    /// Flagged audit entries of the last [`FLAGGED_DAYS`] days. Left out when
+    /// auditing is off or the log cannot be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audit_flagged_7d: Option<usize>,
     auth_method: String,
     config_dir: String,
     ca_present: bool,
@@ -70,6 +79,8 @@ struct StatusReport {
     pin_set: bool,
     pin_err: Option<String>,
     migrate_pending: usize,
+    /// Why the flagged count is missing or may be too low.
+    audit_problem: Option<String>,
 }
 
 fn collect_status(app: &AppContext, deps: &mut RuntimeDeps) -> StatusReport {
@@ -145,6 +156,11 @@ fn collect_status(app: &AppContext, deps: &mut RuntimeDeps) -> StatusReport {
             }
 
             r.out.config_dir = config_dir.display().to_string();
+            if cfg.audit.enabled
+                && let Some(store) = &store_opt
+            {
+                count_flagged(&mut r, store, &config_dir, deps);
+            }
             r.out.ca_present = config_dir.join("ca").join("ca-cert.pem").exists();
 
             match policy::load(&config_dir) {
@@ -193,6 +209,38 @@ fn collect_status(app: &AppContext, deps: &mut RuntimeDeps) -> StatusReport {
     }
 
     r
+}
+
+/// Counts the recent audit entries that nokey refused.
+fn count_flagged(
+    r: &mut StatusReport,
+    store: &KeyringStore,
+    config_dir: &Path,
+    deps: &mut RuntimeDeps,
+) {
+    // Loading creates the audit key when there is none, and status should
+    // not write to the keyring just to count an empty log.
+    if !config_dir.join("audit.log").exists() {
+        r.out.audit_flagged_7d = Some(0);
+        return;
+    }
+    match deps.audit_ctx.load_in(store, config_dir) {
+        Ok(log) => {
+            let flagged = log.filter(&FilterOptions {
+                since: Some(Utc::now() - TimeDelta::days(FLAGGED_DAYS)),
+                flagged: true,
+                ..FilterOptions::default()
+            });
+            r.out.audit_flagged_7d = Some(flagged.len());
+            if !log.warnings.is_empty() {
+                r.audit_problem = Some(format!(
+                    "damaged or changed outside nokey, so entries may be missing: {}",
+                    log.warnings.join("; ")
+                ));
+            }
+        }
+        Err(err) => r.audit_problem = Some(format!("cannot be read: {err}")),
+    }
 }
 
 fn status_checks(r: &StatusReport) -> Vec<StatusCheck> {
@@ -340,7 +388,14 @@ fn status_checks(r: &StatusReport) -> Vec<StatusCheck> {
         );
     }
 
-    if r.out.audit_enabled {
+    if let Some(problem) = &r.audit_problem {
+        add(
+            CHECK_WARN,
+            "audit log",
+            problem.clone(),
+            "Run 'nokey audit list' to see what can still be read".to_string(),
+        );
+    } else if r.out.audit_enabled {
         add(CHECK_OK, "audit log", "enabled".to_string(), String::new());
     } else {
         add(
@@ -403,6 +458,17 @@ pub fn run(app: &AppContext, args: &StatusArgs, deps: &mut RuntimeDeps) -> Resul
             "disabled"
         }
     )?;
+    if let Some(flagged) = out.audit_flagged_7d {
+        writeln!(
+            deps.stdout,
+            "  Refused requests:    {flagged} in the last {FLAGGED_DAYS} days{}",
+            if flagged > 0 {
+                " (see 'nokey audit list --flagged --since 7d')"
+            } else {
+                ""
+            }
+        )?;
+    }
     writeln!(
         deps.stdout,
         "  Proxy CA:            {}",

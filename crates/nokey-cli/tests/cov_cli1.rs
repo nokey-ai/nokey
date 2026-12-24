@@ -515,6 +515,7 @@ fn status_healthy_setup_has_no_problems_section() {
     assert!(out.contains("  Auth method:         pin"));
     assert!(out.contains("  Policy:              valid (2 rules, 1 proxy rules)"));
     assert!(out.contains("  Audit logging:       enabled"));
+    assert!(out.contains("  Refused requests:    0 in the last 7 days\n"));
     assert!(out.contains("  Proxy CA:            present"));
     assert!(out.contains("  Secrets stored:      1"));
     assert!(!out.contains("Problems:"), "{out}");
@@ -529,6 +530,7 @@ fn status_healthy_setup_has_no_problems_section() {
     assert_eq!(v["pin"], "configured");
     assert_eq!(v["auth_method"], "pin");
     assert_eq!(v["audit_enabled"], true);
+    assert_eq!(v["audit_flagged_7d"], 0);
     assert_eq!(v["ca_present"], true);
     assert_eq!(v["keyring"], "accessible");
     for c in v["checks"].as_array().unwrap() {

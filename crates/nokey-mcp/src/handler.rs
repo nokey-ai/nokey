@@ -491,7 +491,7 @@ impl Handler {
             && let Err(err) = p.check(&command, &secret_names)
         {
             self.record_audit(
-                "mcp:exec",
+                "mcp:exec:policy_deny",
                 &command,
                 &secret_names.join(","),
                 false,
@@ -618,7 +618,7 @@ impl Handler {
             && let Err(err) = p.check(&command, &secret_names)
         {
             self.record_audit(
-                "mcp:exec_with_secrets",
+                "mcp:exec_with_secrets:policy_deny",
                 &command,
                 &secret_names.join(","),
                 false,
