@@ -9,10 +9,16 @@
 //! the settings in [`crate::floor`], a destination has no stricter side to
 //! fall back to: any difference, a removed block included, is refused.
 
+use std::fs::File;
+use std::io::Read;
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::path::Path;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_yaml_ng::Value;
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::error::StoreError;
@@ -29,6 +35,8 @@ pub const DEFAULT_MOUNT: &str = "secret";
 pub const DEFAULT_PREFIX: &str = "nokey";
 const DEFAULT_APPROLE_MOUNT: &str = "approle";
 const MAX_PATH_BYTES: usize = 256;
+/// More than any one PEM certificate needs.
+const MAX_CA_FILE_BYTES: u64 = 64 * 1024;
 
 /// A `remote:` block that is present in the file, valid or not.
 ///
@@ -99,11 +107,34 @@ pub struct RemoteDestination {
     pub kv_version: u8,
     pub prefix: String,
     pub auth: RemoteAuth,
+    /// Absent from the record when unset, so that records from before this
+    /// setting existed still match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_cert: Option<CaCert>,
 }
 
-const FIELDS: [&str; 8] = [
+/// The one certificate authority the server certificate must chain to, in
+/// place of the public ones.
+///
+/// `config.yaml` names a file, and any program running as the user can
+/// rewrite that file too. So the approval covers the certificate, by its
+/// fingerprint, and the client is built from the bytes that were
+/// fingerprinted: the file is read once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaCert {
+    /// SHA-256 of the DER certificate in lowercase hex, as
+    /// `openssl x509 -fingerprint -sha256` prints it without the colons.
+    pub sha256: String,
+    /// The DER certificate. Empty in a value read back from a record.
+    #[serde(skip)]
+    pub der: Vec<u8>,
+}
+
+const FIELDS: [&str; 9] = [
     "type",
     "address",
+    "ca_cert",
     "namespace",
     "mount",
     "kv_version",
@@ -151,6 +182,13 @@ fn parse_block(block: &Value) -> Result<RemoteDestination, String> {
     };
     let address = check_address(text("address")?.unwrap_or_default())
         .map_err(|e| format!("remote.address {e}"))?;
+    let ca_cert = match text("ca_cert")? {
+        None | Some("") => None,
+        Some(_) if address.starts_with("http://") => {
+            return Err("remote.ca_cert applies only to an https address".to_string());
+        }
+        Some(path) => Some(read_ca_cert(Path::new(path))?),
+    };
     let namespace = match text("namespace")? {
         None | Some("") => None,
         Some(ns) => Some(check_path("namespace", ns)?),
@@ -181,6 +219,37 @@ fn parse_block(block: &Value) -> Result<RemoteDestination, String> {
         kv_version,
         prefix: check_path("prefix", text("prefix")?.unwrap_or(DEFAULT_PREFIX))?,
         auth,
+        ca_cert,
+    })
+}
+
+/// Reads the certificate in the PEM file at `path`. Errors never repeat the
+/// path or the file's content: people put credentials in the wrong place.
+fn read_ca_cert(path: &Path) -> Result<CaCert, String> {
+    const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const END: &str = "-----END CERTIFICATE-----";
+    const FORM: &str = "remote.ca_cert must be a PEM file with exactly one certificate";
+    // A relative path would name another file in another directory.
+    if !path.is_absolute() {
+        return Err("remote.ca_cert must be an absolute path".to_string());
+    }
+    let mut pem = String::new();
+    File::open(path)
+        .and_then(|file| file.take(MAX_CA_FILE_BYTES).read_to_string(&mut pem))
+        .map_err(|e| format!("remote.ca_cert cannot be read: {e}"))?;
+    let (_, rest) = pem.split_once(BEGIN).ok_or(FORM)?;
+    let (body, rest) = rest.split_once(END).ok_or(FORM)?;
+    if rest.contains(BEGIN) {
+        return Err(FORM.to_string());
+    }
+    let body: String = body.split_whitespace().collect();
+    let der = STANDARD.decode(body).map_err(|_| FORM)?;
+    if der.is_empty() {
+        return Err(FORM.to_string());
+    }
+    Ok(CaCert {
+        sha256: hex::encode(Sha256::digest(&der)),
+        der,
     })
 }
 
@@ -192,6 +261,13 @@ impl RemoteDestination {
         let mut lines = vec![
             ("remote.type", self.kind.as_str().to_string()),
             ("remote.address", self.address.clone()),
+            (
+                "remote.ca_cert",
+                self.ca_cert.as_ref().map_or_else(
+                    || "(none: public certificate authorities)".into(),
+                    |ca| format!("SHA-256 {}", ca.sha256),
+                ),
+            ),
             (
                 "remote.namespace",
                 self.namespace.clone().unwrap_or_else(|| "(none)".into()),
@@ -235,8 +311,12 @@ impl std::fmt::Display for RemoteDestination {
             self.mount, self.kv_version, self.prefix
         )?;
         match &self.auth {
-            RemoteAuth::Token => f.write_str(", token auth"),
-            RemoteAuth::AppRole { mount } => write!(f, ", approle auth at {mount}"),
+            RemoteAuth::Token => f.write_str(", token auth")?,
+            RemoteAuth::AppRole { mount } => write!(f, ", approle auth at {mount}")?,
+        }
+        match &self.ca_cert {
+            Some(ca) => write!(f, ", CA certificate SHA-256 {}", ca.sha256),
+            None => Ok(()),
         }
     }
 }
@@ -477,6 +557,7 @@ mod tests {
                 kv_version: 2,
                 prefix: "nokey".into(),
                 auth: RemoteAuth::Token,
+                ca_cert: None,
             }
         );
     }
@@ -636,6 +717,83 @@ mod tests {
                 "{changed}"
             );
         }
+    }
+
+    fn pem(der: &[u8]) -> String {
+        format!(
+            "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+            STANDARD.encode(der)
+        )
+    }
+
+    fn with_ca(path: &Path) -> Result<RemoteDestination, String> {
+        resolve(&format!(
+            "remote:\n  type: vault\n  address: https://v.example.com\n  ca_cert: {path:?}\n"
+        ))
+    }
+
+    #[test]
+    fn the_record_covers_the_ca_certificate_and_not_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, copy) = (dir.path().join("ca.pem"), dir.path().join("copy.pem"));
+        std::fs::write(&file, pem(b"fake-ca-one")).unwrap();
+        let dest = with_ca(&file).unwrap();
+        let ca = dest.ca_cert.clone().unwrap();
+        assert_eq!(ca.der, b"fake-ca-one");
+        assert_eq!(ca.sha256, hex::encode(Sha256::digest(b"fake-ca-one")));
+        let record = dest.record().unwrap();
+        assert!(record.contains(&ca.sha256), "{record}");
+        assert!(dest.to_string().contains(&ca.sha256));
+        assert!(describe_record(Some(&record)).contains(&ca.sha256));
+
+        // The same certificate, wrapped in other text and in another file.
+        std::fs::write(&copy, format!("a note\r\n{}", pem(b"fake-ca-one"))).unwrap();
+        assert!(matches_record(Some(&with_ca(&copy).unwrap()), Some(&record)).unwrap());
+
+        // Another certificate in the approved file, or none at all.
+        std::fs::write(&file, pem(b"fake-ca-two")).unwrap();
+        assert!(!matches_record(Some(&with_ca(&file).unwrap()), Some(&record)).unwrap());
+        let none = resolve("remote:\n  type: vault\n  address: https://v.example.com\n").unwrap();
+        assert!(!matches_record(Some(&none), Some(&record)).unwrap());
+        // A record from before the setting existed has no such field.
+        assert!(!none.record().unwrap().contains("ca_cert"));
+    }
+
+    #[test]
+    fn a_ca_certificate_that_cannot_be_used_is_an_invalid_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("fake-secret-name.pem");
+        let one = pem(b"fake-ca-one");
+        for (content, want) in [
+            (None, "cannot be read"),
+            (Some(String::new()), "exactly one certificate"),
+            (Some(format!("{one}{one}")), "exactly one certificate"),
+            (Some(pem(b"")), "exactly one certificate"),
+            (
+                Some(one.replace("-----END", "fake-secret-value!\n-----END")),
+                "exactly one certificate",
+            ),
+            (
+                Some(one.replace("-----END", "-----FIN")),
+                "exactly one certificate",
+            ),
+        ] {
+            if let Some(content) = &content {
+                std::fs::write(&file, content).unwrap();
+            }
+            let err = with_ca(&file).unwrap_err();
+            assert!(err.contains(want), "{content:?}: {err}");
+            assert!(!err.contains("fake-secret"), "{err}");
+        }
+        std::fs::write(&file, &one).unwrap();
+        let err = with_ca(Path::new("fake-secret-name.pem")).unwrap_err();
+        assert!(err.contains("absolute path"), "{err}");
+        assert!(!err.contains("fake-secret"), "{err}");
+        let err = resolve(&format!(
+            "remote:\n  type: vault\n  address: http://127.0.0.1:8200\n  ca_cert: {file:?}\n"
+        ))
+        .unwrap_err();
+        assert!(err.contains("only to an https address"), "{err}");
     }
 
     /// `localhost` is both 127.0.0.1 and ::1. A program that listens on the
