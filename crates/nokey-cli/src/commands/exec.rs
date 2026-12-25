@@ -132,7 +132,11 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
         true,
         Some(&names),
         deps,
-    )?;
+    )
+    .map_err(|e| match e {
+        CliError::PinRefused(_) => app.refused(&store, "exec", cmd, &names, e, deps),
+        e => e,
+    })?;
 
     for name in secrets.keys() {
         if env::reserved_secret_name(name) {
@@ -218,7 +222,8 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
     }
 
     if !args.yes && !cfg.auth.skip_confirm && !confirm_secrets(&secrets, cmd, deps)? {
-        return Err(CliError::Message("aborted".to_string()));
+        let err = CliError::Message("aborted".to_string());
+        return Err(app.refused(&store, "exec", cmd, &secret_names, err, deps));
     }
 
     if secrets.is_empty() {

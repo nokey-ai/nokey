@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Release builds can keep secrets on a HashiCorp Vault or OpenBao server (the
+  `remote:` block in `config.yaml`), on every platform. Until now this needed
+  a source build with the `remote-vault` cargo feature. The feature is now on
+  by default, so `cargo install` and `make build` include it too; build with
+  `--no-default-features` to leave it out.
+- Source builds only, and not yet tested against AWS itself: with the
+  `remote-aws-sm` cargo feature, `remote.type: aws-sm` and `remote.region` in
+  `config.yaml` keep user secrets in AWS Secrets Manager. nokey now signs its
+  requests (Signature Version 4). `nokey remote login` stores an access key,
+  with the session token of a temporary one, in the local keyring, and
+  `nokey config approve` covers the region, address and prefix. Release builds
+  do not include it.
 - A policy rule can be limited to the arguments a command starts with (`args`)
   and the directories it runs in (`dirs`), so `gh pr list` can be allowed in
   one repository without allowing every `gh` subcommand everywhere. Rules
@@ -23,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nokey status` counts the requests refused in the last 7 days
   (`audit_flagged_7d` in JSON), and warns when the audit log can't be read or
   was damaged or changed outside nokey.
+- The `remote` block takes `ca_cert`, the path of a PEM file with the
+  certificate of a private CA, for a Vault or OpenBao server whose certificate
+  does not chain to a public one. nokey then trusts only that CA. `nokey config
+  approve` records the certificate's SHA-256 fingerprint, so a changed file is
+  refused, before any credential is sent, until you approve again.
+- `nokey remote push` copies secrets from the local keyring to the approved
+  remote server, so you don't have to set each one again. It always asks for
+  Touch ID, the login password or your PIN, skips names the server already has
+  unless you pass `--replace`, and keeps the local copies unless you pass
+  `--remove-local`. `--dry-run` shows what would be copied.
 
 ### Changed
 - The MCP server logs a policy denial as `mcp:exec:policy_deny` or
@@ -31,6 +53,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any `--operation` filter that looked for denials there.
 - When you refuse the prompt of `nokey set`, `delete`, `rename` or `import`,
   the audit log records `set:approval_denied` and so on, instead of `set`.
+- The audit log records refusals that used to leave no entry: a refused prompt
+  of `nokey export`, `proxy start`, `policy approve`, `config approve`,
+  `remote login`, `remote logout`, `keychain backup` or `auth setup`, answering
+  no to `nokey exec`, and a missing or wrong PIN for `exec`, `export`,
+  `keychain backup`, `audit clear`, `auth change` or `auth disable`. They are
+  named after the command, such as `export:approval_denied`.
 
 ## [0.14.0] - 2026-12-23
 

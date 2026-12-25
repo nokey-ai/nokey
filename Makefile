@@ -20,8 +20,8 @@ endif
 test:
 	cargo test --workspace --locked
 
-# Coverage builds the remote providers too: they are off by default, so a
-# default-feature run would leave their code out of the report entirely.
+# Coverage builds every remote provider: remote-aws-sm is off by default, so a
+# default-feature run would leave its code out of the report entirely.
 REMOTE_FEATURES := nokey-provider/remote-vault,nokey-provider/remote-aws-sm,nokey-cli/remote-vault,nokey-cli/remote-aws-sm
 
 coverage:
