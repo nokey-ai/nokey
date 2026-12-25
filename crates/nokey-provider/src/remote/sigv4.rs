@@ -277,8 +277,8 @@ mod tests {
             signer.authorization("POST", "20150830T123600Z", &[], b"")
         );
         for secret in ["wJalrXUtnFEMI", "AQoDYXdzEPT"] {
-            assert!(!shown.contains(secret), "{shown}");
+            assert!(!shown.contains(secret), "a secret is shown");
         }
-        assert!(shown.contains("us-east-1"), "{shown}");
+        assert!(shown.contains("us-east-1"), "the region is not shown");
     }
 }
