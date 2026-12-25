@@ -870,6 +870,30 @@ Prompts for `exec` and `exec_with_secrets` also have an optional **Don't ask aga
 
 nokey redacts all output from `exec` and `exec_with_secrets`, replacing secret values with `[REDACTED:KEY_NAME]`.
 
+#### Placeholders in stdin and files
+
+`exec_with_secrets` fills `${{NOKEY:SECRET_NAME}}` in arguments. It fills the same placeholders in two more places, each only when the call asks for it:
+
+- **Standard input.** With `"fill_stdin": true`, placeholders in `stdin` are filled. Without it, `stdin` reaches the command as written.
+- **A file.** `${{NOKEY_FILE:/absolute/path}}` in an argument stands for a filled copy of that file. nokey reads the file, fills its placeholders in memory, and puts the copy's path (`/dev/fd/N`) where the placeholder was.
+
+```json
+{ "command": "docker", "args": ["login", "-u", "me", "--password-stdin"],
+  "stdin": "${{NOKEY:REGISTRY_TOKEN}}", "fill_stdin": true }
+
+{ "command": "myapp", "args": ["--config", "${{NOKEY_FILE:/home/me/app/config.toml}}"] }
+```
+
+A secret named in stdin or in a file is treated like one named in an argument. The policy must allow it for the command, it needs the same approval, the command doesn't start if it isn't stored, and the audit log and the approval prompt list it. Its value is redacted from the output like any other.
+
+The file on disk is never changed, and the filled copy is never written to disk. On Linux it is an in-memory file, which the command can read more than once. On macOS it is a pipe, so the command can read it only once, from start to end. A few limits apply:
+
+- The file must be a regular file of at most 1 MiB, named by an absolute path. It may hold bytes that aren't UTF-8, which pass through unchanged. One call can name up to 16 files.
+- The path works only in the command itself and in programs it starts that keep its open files. A wrapper that closes inherited files before starting the real program breaks it.
+- The copy has no path on disk, but nokey is not a sandbox. As with a secret in an argument, another program running as you can read it from the command while it runs, for example through `/proc` on Linux.
+- `${{NOKEY_FILE:...}}` is not supported on Windows, where the call is refused. `fill_stdin` works everywhere.
+- `nokey exec` on the command line has no placeholders. It passes secrets in the environment.
+
 `rename_secret` always prompts for approval, even when a policy rule says `approval: never` or a session token is in use. Policy rules match secret names, so renaming a secret can change which commands may read it. It refuses to overwrite an existing secret, and if the MCP client can't show approval prompts, renames are denied.
 
 ### Session tokens

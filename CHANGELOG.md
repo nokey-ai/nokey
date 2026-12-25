@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without these keys work as before. See "Rules for some arguments or
   directories" in the README for what an argument rule does and doesn't
   guarantee.
+- The MCP tool `exec_with_secrets` fills `${{NOKEY:NAME}}` placeholders in
+  standard input when the call sets `fill_stdin`, and in a file named by
+  `${{NOKEY_FILE:/absolute/path}}` in an argument. The command receives the
+  path of a filled copy that is kept in memory (Linux) or sent through a pipe
+  (macOS); the file on disk is not changed and the copy is never written to
+  disk. Secrets named this way pass the same policy and approval checks as
+  those in arguments, and appear in the approval prompt and the audit log.
+  File placeholders are refused on Windows.
 - The audit log flags requests nokey refused: denied by policy, blocked by the
   proxy, or not approved. `nokey audit list` and `nokey audit export` take
   `--flagged` to show only those, JSON output has a `flag` field and CSV a last
