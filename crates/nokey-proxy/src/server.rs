@@ -32,7 +32,6 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 use tokio_util::sync::CancellationToken;
-use zeroize::Zeroize;
 
 use crate::ca::{LeafCert, ProxyCa};
 use crate::error::ProxyError;
@@ -480,12 +479,24 @@ struct ServerState {
     accept_handle: Option<JoinHandle<()>>,
 }
 
-struct Inner {
+/// The CA and the host certificates it has signed, replaced together.
+struct CertSigner {
     ca: ProxyCa,
+    cache: HashMap<String, Arc<CachedCert>>,
+}
+
+/// The rules and the secrets they refer to, replaced together so that no
+/// request sees the rules of one policy with the secrets of another.
+#[derive(Default)]
+struct Ruleset {
     rules: Vec<ProxyRule>,
-    secrets: RwLock<BTreeMap<String, Zeroizing<String>>>,
+    secrets: BTreeMap<String, Zeroizing<String>>,
+}
+
+struct Inner {
+    signer: Mutex<CertSigner>,
+    ruleset: RwLock<Arc<Ruleset>>,
     audit_fn: Option<AuditFn>,
-    cert_cache: Mutex<HashMap<String, Arc<CachedCert>>>,
     block_unmatched: bool,
     transport: Arc<dyn UpstreamTransport>,
     credential: Zeroizing<String>,
@@ -515,11 +526,12 @@ impl ProxyServer {
 
         Self {
             inner: Arc::new(Inner {
-                ca,
-                rules,
-                secrets: RwLock::new(secrets),
+                signer: Mutex::new(CertSigner {
+                    ca,
+                    cache: HashMap::new(),
+                }),
+                ruleset: RwLock::new(Arc::new(Ruleset { rules, secrets })),
                 audit_fn,
-                cert_cache: Mutex::new(HashMap::new()),
                 block_unmatched: false,
                 transport: default_upstream_transport(),
                 credential,
@@ -553,6 +565,35 @@ impl ProxyServer {
         Arc::get_mut(&mut self.inner)
             .expect("set_transport called after server started")
             .transport = transport;
+    }
+
+    /// Replaces the rules and secrets of a running proxy, and its CA if `ca` is
+    /// a different one.
+    ///
+    /// No connection is closed. A request that is already being handled
+    /// finishes with the rules it started with; every later request, also on
+    /// a connection that is already open, is handled with the new ones.
+    pub fn reload(
+        &self,
+        ca: Option<ProxyCa>,
+        rules: Vec<ProxyRule>,
+        secrets: BTreeMap<String, Zeroizing<String>>,
+    ) {
+        if let Some(ca) = ca {
+            let mut signer = self.inner.signer.lock().unwrap_or_else(|e| e.into_inner());
+            if signer.ca.cert_der() != ca.cert_der() {
+                *signer = CertSigner {
+                    ca,
+                    cache: HashMap::new(),
+                };
+            }
+        }
+        // The old set is zeroized when the last request using it finishes.
+        *self
+            .inner
+            .ruleset
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = Arc::new(Ruleset { rules, secrets });
     }
 
     /// Starts listening on `addr` (e.g., `"127.0.0.1:0"`). Validates that `addr`
@@ -642,11 +683,7 @@ impl ProxyServer {
     /// Returns whether the in-memory secrets map is empty (for tests).
     #[must_use]
     pub fn secrets_cleared(&self) -> bool {
-        self.inner
-            .secrets
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_empty()
+        self.inner.ruleset().secrets.is_empty()
     }
 
     /// Stops the proxy server: cancels new accepts and active upstream/tunnel
@@ -671,15 +708,13 @@ impl ProxyServer {
         }
         self.inner.inflight.wait_idle().await;
 
-        let mut secrets = self
+        // Nothing else holds the set once the proxy is idle, so dropping it
+        // here zeroizes the secrets.
+        *self
             .inner
-            .secrets
+            .ruleset
             .write()
-            .unwrap_or_else(|e| e.into_inner());
-        for val in secrets.values_mut() {
-            val.zeroize();
-        }
-        secrets.clear();
+            .unwrap_or_else(|e| e.into_inner()) = Arc::default();
     }
 
     /// Exposes `get_or_create_cert` for unit tests.
@@ -786,7 +821,7 @@ async fn handle_http(
 
     let host = strip_port(&raw_host_port);
 
-    if has_host_rule(&host, &inner.rules) {
+    if has_host_rule(&host, &inner.ruleset().rules) {
         inner
             .audit(
                 "proxy:http:blocked",
@@ -879,7 +914,8 @@ async fn handle_connect(
     let port_u16 = u16::try_from(port).unwrap_or(443);
     let dial_addr = join_host_port(&host, port_u16);
 
-    if inner.block_unmatched && match_rules(&host, port, &inner.rules).is_empty() {
+    let ruleset = inner.ruleset();
+    if inner.block_unmatched && match_rules(&host, port, &ruleset.rules).is_empty() {
         inner
             .audit(
                 "proxy:https:blocked",
@@ -895,7 +931,7 @@ async fn handle_connect(
         );
     }
 
-    if !has_host_rule(&host, &inner.rules) {
+    if !has_host_rule(&host, &ruleset.rules) {
         // Passthrough tunnel: dial upstream BEFORE returning 200.
         let dial_res = tokio::select! {
             biased;
@@ -1141,7 +1177,8 @@ async fn handle_mitm_request(
         return resp;
     }
 
-    let host_rules = match_rules(host, port, &inner.rules);
+    let ruleset = inner.ruleset();
+    let host_rules = match_rules(host, port, &ruleset.rules);
     let overridden = METHOD_OVERRIDE_HEADERS
         .iter()
         .any(|name| req.headers().contains_key(*name));
@@ -1194,11 +1231,10 @@ async fn handle_mitm_request(
     let secret_names = collect_secret_names(&matched);
 
     let resolved_headers = {
-        let secrets = inner.secrets.read().unwrap_or_else(|e| e.into_inner());
         let mut pairs = Vec::new();
         let mut err_msg = None;
         for rule in &matched {
-            match resolve_headers(rule, &secrets) {
+            match resolve_headers(rule, &ruleset.secrets) {
                 Ok(map) => pairs.extend(map),
                 Err(e) => {
                     err_msg = Some(e.to_string());
@@ -1310,24 +1346,28 @@ impl Inner {
         }
     }
 
+    fn ruleset(&self) -> Arc<Ruleset> {
+        Arc::clone(&self.ruleset.read().unwrap_or_else(|e| e.into_inner()))
+    }
+
     fn get_or_create_cert(&self, host: &str) -> Result<Arc<CachedCert>, ProxyError> {
         let now = SystemTime::now();
+        // Held while signing, so a certificate is always cached under the CA
+        // that signed it.
+        let mut signer = self.signer.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = signer.cache.get(host)
+            && cached
+                .not_after
+                .duration_since(now)
+                .is_ok_and(|rem| rem > LEAF_RENEW_BEFORE)
         {
-            let cache = self.cert_cache.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(cached) = cache.get(host)
-                && cached
-                    .not_after
-                    .duration_since(now)
-                    .is_ok_and(|rem| rem > LEAF_RENEW_BEFORE)
-            {
-                return Ok(Arc::clone(cached));
-            }
+            return Ok(Arc::clone(cached));
         }
 
-        let leaf = self.ca.generate_host_cert_at(host, now)?;
+        let leaf = signer.ca.generate_host_cert_at(host, now)?;
         let entry = Arc::new(CachedCert::from_leaf(leaf));
 
-        let mut cache = self.cert_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = &mut signer.cache;
         if !cache.contains_key(host)
             && cache.len() >= MAX_CACHED_CERTS
             && let Some(evict_key) = cache.keys().next().cloned()
@@ -1488,8 +1528,8 @@ mod tests {
 
         // Simulate near expiry by inserting an expiring entry.
         {
-            let mut cache = srv.inner.cert_cache.lock().unwrap();
-            cache.insert(
+            let mut signer = srv.inner.signer.lock().unwrap();
+            signer.cache.insert(
                 "expiring.example.com".into(),
                 Arc::new(CachedCert {
                     cert_der: c1.cert_der.clone(),
@@ -1509,7 +1549,7 @@ mod tests {
             srv.get_or_create_cert(&format!("h{i}.example.com"))
                 .unwrap();
         }
-        let len = srv.inner.cert_cache.lock().unwrap().len();
+        let len = srv.inner.signer.lock().unwrap().cache.len();
         assert!(len <= MAX_CACHED_CERTS, "cache len={len}");
     }
 
