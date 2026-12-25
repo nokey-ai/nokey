@@ -387,7 +387,7 @@ nokey flags the entries for requests it refused:
 | Flag | Meaning |
 |------|---------|
 | `policy_denied` | The policy doesn't allow the command to use those secrets |
-| `proxy_blocked` | The proxy refused the request, for example because no rule covers the host |
+| `proxy_blocked` | The proxy refused the request, for example because no rule covers the host, or its method and path |
 | `approval_refused` | The request needed approval, a PIN or a session token and didn't get it |
 
 A command that ran and failed is not flagged. `--flagged` works with `audit list` and `audit export`, the flag is in the JSON and CSV output, and `nokey status` counts the flagged entries of the last 7 days.
@@ -916,9 +916,19 @@ proxy:
       headers:
         Authorization: "Bearer $DEV_TOKEN"
       ports: [8443]    # optional: ports to inject on (default 443 only)
+
+    - hosts: ["api.example.com"]
+      headers:
+        Authorization: "Bearer $EXAMPLE_TOKEN"
+      methods: [GET]                     # optional: default every method
+      paths: ["/v1/models/**", "/v1/repos/*/issues"]  # optional: default every path
 ```
 
 Headers are injected only into HTTPS requests, which the proxy decrypts with its local CA, and only on port 443 unless the rule lists `ports`. HTTPS to a host with no rule is passed through undecrypted, so the client sees the host's real certificate. A plain `http://` request to a host that has a rule is refused rather than sent without its header, because a secret sent over plain HTTP can be read by anyone on the path. The proxy ignores `HTTP(S)_PROXY` in its own environment and connects to the host directly, so injected headers go only to the host the rule names.
+
+`methods` and `paths` limit a rule to part of a host's API, so a read-only rule can't be used to delete or to reach another endpoint. A rule that sets neither covers every request, as before. In `paths`, `*` matches within one path segment and a final `/**` matches that path and everything below it. Paths are case-sensitive and the query string is ignored. A request to the host that no rule allows gets `403` from the proxy and is not sent, not even without the header, and the audit log records it as `proxy:https:blocked` with the method and path.
+
+A limited rule also refuses requests the server might read differently from the proxy: paths with `.`, `..` or empty segments (`//`), an encoded slash or percent sign (`%2F`, `%25`), a backslash or malformed encoding, and requests with a method override header such as `X-HTTP-Method-Override`. The proxy can't see a method or path override inside the query string or body, so check that the API has none before relying on a limit. Versions before these keys existed ignore them and inject for every request to the host.
 
 Proxy rules never prompt. `approval: always` is rejected when the policy loads, both on the `proxy:` section and on its rules, and the top-level `approval` setting does not apply to proxy rules. Blocked and forwarded requests are recorded in the audit log.
 

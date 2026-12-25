@@ -16,6 +16,70 @@ pub fn match_rules(host: &str, port: i32, rules: &[ProxyRule]) -> Vec<ProxyRule>
         .collect()
 }
 
+/// Keeps the rules whose `methods` and `paths` cover the request.
+///
+/// `method` is `None` when the request asks the server to treat it as another
+/// method, and `raw_path` is the path as sent, without the query string. A rule
+/// that limits methods or paths does not cover a request whose method or path
+/// the server could read differently from the proxy.
+#[must_use]
+pub fn scope_rules(rules: Vec<ProxyRule>, method: Option<&str>, raw_path: &str) -> Vec<ProxyRule> {
+    let path = canonical_path(raw_path);
+    rules
+        .into_iter()
+        .filter(|rule| {
+            (rule.methods.is_empty() || method.is_some_and(|m| rule.allows_method(m)))
+                && (rule.paths.is_empty() || path.as_deref().is_some_and(|p| rule.allows_path(p)))
+        })
+        .collect()
+}
+
+/// Returns the percent-decoded form of a request path, or `None` if servers
+/// could disagree about which resource it names.
+///
+/// Refused: malformed or non-UTF-8 percent-encoding, an encoded `/` or `%`
+/// (which a second decode would turn into something else), backslashes and
+/// control characters, and empty, `.` or `..` segments, also when followed by
+/// `;parameters`, which some servers strip before resolving the path.
+#[must_use]
+pub fn canonical_path(raw: &str) -> Option<String> {
+    if !raw.starts_with('/') {
+        return None;
+    }
+    let bytes = raw.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            let byte = u8::from_str_radix(hex, 16).ok()?;
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) || matches!(byte, b'/' | b'%') {
+                return None;
+            }
+            i += 3;
+            byte
+        } else {
+            i += 1;
+            bytes[i - 1]
+        };
+        if byte == b'\\' || byte.is_ascii_control() {
+            return None;
+        }
+        decoded.push(byte);
+    }
+    let path = String::from_utf8(decoded).ok()?;
+
+    let mut segments = path[1..].split('/').peekable();
+    while let Some(segment) = segments.next() {
+        let name = segment.split(';').next().unwrap_or(segment);
+        let trailing_slash = segment.is_empty() && segments.peek().is_none();
+        if matches!(name, "." | "..") || (name.is_empty() && !trailing_slash) {
+            return None;
+        }
+    }
+    Some(path)
+}
+
 /// Replaces `$SECRET_NAME` references in the rule's header values with actual
 /// secret values. `$$` is treated as a literal `$`.
 ///
@@ -180,6 +244,95 @@ mod tests {
         ] {
             assert_eq!(match_rules(host, port, &rules).len(), want, "{host}:{port}");
         }
+    }
+
+    #[test]
+    fn test_canonical_path() {
+        for (raw, want) in [
+            ("/", "/"),
+            ("/v1/models", "/v1/models"),
+            ("/v1/models/", "/v1/models/"),
+            ("/v1/%6dodels", "/v1/models"),
+            ("/v1/caf%C3%A9", "/v1/café"),
+            ("/v1/a;v=1/b", "/v1/a;v=1/b"),
+            ("/v1/.hidden/a..b", "/v1/.hidden/a..b"),
+        ] {
+            assert_eq!(canonical_path(raw).as_deref(), Some(want), "{raw}");
+        }
+
+        for raw in [
+            "",
+            "*",
+            "v1/models",
+            "/v1/models/../admin",
+            "/v1/models/./x",
+            "/v1/models/..",
+            "/v1/models/%2e%2e/admin",
+            "/v1/models/%2E%2e/admin",
+            "/v1/models/.%2e/admin",
+            "/v1/models/..%2fadmin",
+            "/v1/models/..%2Fadmin",
+            "/v1/models/%252e%252e/admin",
+            "/v1/models/..;/admin",
+            "/v1/models/..;x=1/admin",
+            "/v1/models/;x/admin",
+            "/v1/models\\..\\admin",
+            "/v1/models/..%5cadmin",
+            "//v1/models",
+            "/v1//models",
+            "/v1/models/%2f",
+            "/v1/models/%00",
+            "/v1/models/%0d%0a",
+            "/v1/models/%zz",
+            "/v1/models/%+f",
+            "/v1/models/%4",
+            "/v1/models/%",
+            "/v1/models/%ff",
+        ] {
+            assert_eq!(canonical_path(raw), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn test_scope_rules() {
+        let scoped = ProxyRule {
+            methods: vec!["GET".into()],
+            paths: vec!["/v1/models/**".into()],
+            ..Default::default()
+        };
+        let covers = |method, path| !scope_rules(vec![scoped.clone()], method, path).is_empty();
+
+        assert!(covers(Some("GET"), "/v1/models"));
+        assert!(covers(Some("GET"), "/v1/models/gpt"));
+        assert!(covers(Some("GET"), "/v1/%6dodels/gpt"));
+
+        assert!(!covers(Some("POST"), "/v1/models"));
+        assert!(!covers(Some("get"), "/v1/models"));
+        assert!(!covers(None, "/v1/models"));
+        for path in [
+            "/v1/admin",
+            "/V1/MODELS",
+            "/v1/models/../admin",
+            "/v1/models/%2e%2e/admin",
+            "/v1/models/..%2fadmin",
+            "/v1/models/..;/admin",
+            "/v1/models//x",
+            "//v1/models",
+        ] {
+            assert!(!covers(Some("GET"), path), "{path}");
+        }
+
+        // A rule with no limits covers every request, as it always has.
+        let open = scope_rules(vec![ProxyRule::default()], None, "/a/../b//c%zz");
+        assert_eq!(open.len(), 1);
+
+        // Only the rules that cover the request are kept.
+        let kept = scope_rules(
+            vec![scoped.clone(), ProxyRule::default()],
+            Some("POST"),
+            "/v1/models",
+        );
+        assert_eq!(kept, vec![ProxyRule::default()]);
     }
 
     #[test]

@@ -36,7 +36,7 @@ use zeroize::Zeroize;
 
 use crate::ca::{LeafCert, ProxyCa};
 use crate::error::ProxyError;
-use crate::rules::{collect_secret_names, match_rules, resolve_headers};
+use crate::rules::{collect_secret_names, match_rules, resolve_headers, scope_rules};
 
 /// Bounds how long a `CONNECT` client may take to complete the TLS handshake
 /// (or upstream dial) after the tunnel is requested.
@@ -54,8 +54,18 @@ pub const MAX_CACHED_CERTS: usize = 1024;
 /// Username embedded in the proxy URL; only the per-run password is checked.
 pub const PROXY_USER: &str = "nokey";
 
+/// Longest request path recorded in the audit log for a refused request.
+const MAX_AUDIT_PATH_CHARS: usize = 200;
+
 /// Default HTTPS port used by proxy rules when `ports` is empty.
 pub const HTTPS_PORT: i32 = 443;
+
+/// Headers that ask a server to treat the request as another method.
+const METHOD_OVERRIDE_HEADERS: [&str; 3] = [
+    "x-http-method-override",
+    "x-http-method",
+    "x-method-override",
+];
 
 const LOOPBACK_ONLY_REASON: &str = "the proxy injects your secrets into matching requests, so it only listens on loopback (127.0.0.1, ::1, or localhost)";
 
@@ -1131,6 +1141,38 @@ async fn handle_mitm_request(
         return resp;
     }
 
+    let host_rules = match_rules(host, port, &inner.rules);
+    let overridden = METHOD_OVERRIDE_HEADERS
+        .iter()
+        .any(|name| req.headers().contains_key(*name));
+    let method = (!overridden).then(|| req.method().as_str());
+    let has_host_rules = !host_rules.is_empty();
+    let matched = scope_rules(host_rules, method, req.uri().path());
+    if has_host_rules && matched.is_empty() {
+        let path: String = req
+            .uri()
+            .path()
+            .chars()
+            .take(MAX_AUDIT_PATH_CHARS)
+            .collect();
+        let msg = format!(
+            "no proxy rule allows {} {path:?} on this host{}",
+            req.method(),
+            if overridden {
+                " (method override header present)"
+            } else {
+                ""
+            }
+        );
+        inner
+            .audit("proxy:https:blocked", host, &[], false, &msg)
+            .await;
+        return text_response(
+            StatusCode::FORBIDDEN,
+            "nokey proxy: no proxy rule allows this method and path on this host; the request was not sent",
+        );
+    }
+
     let path_and_query = req
         .uri()
         .path_and_query()
@@ -1149,7 +1191,6 @@ async fn handle_mitm_request(
     };
     *req.uri_mut() = full_uri;
 
-    let matched = match_rules(host, port, &inner.rules);
     let secret_names = collect_secret_names(&matched);
 
     let resolved_headers = {

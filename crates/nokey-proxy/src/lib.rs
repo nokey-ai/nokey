@@ -11,7 +11,10 @@ pub use ca::{
     parse_ca, unfit,
 };
 pub use error::ProxyError;
-pub use rules::{collect_secret_names, match_rules, resolve_headers, resolve_template, rule_hosts};
+pub use rules::{
+    canonical_path, collect_secret_names, match_rules, resolve_headers, resolve_template,
+    rule_hosts, scope_rules,
+};
 pub use server::{
     AuditFn, BoxBody, BoxError, CONNECT_HANDSHAKE_TIMEOUT, CONNECT_IDLE_TIMEOUT,
     DefaultUpstreamTransport, HTTPS_PORT, LEAF_RENEW_BEFORE, MAX_CACHED_CERTS, PROXY_USER,
