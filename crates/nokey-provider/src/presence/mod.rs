@@ -6,6 +6,8 @@ use thiserror::Error;
 pub mod darwin;
 #[cfg(not(target_os = "macos"))]
 pub mod other;
+#[cfg(target_os = "linux")]
+pub mod pinentry;
 
 /// Maximum byte length of the reason string displayed in the OS presence dialog.
 pub const MAX_REASON_BYTES: usize = 400;
