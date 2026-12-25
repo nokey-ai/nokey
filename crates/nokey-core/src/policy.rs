@@ -29,10 +29,15 @@ pub struct BadPatternError;
 
 /// Denial returned when a command is not permitted to access a secret.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("policy denied: command {command:?} is not allowed to access secret {secret:?}")]
+#[error(
+    "policy denied: command {command:?} is not allowed to access secret {secret:?}{}",
+    if *.scoped { " with these arguments in this directory" } else { "" }
+)]
 pub struct Denial {
     pub command: String,
     pub secret: String,
+    /// A rule covers the command and secret, but not the arguments or directory.
+    pub scoped: bool,
 }
 
 impl Denial {
@@ -108,6 +113,16 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+/// Reads a key that narrows a rule. Unlike an omitted key, an empty one is an
+/// error, so that commenting out its values can't widen the rule.
+fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
 /// Controls whether user approval is required before secret injection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ApprovalMode {
@@ -162,10 +177,85 @@ pub struct Rule {
     pub commands: Vec<String>,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub secrets: Vec<String>,
+    /// Argument prefixes the rule is limited to; `None` allows any arguments.
+    #[serde(
+        deserialize_with = "deserialize_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub args: Option<Vec<Vec<String>>>,
+    /// Directories the command must run in or under; `None` allows any.
+    #[serde(
+        deserialize_with = "deserialize_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub dirs: Option<Vec<PathBuf>>,
     #[serde(default)]
     pub approval: ApprovalMode,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub token_required: bool,
+}
+
+impl Rule {
+    fn covers(&self, call: &Invocation<'_>, secret: &str) -> bool {
+        matches_command_list(&call.key, &self.commands) && matches_any(secret, &self.secrets)
+    }
+
+    /// Reports whether the rule lets `call` use `secret`.
+    ///
+    /// Arguments are compared one by one with the argument vector, never with
+    /// a joined string. A rule directory that can't be resolved matches nothing.
+    fn matches(&self, call: &Invocation<'_>, secret: &str) -> bool {
+        self.covers(call, secret)
+            && self.args.as_ref().is_none_or(|prefixes| {
+                prefixes
+                    .iter()
+                    .any(|prefix| call.args.starts_with(prefix.as_slice()))
+            })
+            && self.dirs.as_ref().is_none_or(|dirs| {
+                call.dir.as_deref().is_some_and(|cwd| {
+                    dirs.iter()
+                        .any(|dir| std::fs::canonicalize(dir).is_ok_and(|dir| cwd.starts_with(dir)))
+                })
+            })
+    }
+}
+
+/// A command as it is about to run, which policy rules are matched against.
+#[derive(Debug, Clone)]
+pub struct Invocation<'a> {
+    command: &'a str,
+    key: String,
+    args: &'a [String],
+    dir: Option<PathBuf>,
+}
+
+impl<'a> Invocation<'a> {
+    /// Describes running `command` with `args` in `dir`, where an empty `dir`
+    /// is the directory of the nokey process itself.
+    ///
+    /// The directory is resolved to its real path, so a symlink or `..` can't
+    /// place it under a directory it is not in. One that can't be resolved
+    /// matches no rule that has `dirs`.
+    #[must_use]
+    pub fn new(command: &'a str, args: &'a [String], dir: &str) -> Self {
+        let dir = if dir.is_empty() {
+            std::env::current_dir()
+        } else {
+            Ok(PathBuf::from(dir))
+        };
+        Self {
+            command,
+            key: command_key(command),
+            args,
+            dir: dir.and_then(std::fs::canonicalize).ok(),
+        }
+    }
+
+    /// The command as it was given.
+    #[must_use]
+    pub fn command(&self) -> &'a str {
+        self.command
+    }
 }
 
 /// Configures the HTTP/HTTPS intercept proxy rules.
@@ -292,79 +382,55 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// Returns `true` if any of `secret_names` requires user approval for `command`.
+    /// Returns `true` if any of `secret_names` requires user approval for `call`.
     ///
     /// Fail-closed: if a secret has no matching rule, returns `true`. A matched
     /// rule without `approval` takes the top-level value; if both are unset it
     /// prompts, so only an explicit `never` skips approval.
     #[must_use]
-    pub fn requires_approval(&self, command: &str, secret_names: &[String]) -> bool {
-        if secret_names.is_empty() {
-            return false;
-        }
-        let key = command_key(command);
+    pub fn requires_approval(&self, call: &Invocation<'_>, secret_names: &[String]) -> bool {
         secret_names
             .iter()
-            .any(|secret| self.secret_requires_approval(&key, secret))
+            .any(|secret| self.secret_requires_approval(call, secret))
     }
 
-    fn secret_requires_approval(&self, command: &str, secret: &str) -> bool {
-        for rule in &self.rules {
-            if matches_command_list(command, &rule.commands) && matches_any(secret, &rule.secrets) {
-                let mode = if rule.approval == ApprovalMode::Unset {
-                    self.approval
-                } else {
-                    rule.approval
-                };
-                return mode != ApprovalMode::Never;
-            }
-        }
-        true
+    fn secret_requires_approval(&self, call: &Invocation<'_>, secret: &str) -> bool {
+        self.first_match(call, secret).is_none_or(|rule| {
+            let mode = if rule.approval == ApprovalMode::Unset {
+                self.approval
+            } else {
+                rule.approval
+            };
+            mode != ApprovalMode::Never
+        })
     }
 
-    /// Returns `true` if any of `secret_names` requires a valid access token for `command`.
+    fn first_match(&self, call: &Invocation<'_>, secret: &str) -> Option<&Rule> {
+        self.rules.iter().find(|rule| rule.matches(call, secret))
+    }
+
+    /// Returns `true` if any of `secret_names` requires a valid access token for `call`.
     #[must_use]
-    pub fn requires_token(&self, command: &str, secret_names: &[String]) -> bool {
-        if secret_names.is_empty() {
-            return false;
-        }
-        let key = command_key(command);
-        secret_names
-            .iter()
-            .any(|secret| self.secret_requires_token(&key, secret))
+    pub fn requires_token(&self, call: &Invocation<'_>, secret_names: &[String]) -> bool {
+        secret_names.iter().any(|secret| {
+            self.first_match(call, secret)
+                .is_some_and(|rule| rule.token_required)
+        })
     }
 
-    fn secret_requires_token(&self, command: &str, secret: &str) -> bool {
-        for rule in &self.rules {
-            if matches_command_list(command, &rule.commands) && matches_any(secret, &rule.secrets) {
-                return rule.token_required;
-            }
-        }
-        false
-    }
-
-    /// Verifies that `command` is allowed to access all requested `secret_names`.
+    /// Verifies that `call` is allowed to access all requested `secret_names`.
     /// Empty `secret_names` are always allowed.
-    pub fn check(&self, command: &str, secret_names: &[String]) -> Result<(), PolicyError> {
-        if secret_names.is_empty() {
-            return Ok(());
-        }
-        let key = command_key(command);
+    pub fn check(&self, call: &Invocation<'_>, secret_names: &[String]) -> Result<(), PolicyError> {
         for secret in secret_names {
-            if !self.allowed(&key, secret) {
+            if self.first_match(call, secret).is_none() {
                 return Err(PolicyError::Denied(Denial {
-                    command: key,
+                    command: call.key.clone(),
                     secret: secret.clone(),
+                    scoped: self.rules.iter().any(|rule| rule.covers(call, secret)),
                 }));
             }
         }
         Ok(())
-    }
-
-    fn allowed(&self, command: &str, secret: &str) -> bool {
-        self.rules.iter().any(|rule| {
-            matches_command_list(command, &rule.commands) && matches_any(secret, &rule.secrets)
-        })
     }
 
     /// Returns the proxy rules slice if configured.
@@ -565,6 +631,28 @@ fn validate_policy(pol: &mut Policy) -> Result<(), PolicyError> {
             return Err(PolicyError::Validation(format!(
                 "policy rule {i}: secrets must not be empty"
             )));
+        }
+        if let Some(prefixes) = &rule.args
+            && (prefixes.is_empty() || prefixes.iter().any(Vec::is_empty))
+        {
+            return Err(PolicyError::Validation(format!(
+                "policy rule {i}: args must list at least one argument; omit args to allow any arguments"
+            )));
+        }
+        if let Some(dirs) = &rule.dirs {
+            if dirs.is_empty() {
+                return Err(PolicyError::Validation(format!(
+                    "policy rule {i}: dirs must not be empty; omit dirs to allow any directory"
+                )));
+            }
+            if let Some(dir) = dirs.iter().find(|dir| {
+                !dir.is_absolute() || dir.components().any(|c| c == Component::ParentDir)
+            }) {
+                return Err(PolicyError::Validation(format!(
+                    "policy rule {i}: dirs entry {:?} must be an absolute path without '..'",
+                    dir.display()
+                )));
+            }
         }
     }
 
@@ -1245,7 +1333,10 @@ mod tests {
         std::fs::write(path(dir.path()), "").unwrap();
         let pol = load(dir.path()).unwrap().expect("empty file returns Some");
         assert!(pol.rules.is_empty());
-        assert!(pol.check("gh", &["TOKEN".to_string()]).is_err());
+        assert!(
+            pol.check(&Invocation::new("gh", &[], ""), &["TOKEN".to_string()])
+                .is_err()
+        );
 
         // parse_strict rejects empty input.
         assert!(load_strict(dir.path()).is_err());
@@ -1268,21 +1359,26 @@ rules:
         )
         .unwrap();
 
-        assert!(pol.check("gh", &["GITHUB_TOKEN".into()]).is_ok());
-        assert!(pol.check("gh", &[]).is_ok());
-        let err = pol.check("gh", &["AWS_KEY".into()]).unwrap_err();
+        assert!(
+            pol.check(&Invocation::new("gh", &[], ""), &["GITHUB_TOKEN".into()])
+                .is_ok()
+        );
+        assert!(pol.check(&Invocation::new("gh", &[], ""), &[]).is_ok());
+        let err = pol
+            .check(&Invocation::new("gh", &[], ""), &["AWS_KEY".into()])
+            .unwrap_err();
         assert!(matches!(err, PolicyError::Denied(_)));
         assert!(err.to_string().contains("policy denied"));
 
-        assert!(!pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
-        assert!(pol.requires_approval("aws", &["AWS_KEY".into()]));
+        assert!(!pol.requires_approval(&Invocation::new("gh", &[], ""), &["GITHUB_TOKEN".into()]));
+        assert!(pol.requires_approval(&Invocation::new("aws", &[], ""), &["AWS_KEY".into()]));
         // Unmatched -> fail-closed true
-        assert!(pol.requires_approval("curl", &["ANY".into()]));
-        assert!(!pol.requires_approval("curl", &[]));
+        assert!(pol.requires_approval(&Invocation::new("curl", &[], ""), &["ANY".into()]));
+        assert!(!pol.requires_approval(&Invocation::new("curl", &[], ""), &[]));
 
-        assert!(pol.requires_token("gh", &["GITHUB_TOKEN".into()]));
-        assert!(!pol.requires_token("aws", &["AWS_KEY".into()]));
-        assert!(!pol.requires_token("curl", &["ANY".into()]));
+        assert!(pol.requires_token(&Invocation::new("gh", &[], ""), &["GITHUB_TOKEN".into()]));
+        assert!(!pol.requires_token(&Invocation::new("aws", &[], ""), &["AWS_KEY".into()]));
+        assert!(!pol.requires_token(&Invocation::new("curl", &[], ""), &["ANY".into()]));
     }
 
     #[test]
@@ -1299,8 +1395,8 @@ rules:
 "#,
         )
         .unwrap();
-        assert!(pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
-        assert!(!pol.requires_approval("aws", &["AWS_KEY".into()]));
+        assert!(pol.requires_approval(&Invocation::new("gh", &[], ""), &["GITHUB_TOKEN".into()]));
+        assert!(!pol.requires_approval(&Invocation::new("aws", &[], ""), &["AWS_KEY".into()]));
 
         // An explicit global value still applies to rules that omit theirs.
         let pol = parse(
@@ -1315,8 +1411,8 @@ rules:
 "#,
         )
         .unwrap();
-        assert!(!pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
-        assert!(pol.requires_approval("aws", &["AWS_KEY".into()]));
+        assert!(!pol.requires_approval(&Invocation::new("gh", &[], ""), &["GITHUB_TOKEN".into()]));
+        assert!(pol.requires_approval(&Invocation::new("aws", &[], ""), &["AWS_KEY".into()]));
     }
 
     #[test]
@@ -1533,5 +1629,205 @@ proxy:
         assert_eq!(clean("."), PathBuf::from("."));
         #[cfg(unix)]
         assert_eq!(clean("/../etc/./passwd"), PathBuf::from("/etc/passwd"));
+    }
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(ToString::to_string).collect()
+    }
+
+    const GH_PR_READ: &[u8] = br#"
+rules:
+  - commands: ["gh"]
+    args: [["pr", "list"], ["pr", "view"]]
+    secrets: ["GH_TOKEN"]
+    approval: never
+"#;
+
+    #[test]
+    fn args_rule_matches_a_prefix_of_the_argument_vector() {
+        let pol = parse_strict(GH_PR_READ).unwrap();
+        let secrets = ["GH_TOKEN".to_string()];
+        let allowed = |list: &[&str]| {
+            pol.check(&Invocation::new("gh", &args(list), ""), &secrets)
+                .is_ok()
+        };
+
+        assert!(allowed(&["pr", "list"]));
+        assert!(allowed(&["pr", "view", "12"]));
+        // A prefix says nothing about what follows it.
+        assert!(allowed(&["pr", "list", "--web", "-R", "other/repo"]));
+
+        assert!(!allowed(&[]));
+        assert!(!allowed(&["pr"]));
+        assert!(!allowed(&["pr", "merge"]));
+        assert!(!allowed(&["pr", "lis"]));
+        assert!(!allowed(&["pr", "listing"]));
+        assert!(!allowed(&["PR", "list"]));
+        // Elements are compared one by one, never as a joined string.
+        assert!(!allowed(&["pr list"]));
+        assert!(!allowed(&["pr", "list --web"]));
+        assert!(!allowed(&["p", "r", "list"]));
+        // Anything in front of the prefix moves it out of place.
+        assert!(!allowed(&["-R", "other/repo", "pr", "list"]));
+        assert!(!allowed(&["--", "pr", "list"]));
+        assert!(!allowed(&["", "pr", "list"]));
+
+        let err = pol
+            .check(
+                &Invocation::new("gh", &args(&["pr", "merge"]), ""),
+                &secrets,
+            )
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "policy denied: command \"gh\" is not allowed to access secret \"GH_TOKEN\" with these arguments in this directory"
+        );
+        let err = pol
+            .check(
+                &Invocation::new("git", &args(&["pr", "list"]), ""),
+                &secrets,
+            )
+            .unwrap_err();
+        assert!(!err.to_string().contains("arguments"), "{err}");
+    }
+
+    #[test]
+    fn rule_without_args_or_dirs_allows_any() {
+        let pol = parse_strict(b"rules:\n  - commands: [gh]\n    secrets: [GH_TOKEN]\n").unwrap();
+        assert_eq!((&pol.rules[0].args, &pol.rules[0].dirs), (&None, &None));
+        let secrets = ["GH_TOKEN".to_string()];
+        for list in [&[][..], &["pr", "merge"], &["--", "x"]] {
+            for dir in ["", "/nonexistent/nokey-test"] {
+                let call_args = args(list);
+                assert!(
+                    pol.check(&Invocation::new("gh", &call_args, dir), &secrets)
+                        .is_ok()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn approval_and_token_follow_the_first_rule_that_matches_the_call() {
+        let pol = parse(
+            br#"
+rules:
+  - commands: ["gh"]
+    args: [["pr", "list"]]
+    secrets: ["GH_TOKEN"]
+    approval: never
+  - commands: ["gh"]
+    secrets: ["GH_TOKEN"]
+    token_required: true
+"#,
+        )
+        .unwrap();
+        let secrets = ["GH_TOKEN".to_string()];
+        let (list, merge) = (args(&["pr", "list"]), args(&["pr", "merge"]));
+        let (list, merge) = (
+            Invocation::new("gh", &list, ""),
+            Invocation::new("gh", &merge, ""),
+        );
+        assert!(pol.check(&list, &secrets).is_ok());
+        assert!(pol.check(&merge, &secrets).is_ok());
+        assert!(!pol.requires_approval(&list, &secrets));
+        assert!(pol.requires_approval(&merge, &secrets));
+        assert!(!pol.requires_token(&list, &secrets));
+        assert!(pol.requires_token(&merge, &secrets));
+    }
+
+    #[test]
+    fn args_and_dirs_must_be_usable_or_omitted() {
+        let rule = |extra: &str| {
+            parse(format!("rules:\n  - commands: [gh]\n    secrets: [A]\n    {extra}\n").as_bytes())
+        };
+        for extra in [
+            "args:",
+            "args: []",
+            "args: [[]]",
+            "args: [[pr], []]",
+            "args: [pr, list]",
+            "args: pr list",
+            "dirs:",
+            "dirs: []",
+            "dirs: [work/repo]",
+            "dirs: [\"~/work\"]",
+            "dirs: [/work/../etc]",
+            "dirs: /work",
+        ] {
+            assert!(rule(extra).is_err(), "{extra}");
+        }
+        assert!(rule("args: [[pr, list]]").is_ok());
+        // An empty argument is an argument like any other.
+        assert!(rule("args: [[\"\"]]").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dirs_rule_matches_the_real_directory_and_its_subtree() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        for dir in ["repo/sub", "repo2", "other"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("other"), root.join("repo/escape")).unwrap();
+        std::os::unix::fs::symlink(root.join("repo"), root.join("alias")).unwrap();
+
+        let pol_for = |dir: &str| {
+            let yaml = format!(
+                "rules:\n  - commands: [gh]\n    secrets: [A]\n    dirs: [\"{}\"]\n",
+                root.join(dir).display()
+            );
+            parse_strict(yaml.as_bytes()).unwrap()
+        };
+        let secrets = ["A".to_string()];
+        let allowed = |pol: &Policy, dir: &str| {
+            let dir = root.join(dir);
+            pol.check(&Invocation::new("gh", &[], dir.to_str().unwrap()), &secrets)
+                .is_ok()
+        };
+
+        let pol = pol_for("repo");
+        assert!(allowed(&pol, "repo"));
+        assert!(allowed(&pol, "repo/sub"));
+        assert!(allowed(&pol, "alias/sub"));
+        assert!(allowed(&pol, "other/../repo"));
+        // A sibling whose name starts the same is not inside.
+        assert!(!allowed(&pol, "repo2"));
+        assert!(!allowed(&pol, "other"));
+        assert!(!allowed(&pol, ""));
+        // Neither a symlink nor `..` leads out of the directory unnoticed.
+        assert!(!allowed(&pol, "repo/escape"));
+        assert!(!allowed(&pol, "repo/sub/../../other"));
+        // A directory that can't be resolved is in no directory.
+        assert!(!allowed(&pol, "repo/missing"));
+        assert!(!allowed(&pol, "repo/missing/.."));
+
+        // A rule directory is resolved too, and matches nothing if it is gone.
+        assert!(allowed(&pol_for("alias"), "repo/sub"));
+        assert!(!allowed(&pol_for("gone"), "repo"));
+        assert!(!allowed(&pol_for("gone"), "gone"));
+    }
+
+    #[test]
+    fn empty_dir_is_the_directory_of_this_process() {
+        let cwd = std::env::current_dir().unwrap();
+        let pol = Policy {
+            rules: vec![Rule {
+                commands: vec!["gh".into()],
+                secrets: vec!["A".into()],
+                dirs: Some(vec![cwd]),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let secrets = ["A".to_string()];
+        assert!(pol.check(&Invocation::new("gh", &[], ""), &secrets).is_ok());
+        let elsewhere = TempDir::new().unwrap();
+        let elsewhere = elsewhere.path().to_str().unwrap();
+        assert!(
+            pol.check(&Invocation::new("gh", &[], elsewhere), &secrets)
+                .is_err()
+        );
     }
 }

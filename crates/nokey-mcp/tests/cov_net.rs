@@ -380,6 +380,7 @@ async fn exec_with_secrets_is_denied_by_policy_and_audited() {
             secrets: vec!["A".into()],
             approval: ApprovalMode::Never,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -410,6 +411,7 @@ async fn exec_policy_denial_is_audited_apart_from_a_failed_command() {
             secrets: vec!["A".into()],
             approval: ApprovalMode::Never,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -435,6 +437,92 @@ async fn exec_policy_denial_is_audited_apart_from_a_failed_command() {
             ("mcp:exec", "false", false)
         ]
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn exec_rule_scoped_to_args_and_dir_denies_and_audits_other_calls() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = |name: &str| tmp.path().join(name).to_str().unwrap().to_string();
+    std::fs::create_dir_all(dir("repo/sub")).unwrap();
+    std::fs::create_dir_all(dir("other")).unwrap();
+    std::os::unix::fs::symlink(dir("other"), dir("repo/escape")).unwrap();
+    let pol = Policy {
+        rules: vec![Rule {
+            commands: vec!["true".into()],
+            secrets: vec!["A".into()],
+            args: Some(vec![vec!["pr".into(), "list".into()]]),
+            dirs: Some(vec![dir("repo").into()]),
+            approval: ApprovalMode::Never,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let b = build(ScriptedStore::new(&[("A", VAL_A)]), Some(pol), None);
+
+    let denied = [
+        json!({"command": "true", "args": ["pr", "merge"], "cwd": dir("repo")}),
+        json!({"command": "true", "args": ["pr list"], "cwd": dir("repo")}),
+        json!({"command": "true", "cwd": dir("repo")}),
+        json!({"command": "true", "args": ["pr", "list"], "cwd": dir("other")}),
+        json!({"command": "true", "args": ["pr", "list"], "cwd": dir("repo/escape")}),
+        // Without cwd the command runs in the server's own directory.
+        json!({"command": "true", "args": ["pr", "list"]}),
+    ];
+    for call in &denied {
+        let r = b
+            .handler
+            .handle_exec(ctx(), no_session_requester(), &obj(call.clone()))
+            .await;
+        assert!(is_error(&r), "{call}");
+        assert!(
+            text(&r).contains("with these arguments in this directory"),
+            "{call}: {}",
+            text(&r)
+        );
+    }
+    for cwd in [dir("repo"), dir("repo/sub")] {
+        let call = json!({"command": "true", "args": ["pr", "list", "--web"], "cwd": cwd});
+        let r = b
+            .handler
+            .handle_exec(ctx(), no_session_requester(), &obj(call.clone()))
+            .await;
+        assert!(!is_error(&r), "{call}: {}", text(&r));
+    }
+
+    let a = b.audits.lock().unwrap().clone();
+    let got: Vec<_> = a.iter().map(|e| (e.0.as_str(), e.3)).collect();
+    let mut want = vec![("mcp:exec:policy_deny", false); denied.len()];
+    want.extend([("mcp:exec", true); 2]);
+    assert_eq!(got, want);
+}
+
+#[tokio::test]
+async fn exec_with_secrets_matches_args_before_placeholders_are_filled() {
+    let pol = Policy {
+        rules: vec![Rule {
+            commands: vec!["echo".into()],
+            secrets: vec!["A".into()],
+            // The value of A, which a placeholder must never be matched as.
+            args: Some(vec![vec![VAL_A.into()]]),
+            approval: ApprovalMode::Never,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let b = build(ScriptedStore::new(&[("A", VAL_A)]), Some(pol), None);
+    let r = b
+        .handler
+        .handle_exec_with_secrets(
+            ctx(),
+            no_session_requester(),
+            &obj(json!({"command": "echo", "args": placeholder_args()})),
+        )
+        .await;
+    assert!(is_error(&r));
+    let a = b.audits.lock().unwrap().clone();
+    assert_eq!(a.len(), 1);
+    assert_eq!(a[0].0, "mcp:exec_with_secrets:policy_deny");
 }
 
 #[tokio::test]
@@ -870,6 +958,7 @@ async fn elicitation_error_reply_fails_the_tool_call_closed() {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Always,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -1078,6 +1167,7 @@ async fn client_hang_up_during_elicitation_fails_closed() {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Always,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     });
