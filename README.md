@@ -596,6 +596,32 @@ it with `NOKEY_BACKEND`, `--backend`, `service_name`, `keyring.*` or `HOME`.
 nokey then talks to that program's server. Your credential is not in that
 keyring and is not sent, but a secret you `set` would be.
 
+**AWS Secrets Manager.** Not tested against AWS yet: nokey signs requests as
+AWS documents (Signature Version 4) and passes AWS's published signing test
+cases, but no one has run it against the real service. Build with
+`--features remote-aws-sm` and name the region:
+
+```yaml
+remote:
+  type: aws-sm
+  region: eu-west-1
+  # prefix: nokey            # secrets are named <prefix>/NAME
+  # address: https://...     # default: https://secretsmanager.<region>.amazonaws.com
+```
+
+`nokey config approve` shows and records the region, address and prefix, and
+any change to them is refused like a change to a Vault block. `nokey remote
+login` then asks for an access key ID, its secret access key and, for a
+temporary key, the session token; leave the token empty for a long-term key.
+The key stays in the local keyring and nokey uses it only to sign requests to
+the approved address: the secret access key itself is never sent. nokey does
+not read `AWS_ACCESS_KEY_ID`, `~/.aws` or an instance role, and does not renew a
+temporary key: when it expires, log in again. Set `address` for a region whose
+endpoint is not under `amazonaws.com` (China, for example) or for a VPC
+endpoint. The key needs the `secretsmanager` actions `GetSecretValue`,
+`BatchGetSecretValue`, `ListSecrets`, `PutSecretValue`, `CreateSecret` and
+`DeleteSecret`. `nokey delete` deletes at once, without the recovery window.
+
 **Address.** It must be `https://host[:port]`, without a path, a user name or a
 password. For a server on this machine you can use `http` with an IP address:
 `http://127.0.0.1:8200` or `http://[::1]:8200`, whichever the server listens
