@@ -70,6 +70,28 @@ fn default_retention_days() -> i64 {
     90
 }
 
+/// Where a second copy of each audit entry is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuditCopy {
+    /// No second copy.
+    #[default]
+    None,
+    /// The local syslog socket, which journald or syslogd reads.
+    Syslog,
+}
+
+impl AuditCopy {
+    /// The name used in `config.yaml`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Syslog => "syslog",
+        }
+    }
+}
+
 /// Audit logging configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -86,6 +108,8 @@ pub struct AuditConfig {
         deserialize_with = "deserialize_null_retention_days"
     )]
     pub retention_days: i64,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub copy: AuditCopy,
 }
 
 impl Default for AuditConfig {
@@ -94,6 +118,7 @@ impl Default for AuditConfig {
             enabled: false,
             max_entries: default_max_entries(),
             retention_days: default_retention_days(),
+            copy: AuditCopy::None,
         }
     }
 }
@@ -301,6 +326,12 @@ pub fn parse_strict(data: &[u8]) -> Result<Config, ConfigError> {
         }
     }
 
+    if cfg!(not(unix)) && cfg.audit.copy == AuditCopy::Syslog {
+        return Err(ConfigError::Validation(
+            "audit.copy: syslog is not supported on this platform".to_string(),
+        ));
+    }
+
     if let Some(remote) = &cfg.remote {
         remote.resolve().map_err(ConfigError::Validation)?;
     }
@@ -324,6 +355,7 @@ mod tests {
         assert!(!cfg.audit.enabled);
         assert_eq!(cfg.audit.max_entries, 1000);
         assert_eq!(cfg.audit.retention_days, 90);
+        assert_eq!(cfg.audit.copy, AuditCopy::None);
         assert_eq!(cfg.auth.default_method, "");
         assert_eq!(cfg.auth.session_ttl, "");
         assert!(!cfg.auth.skip_confirm);
@@ -393,6 +425,28 @@ mod tests {
     }
 
     #[test]
+    fn audit_copy_takes_syslog_or_none_and_nothing_else() {
+        for (yaml, want) in [
+            ("audit:\n  copy: syslog\n", AuditCopy::Syslog),
+            ("audit:\n  copy: none\n", AuditCopy::None),
+            ("audit:\n  enabled: true\n", AuditCopy::None),
+        ] {
+            assert_eq!(parse(yaml.as_bytes()).unwrap().audit.copy, want, "{yaml}");
+        }
+        // A destination nokey does not know fails the load: it is never
+        // read as "no copy".
+        for bad in ["file", "Syslog", "/var/log/nokey.log", "true"] {
+            let yaml = format!("audit:\n  copy: {bad}\n");
+            assert!(parse(yaml.as_bytes()).is_err(), "{bad}");
+            assert!(parse_strict(yaml.as_bytes()).is_err(), "{bad}");
+        }
+        assert_eq!(
+            parse_strict(b"audit:\n  copy: syslog\n").is_ok(),
+            cfg!(unix)
+        );
+    }
+
+    #[test]
     fn invalid_yaml_returns_parse_error() {
         let err = parse(b"{{invalid yaml").unwrap_err();
         assert!(err.to_string().contains("parse config"), "err = {err}");
@@ -409,6 +463,7 @@ audit:
   enabled: null
   max_entries: null
   retention_days: null
+  copy: null
 auth:
   default_method: null
   session_ttl: null
