@@ -388,7 +388,7 @@ nokey flags the entries for requests it refused:
 |------|---------|
 | `policy_denied` | The policy doesn't allow the command to use those secrets |
 | `proxy_blocked` | The proxy refused the request, for example because no rule covers the host, or its method and path |
-| `approval_refused` | The request needed approval or a session token and didn't get it |
+| `approval_refused` | The request needed approval, a PIN or a session token and didn't get it |
 
 A command that ran and failed is not flagged. `--flagged` works with `audit list` and `audit export`, the flag is in the JSON and CSV output, and `nokey status` counts the flagged entries of the last 7 days.
 
@@ -405,12 +405,13 @@ Audit Entries (3):
     User:      user@hostname (PID: 12345)
 
 [2] ✗ 2025-01-15 14:20:12 UTC
-    Operation: exec
-    Command:   python script.py
+    Flag:      approval refused
+    Operation: exec:approval_denied
+    Command:   python
     Secrets:   DATABASE_PASSWORD
-    Auth:      pin
+    Auth:      none
     User:      user@hostname (PID: 12340)
-    Error:     authentication failed: incorrect PIN
+    Error:     PIN authentication failed: authentication failed: incorrect PIN
 
 [3] ✓ 2025-01-15 14:15:33 UTC
     Operation: set

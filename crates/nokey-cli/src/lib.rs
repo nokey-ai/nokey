@@ -50,6 +50,10 @@ pub enum CliError {
     #[error(transparent)]
     Auth(#[from] AuthError),
 
+    /// The PIN that guards reading secrets was not given.
+    #[error("PIN authentication failed: {0}")]
+    PinRefused(#[source] AuthError),
+
     #[error(transparent)]
     Audit(#[from] AuditError),
 

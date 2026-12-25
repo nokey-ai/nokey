@@ -60,7 +60,8 @@ fn approve_policy(
                 )?;
                 return Ok(());
             }
-            confirm_human(store, "approve running with no policies.yaml", false, deps)?;
+            confirm_human(store, "approve running with no policies.yaml", false, deps)
+                .map_err(|e| app.refused(store, "policy:approve", &path_str, &[], e, deps))?;
             approval::clear(store)?;
             // Only used to show changes, so a leftover copy is harmless.
             let _ = std::fs::remove_file(approval::copy_path(config_dir));
@@ -116,7 +117,8 @@ fn approve_policy(
         &format!("approve policies.yaml with {summary} (sha256 {prefix})"),
         false,
         deps,
-    )?;
+    )
+    .map_err(|e| app.refused(store, "policy:approve", &path_str, &[], e, deps))?;
     approval::store(store, &digest, Utc::now())?;
     save_copy(config_dir, &data, deps)?;
     app.record_audit(

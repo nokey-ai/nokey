@@ -175,7 +175,8 @@ pub fn run_start_with_shutdown(
         &format!("start the proxy with secrets {}", secret_names.join(", ")),
         false,
         deps,
-    )?;
+    )
+    .map_err(|e| app.refused(&store, "proxy:start", "proxy start", &secret_names, e, deps))?;
 
     let mut secrets = BTreeMap::new();
     for name in &secret_names {
