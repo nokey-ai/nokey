@@ -677,6 +677,118 @@ async fn https_connect_mitm_injects_secrets_and_audits() {
 }
 
 #[tokio::test]
+async fn https_rule_limited_to_methods_and_paths() {
+    let headers = Arc::new(Mutex::new(Vec::new()));
+    let reached = Arc::new(AtomicBool::new(false));
+    let upstream = start_tls_upstream(
+        vec!["127.0.0.1".into()],
+        Arc::clone(&headers),
+        Arc::clone(&reached),
+        "ok-tls",
+    )
+    .await;
+
+    let ca = new_test_ca();
+    let tls_client = tls_client_for_ca(&ca);
+    let rules = vec![ProxyRule {
+        hosts: vec!["127.0.0.1".into()],
+        headers: BTreeMap::from([("X-Api-Key".into(), "$KEY".into())]),
+        secrets: vec!["KEY".into()],
+        ports: vec![i32::from(upstream.addr.port())],
+        methods: vec!["GET".into()],
+        paths: vec!["/v1/models/**".into()],
+        ..Default::default()
+    }];
+    let (audit_fn, audits) = record_audits();
+    let mut srv = ProxyServer::new(
+        ca,
+        rules,
+        make_secrets(&[("KEY", "secret-value")]),
+        Some(audit_fn),
+    );
+    srv.set_transport(Arc::new(CustomRootHttpsTransport::new(
+        upstream.cert_der.clone(),
+    )));
+    let proxy_addr = srv.start("127.0.0.1:0").await.unwrap();
+    let target = upstream.addr.to_string();
+
+    let send = async |request_line: &str, extra_header: &str| {
+        let (reader, status) =
+            connect_tunnel(proxy_addr, &target, Some(&srv.basic_auth_header())).await;
+        assert!(status.contains("200"), "status={status}");
+        let mut tls = tls_client
+            .connect(
+                ServerName::try_from("127.0.0.1").unwrap(),
+                reader.into_inner(),
+            )
+            .await
+            .unwrap();
+        let raw = format!(
+            "{request_line} HTTP/1.1\r\nHost: {target}\r\n{extra_header}Connection: close\r\n\r\n"
+        );
+        tls.write_all(raw.as_bytes()).await.unwrap();
+        let mut resp = Vec::new();
+        tls.read_to_end(&mut resp).await.unwrap();
+        String::from_utf8_lossy(&resp).into_owned()
+    };
+
+    let resp = send("GET /v1/models/gpt?expand=/v1/admin", "").await;
+    assert!(resp.starts_with("HTTP/1.1 200"), "resp={resp}");
+    assert!(
+        headers
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(k, v)| k == "x-api-key" && v == "secret-value")
+    );
+
+    reached.store(false, Ordering::SeqCst);
+    headers.lock().unwrap().clear();
+    for (request_line, extra_header) in [
+        ("POST /v1/models/gpt", ""),
+        ("GET /v1/admin", ""),
+        ("GET /v1/admin?next=/v1/models/gpt", ""),
+        ("GET /V1/Models/gpt", ""),
+        ("GET /v1/models/../admin", ""),
+        ("GET /v1/models/%2e%2e/admin", ""),
+        ("GET /v1/models/..%2fadmin", ""),
+        ("GET /v1/models//admin", ""),
+        ("GET //v1/models/gpt", ""),
+        ("GET /v1/models/gpt", "X-HTTP-Method-Override: DELETE\r\n"),
+    ] {
+        let resp = send(request_line, extra_header).await;
+        assert!(
+            resp.starts_with("HTTP/1.1 403"),
+            "{request_line}: resp={resp}"
+        );
+        assert!(!resp.contains("secret-value"), "resp={resp}");
+    }
+    assert!(!reached.load(Ordering::SeqCst));
+    assert!(headers.lock().unwrap().is_empty());
+
+    {
+        let entries = audits.lock().unwrap();
+        assert_eq!(entries.len(), 11);
+        assert_eq!(entries[0].op, "proxy:https");
+        assert!(entries[0].ok);
+        for entry in &entries[1..] {
+            assert_eq!(entry.op, "proxy:https:blocked");
+            assert!(!entry.ok);
+            assert_eq!(entry.secrets, "");
+        }
+        assert_eq!(
+            entries[1].err_msg,
+            "no proxy rule allows POST \"/v1/models/gpt\" on this host"
+        );
+        assert!(!entries[3].err_msg.contains("next="), "{:?}", entries[3]);
+        assert!(entries[10].err_msg.contains("method override"));
+    }
+
+    let _ = upstream.shutdown.send(());
+    srv.stop().await;
+}
+
+#[tokio::test]
 async fn https_connect_no_inject_on_unlisted_port() {
     let headers = Arc::new(Mutex::new(Vec::new()));
     let reached = Arc::new(AtomicBool::new(false));

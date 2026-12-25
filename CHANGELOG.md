@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nokey status` counts the requests refused in the last 7 days
   (`audit_flagged_7d` in JSON), and warns when the audit log can't be read or
   was damaged or changed outside nokey.
+- Proxy rules can be limited to part of a host's API with `methods` and
+  `paths`, for example `methods: [GET]` and `paths: ["/v1/models/**"]`. The
+  proxy answers any other request to that host with `403` and doesn't send it,
+  and the audit log flags it as blocked by the proxy. Rules without these keys
+  work as before. Older versions of nokey ignore the keys, so they inject for
+  every request to the host.
 - The `remote` block takes `ca_cert`, the path of a PEM file with the
   certificate of a private CA, for a Vault or OpenBao server whose certificate
   does not chain to a public one. nokey then trusts only that CA. `nokey config
