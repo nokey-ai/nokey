@@ -105,6 +105,7 @@ fn only_policy(secret: &str) -> Policy {
             secrets: vec![secret.into()],
             approval: ApprovalMode::Never,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     }
