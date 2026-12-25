@@ -729,6 +729,43 @@ fn audit_records_how_a_login_was_confirmed() {
 
 #[cfg(feature = "remote-vault")]
 #[test]
+fn a_refused_login_or_logout_is_audited() {
+    let h = Harness::new();
+    h.config("remote:\n  type: vault\n  address: https://v.example.com\n");
+    h.login(&["fake-first"]);
+    // Typed input is what makes the harness a terminal.
+    h.typed.lock().unwrap().push_back("fake-second".into());
+    for verb in ["login", "logout"] {
+        h.presence
+            .lock()
+            .unwrap()
+            .push_back(Err(PresenceError::Cancelled));
+        assert_ne!(h.run(&["remote", verb]).code, 0, "{verb}");
+    }
+    assert_eq!(
+        h.typed.lock().unwrap().len(),
+        1,
+        "refused before the prompt"
+    );
+    let audit = h.ok(&["audit", "list", "--flagged", "--json"]).out;
+    let audit: serde_json::Value = serde_json::from_str(&audit).unwrap();
+    let ops: Vec<&str> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["operation"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ops,
+        [
+            "remote:logout:approval_denied",
+            "remote:login:approval_denied"
+        ]
+    );
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
 fn the_approve_screen_shows_the_previous_server_like_the_new_one() {
     let h = Harness::new();
     h.config("remote:\n  type: vault\n  address: https://old.example.com\n");

@@ -1,4 +1,5 @@
 use clap::{Args, Subcommand};
+use nokey_core::auth::AuthError;
 use nokey_provider::presence::PresenceError;
 
 use crate::app::AppContext;
@@ -60,11 +61,15 @@ fn run_setup(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
         // A PIN can approve things later, so a program must not be able to
         // choose one by running where the dialog can't appear.
         Err(err @ PresenceError::Unavailable(_)) => {
+            let err = app.refused(&store, "auth:setup", "auth setup", &[], err, deps);
             return Err(CliError::Message(format!(
                 "setting a PIN needs Touch ID or your login password ({err}); run 'nokey auth setup' in a terminal on this Mac's own screen, not over SSH, and make sure your account has a password"
             )));
         }
-        Err(err) => return Err(CliError::Presence(err)),
+        Err(err) => {
+            let err = app.refused(&store, "auth:setup", "auth setup", &[], err, deps);
+            return Err(CliError::Presence(err));
+        }
     }
 
     let hash = (deps.auth_setup_pin)()?;
@@ -85,7 +90,13 @@ fn run_setup(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
 fn run_change(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     let (store, _) = (deps.open_keyring)(&app.config, None)?;
     let old_hash = store.get_pin_hash()?;
-    let new_hash = (deps.auth_change_pin)(&old_hash, Some(&store))?;
+    let new_hash = (deps.auth_change_pin)(&old_hash, Some(&store)).map_err(|e| match e {
+        // The current PIN was not given. The others are about the new one.
+        AuthError::IncorrectPin | AuthError::Backoff(_) | AuthError::NotTerminal(_) => {
+            app.refused(&store, "auth:change", "auth change", &[], e, deps)
+        }
+        e => e,
+    })?;
     store.set_pin_hash(&new_hash)?;
     let _ = deps.session_clear();
     writeln!(deps.stdout, "\n✅ PIN changed successfully")?;
@@ -100,7 +111,8 @@ fn run_disable(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
         deps.stdout,
         "To disable PIN authentication, verify your current PIN:"
     )?;
-    (deps.auth_authenticate)(&stored_hash, Some(&store))?;
+    (deps.auth_authenticate)(&stored_hash, Some(&store))
+        .map_err(|e| app.refused(&store, "auth:disable", "auth disable", &[], e, deps))?;
     store.delete_pin_hash()?;
     let _ = deps.session_clear();
 

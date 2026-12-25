@@ -170,6 +170,32 @@ impl AppContext {
         secure_config(&self.config, store, &mut *deps.stderr)
     }
 
+    /// Records that the approval `op` needs was not given, as
+    /// `<op>:approval_denied`, and passes `err` through.
+    pub fn refused<E: std::fmt::Display>(
+        &self,
+        store: &KeyringStore,
+        op: &str,
+        command: &str,
+        secret_names: &[String],
+        err: E,
+        deps: &mut RuntimeDeps,
+    ) -> E {
+        self.record_audit(
+            store,
+            AuditEvent {
+                op: &format!("{op}:approval_denied"),
+                command,
+                auth_method: "none",
+                secret_names: secret_names.to_vec(),
+                success: false,
+                err_msg: &err.to_string(),
+            },
+            deps,
+        );
+        err
+    }
+
     /// Records an audit entry if `audit.enabled` is true, matching Go `App.RecordAudit`.
     pub fn record_audit(
         &self,

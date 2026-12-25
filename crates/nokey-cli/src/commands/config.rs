@@ -151,7 +151,8 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
     } else {
         format!("approve config.yaml loosening {loosening}")
     };
-    confirm_human(&store, &reason, false, deps)?;
+    confirm_human(&store, &reason, false, deps)
+        .map_err(|e| app.refused(&store, "config:approve", &path, &[], e, deps))?;
     floor::store(&store, &proposed)?;
     remote::approve(&store, dest.as_ref())?;
     app.record_audit(

@@ -314,6 +314,11 @@ impl Harness {
             g.auth_calls += 1;
             g.auth_results.pop_front().unwrap_or(Ok(()))
         });
+        let s_change = self.state.clone();
+        deps.auth_change_pin = Box::new(move |old_hash, _| {
+            let result = s_change.lock().unwrap().auth_results.pop_front();
+            result.unwrap_or(Ok(())).map(|()| old_hash.to_string())
+        });
         deps.read_stdin_line =
             Box::new(
                 move || match s_line.lock().unwrap().stdin_lines.pop_front() {
@@ -1226,6 +1231,103 @@ fn refused_secret_changes_are_flagged_and_other_failures_are_not() {
     let failed = h.audit_entries("delete");
     assert_eq!(failed.len(), 1);
     assert!(failed[0].get("flag").is_none(), "{failed:?}");
+}
+
+/// The operations of the flagged audit entries, newest first. Every one must
+/// be a refused approval that says why.
+fn refusals(h: &mut Harness) -> Vec<String> {
+    let (code, out, err) = h.run(&["audit", "list", "--flagged", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            assert_eq!(e["flag"], "approval_refused", "{e}");
+            assert_ne!(e["error"], "", "{e}");
+            e["operation"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn a_refused_dialog_is_audited_by_every_command_that_asks() {
+    let mut h = Harness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.set_secret("API_KEY", "v");
+    let proxy_policy = "proxy:\n  rules:\n    - hosts: [\"api.example.com\"]\n      headers:\n        Authorization: \"Bearer $API_KEY\"\n";
+    let backup = h.path("backup.nkb").to_str().unwrap().to_string();
+    let refuse = |h: &mut Harness, args: &[&str], op: &str| {
+        h.st()
+            .presence_results
+            .push_back(Err(PresenceError::Cancelled));
+        let (code, out, err) = h.run(args);
+        assert_eq!(code, 1, "{args:?}: {out}{err}");
+        assert_eq!(refusals(h)[0], format!("{op}:approval_denied"));
+    };
+
+    refuse(&mut h, &["export", "--shell", "bash"], "export");
+    refuse(&mut h, &["config", "approve"], "config:approve");
+    refuse(&mut h, &["auth", "setup"], "auth:setup");
+    refuse(
+        &mut h,
+        &["keychain", "backup", "--out", &backup],
+        "keychain:backup",
+    );
+    h.write_and_approve_policy(proxy_policy);
+    refuse(&mut h, &["proxy", "start"], "proxy:start");
+    fs::write(h.path("policies.yaml"), ECHO_POLICY).unwrap();
+    refuse(&mut h, &["policy", "approve"], "policy:approve");
+    fs::remove_file(h.path("policies.yaml")).unwrap();
+    refuse(&mut h, &["policy", "approve"], "policy:approve");
+
+    assert_eq!(refusals(&mut h).len(), 7);
+    assert!(!h.path("backup.nkb").exists());
+}
+
+#[test]
+fn a_wrong_pin_is_audited_and_a_failed_read_is_not_a_refusal() {
+    let mut h = Harness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.set_secret("API_KEY", "v");
+    h.set_pin();
+    let backup = h.path("backup.nkb").to_str().unwrap().to_string();
+    for (args, op) in [
+        (&["exec", "--yes", "--", "echo"][..], "exec"),
+        (&["export", "--shell", "bash"][..], "export"),
+        (
+            &["keychain", "backup", "--out", &backup][..],
+            "keychain:backup",
+        ),
+        (&["auth", "change"][..], "auth:change"),
+        (&["auth", "disable"][..], "auth:disable"),
+        (&["audit", "clear"][..], "audit:clear"),
+    ] {
+        h.st().auth_results.push_back(Err(AuthError::IncorrectPin));
+        let (code, _, err) = h.run(args);
+        assert_eq!(code, 1, "{args:?}");
+        assert!(err.contains("incorrect PIN"), "{args:?}: {err}");
+        assert_eq!(refusals(&mut h)[0], format!("{op}:approval_denied"));
+    }
+    assert!(h.st().exec_calls.is_empty());
+    assert!(h.store().has_pin().unwrap());
+
+    // The current PIN was right, and only the new one was no good.
+    h.st().auth_results.push_back(Err(AuthError::PinMismatch));
+    assert_eq!(h.run(&["auth", "change"]).0, 1);
+    assert_eq!(refusals(&mut h).len(), 6);
+}
+
+#[test]
+fn answering_no_to_exec_is_audited() {
+    let mut h = Harness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.set_secret("API_KEY", "v");
+    h.write_and_approve_policy(ECHO_POLICY);
+    h.st().stdin_lines.push_back(Ok("n\n".into()));
+    assert_eq!(h.run(&["exec", "--", "echo"]).0, 1);
+    assert_eq!(refusals(&mut h), ["exec:approval_denied"]);
+    assert!(h.st().exec_calls.is_empty());
 }
 
 #[test]
