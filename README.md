@@ -958,6 +958,37 @@ A rule without `approval` takes the top-level `approval`. If that is omitted too
 
 A directory on that `PATH` that other programs can write to, such as `~/.local/bin`, still lets them put a program under a trusted bare name. For sensitive secrets, prefer rules with absolute paths.
 
+### Rules for some arguments or directories
+
+A rule can be limited to the arguments a command starts with, the directory it runs in, or both. This allows `gh pr list` and `gh pr view` in one repository without allowing every `gh` subcommand everywhere:
+
+```yaml
+rules:
+  - commands: ["gh"]
+    args: [["pr", "list"], ["pr", "view"]]
+    dirs: ["/Users/me/src/myrepo"]
+    secrets: ["GITHUB_TOKEN"]
+    approval: never
+```
+
+A rule without `args` allows any arguments, and a rule without `dirs` allows any directory, so existing rules mean what they did. To narrow a rule, both keys need at least one entry: an empty `args:` or `dirs:` is an error, not "anything".
+
+**`args`** is a list of argument lists. The rule matches when the command's arguments start with one of them, argument by argument and letter for letter. There are no patterns, and arguments are never joined into one string or split, so `["pr", "list"]` matches `gh pr list` and `gh pr list --limit 5`, and does not match `gh pr merge`, `gh pr`, `gh "pr list"`, `gh -R owner/repo pr list` or `gh -- pr list`. In `exec_with_secrets`, a `${{NOKEY:NAME}}` placeholder is matched as that text, not as the secret's value.
+
+`args` fixes how the arguments start and nothing else. It does not limit:
+
+- What follows. `gh pr list --web` and `gh pr list -R other/repo` match too, and for some commands a later option changes what the command does (`--exec`, `--output`, `-c key=value`). Check which options a subcommand takes before trusting a rule for it.
+- Other spellings of the same thing. `["-l", "-a"]` does not match `-la`, and `["--repo", "x"]` does not match `--repo=x`. These are refused, so list each spelling you want to allow.
+- What the command reads besides its arguments: environment variables (an MCP client can set them with `env`), config files and aliases. For `git`, a config file or the `GIT_PAGER` variable can make `git log` run another program.
+
+So treat `args` as a way to stop an agent from wandering into other subcommands, not as a sandbox. Where it matters that a token can only read pull requests, also give it only that permission.
+
+**`dirs`** is a list of absolute paths, without patterns or `~`. The rule matches when the command runs in one of them or anywhere beneath it. nokey compares real paths, after following symlinks and `..` on both sides, so a symlink inside `myrepo` that points elsewhere is not inside `myrepo`, and `myrepo2` is not either. The directory checked is the one the command starts in: the `cwd` an MCP client passes, otherwise the directory of the MCP server or of `nokey exec` itself. If that directory or the rule's directory doesn't exist or can't be read, the rule doesn't match. As with commands on the `PATH`, this can't hold against a program that can already rename or replace those directories.
+
+A command that a rule covers except for its arguments or directory is denied like any other, and recorded as `exec:policy_deny`, `mcp:exec:policy_deny` or `mcp:exec_with_secrets:policy_deny`, so `nokey audit list --flagged` shows it. Rules are still checked from the top, so put a narrow rule above a broader one for the same command. Session tokens and approvals you chose to remember are per command and secret, whatever the arguments or directory.
+
+`args` and `dirs` are part of `policies.yaml`, so adding, widening or removing them takes effect only after `nokey policy approve`. Versions before this one ignore both keys and would apply such a rule to every argument and directory, so don't go back to one with these rules in place.
+
 Secrets can't be named after environment variables that change which code a command runs or where it connects (`PATH`, `BASH_ENV`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `PYTHON*`, `HTTPS_PROXY`, `SSL_CERT_FILE` and similar), because `exec` injects secrets as environment variables. Credential names such as `CARGO_REGISTRY_TOKEN` are allowed. A secret already stored under a reserved name is not injected. Rename it with `nokey rename`.
 
 ---
