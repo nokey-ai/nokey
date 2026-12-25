@@ -235,6 +235,7 @@ fn build_remote(
         _ => KvVersion::V2,
     };
     cfg.prefix.clone_from(&dest.prefix);
+    cfg.ca_cert = dest.ca_cert.as_ref().map(|ca| ca.der.clone());
     let provider = VaultKvProvider::new(cfg, auth).map_err(|e| format!("{dest}: {e}"))?;
     Ok(Arc::new(provider))
 }

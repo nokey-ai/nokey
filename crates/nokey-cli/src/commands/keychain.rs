@@ -342,9 +342,16 @@ fn run_backup(app: &AppContext, args: &BackupArgs, deps: &mut RuntimeDeps) -> Re
     let (store, _) = (deps.open_keyring)(&app.config, None)?;
 
     let has_pin = store.has_pin()?;
-    confirm_human(&store, "write every secret to a backup file", has_pin, deps)?;
+    let abs = std::path::absolute(&args.out).unwrap_or_else(|_| args.out.clone());
+    let abs_str = abs.display().to_string();
+    confirm_human(&store, "write every secret to a backup file", has_pin, deps)
+        .map_err(|e| app.refused(&store, "keychain:backup", &abs_str, &[], e, deps))?;
 
     let secrets = load_all_secrets(app, &store, has_pin, deps)
+        .map_err(|e| match e {
+            CliError::Auth(_) => app.refused(&store, "keychain:backup", &abs_str, &[], e, deps),
+            e => e,
+        })
         .map_err(|e| CliError::context("load secrets", e))?;
     let filtered = strip_internal_secrets(&secrets);
     drop(secrets);
@@ -357,8 +364,6 @@ fn run_backup(app: &AppContext, args: &BackupArgs, deps: &mut RuntimeDeps) -> Re
     drop(filtered);
     drop(pw);
 
-    let abs = std::path::absolute(&args.out).unwrap_or_else(|_| args.out.clone());
-    let abs_str = abs.display().to_string();
     let method = if has_pin { "pin" } else { "presence" };
 
     if let Err(err) = backup::write(&abs, &blob) {

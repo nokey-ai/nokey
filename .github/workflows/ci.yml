@@ -87,6 +87,8 @@ jobs:
         include:
           - name: default
             features: ""
+          - name: local only
+            features: --no-default-features
           - name: remote providers
             features: --features nokey-provider/remote-vault,nokey-provider/remote-aws-sm,nokey-cli/remote-vault,nokey-cli/remote-aws-sm
     name: lint-macos (${{ matrix.name }})
@@ -149,9 +151,10 @@ jobs:
         if: matrix.os != 'ubuntu-latest'
         run: cargo test --workspace --locked
 
-      # The remote providers are off by default, so the steps above never
-      # compile them. Live Vault/OpenBao tests skip here (no bao or vault on
-      # PATH); the wiremock fakes and unit tests still run on every OS.
+      # The steps above build what releases ship: remote-vault is a default
+      # feature of nokey-cli. remote-aws-sm is not, so it is compiled only from
+      # here on. Live Vault/OpenBao tests skip (no bao or vault on PATH); the
+      # wiremock fakes and unit tests still run on every OS.
       - name: Lint with remote providers enabled
         run: cargo clippy --workspace --all-targets --locked --features nokey-provider/remote-vault,nokey-provider/remote-aws-sm,nokey-cli/remote-vault,nokey-cli/remote-aws-sm -- -D warnings
 
@@ -160,14 +163,15 @@ jobs:
         if: matrix.os != 'ubuntu-latest'
         run: cargo test --locked -p nokey-provider --features remote-vault,remote-aws-sm --lib --test conformance --test remote_faults
 
-      - name: Test nokey exec over a remote provider
-        if: matrix.os != 'ubuntu-latest'
-        run: cargo test --locked -p nokey-cli --features remote-vault --test remote_exec
-
-      # Coverage enables both providers, so check here that one alone builds.
-      - name: Lint nokey-cli with only remote-vault
+      # The local-only build must still compile, and must refuse a remote:
+      # block instead of ignoring it.
+      - name: Lint the local-only build
         if: matrix.os == 'ubuntu-latest'
-        run: cargo clippy -p nokey-cli --all-targets --locked --features remote-vault -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
+
+      - name: Test that the local-only build refuses a remote server
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --locked -p nokey-cli --no-default-features --test remote_exec
 
       - name: Upload coverage artifact
         if: matrix.os == 'ubuntu-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)

@@ -299,8 +299,7 @@ fn get_secrets_with_pin(
         }
         .map_err(|e| CliError::context("PIN authentication failed", e))?
     } else {
-        (deps.auth_authenticate)(&stored_hash, Some(store))
-            .map_err(|e| CliError::context("PIN authentication failed", e))?;
+        (deps.auth_authenticate)(&stored_hash, Some(store)).map_err(CliError::PinRefused)?;
 
         let loaded = match names {
             None => rt.block_on(store.get_all()),

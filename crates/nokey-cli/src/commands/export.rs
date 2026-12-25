@@ -59,7 +59,8 @@ pub fn run(app: &AppContext, args: &ExportArgs, deps: &mut RuntimeDeps) -> Resul
         "print secrets for the shell",
         auth_method == "pin",
         deps,
-    )?;
+    )
+    .map_err(|e| app.refused(&store, "export", &args.shell, &names, e, deps))?;
 
     let secrets = get_secrets_for_method(
         &app.runtime,
@@ -69,7 +70,11 @@ pub fn run(app: &AppContext, args: &ExportArgs, deps: &mut RuntimeDeps) -> Resul
         false,
         Some(&names),
         deps,
-    )?;
+    )
+    .map_err(|e| match e {
+        CliError::PinRefused(_) => app.refused(&store, "export", &args.shell, &names, e, deps),
+        e => e,
+    })?;
 
     if secrets.is_empty() {
         if stored > 0 {

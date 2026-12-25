@@ -104,7 +104,8 @@ fn run_login(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
         .map_err(|e| CliError::context("failed to open keyring", e))?;
     let auth_method = if credential_stored(&store)? {
         let reason = "replace the stored remote server credential";
-        confirm_human_by(&store, reason, false, deps)?
+        confirm_human_by(&store, reason, false, deps)
+            .map_err(|e| app.refused(&store, "remote:login", &dest.to_string(), &[], e, deps))?
     } else {
         "none"
     };
@@ -151,7 +152,8 @@ fn run_logout(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> 
         return Ok(());
     }
     let reason = "remove the stored remote server credential";
-    let auth_method = confirm_human_by(&store, reason, false, deps)?;
+    let auth_method = confirm_human_by(&store, reason, false, deps)
+        .map_err(|e| app.refused(&store, "remote:logout", "remote logout", &[], e, deps))?;
     let removed = store.delete_internal(remote::CREDENTIAL_KEY);
     let err_msg = removed.as_ref().err().map(ToString::to_string);
     app.record_audit(
