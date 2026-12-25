@@ -186,7 +186,7 @@ impl Harness {
         run.err
     }
 
-    #[cfg(feature = "remote-vault")]
+    #[cfg(any(feature = "remote-vault", feature = "remote-aws-sm"))]
     fn login(&self, typed: &[&str]) {
         *self.typed.lock().unwrap() = typed.iter().map(ToString::to_string).collect();
         self.ok(&["remote", "login"]);
@@ -323,7 +323,7 @@ fn removing_an_approved_block_is_refused_until_approved() {
 fn invalid_and_unsupported_blocks_never_reach_the_local_keyring() {
     let h = Harness::new();
     for (block, want) in [
-        ("remote:\n  type: aws-sm\n", "sign AWS requests"),
+        ("remote:\n  type: aws-sm\n", "remote.region is required"),
         ("remote: true\n", "remote must be a block"),
         ("remote: {}\n", "remote.type is required"),
         (
@@ -394,7 +394,119 @@ fn a_build_without_remote_support_says_so() {
     );
 }
 
+#[cfg(not(feature = "remote-aws-sm"))]
+#[test]
+fn a_build_without_aws_support_says_so() {
+    let h = Harness::new();
+    h.config("remote:\n  type: aws-sm\n  region: eu-west-1\n");
+    for args in [
+        &["list"][..],
+        EXEC,
+        &["config", "approve"],
+        &["remote", "login"],
+    ] {
+        let err = h.fails(args);
+        assert!(
+            err.contains("cargo feature remote-aws-sm"),
+            "{args:?}: {err}"
+        );
+    }
+    assert!(!h.trust.has_item(APPROVED_KEY).unwrap());
+}
+
 // ----------------------------------------------------------- with the feature
+
+/// The fake checks every request's signature against its own key, so a
+/// command succeeds only if nokey signed with the key typed at the login.
+#[cfg(feature = "remote-aws-sm")]
+#[test]
+fn aws_secrets_manager_needs_approval_and_a_key_that_signs() {
+    use support::{AWS_KEY_ID, AWS_SECRET_KEY};
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let (server, aws) = rt.block_on(support::fake_aws());
+    aws.secrets.lock().unwrap().insert(
+        "nokey/GITHUB_TOKEN".to_string(),
+        serde_json::json!({ "SecretString": "remote-gh-value" }),
+    );
+    let sent = || aws.log.lock().unwrap().len();
+    let block = |region: &str| {
+        let uri = server.uri();
+        format!("remote:\n  type: aws-sm\n  region: {region}\n  address: {uri}\n")
+    };
+    let h = Harness::new();
+    h.config(&block("us-east-1"));
+
+    let err = h.fails(&["list"]);
+    assert!(err.contains("nokey config approve"), "{err}");
+    let screen = h.ok(&["config", "approve"]).err;
+    for line in [
+        "remote.type: aws-sm".to_string(),
+        "remote.region: us-east-1".into(),
+        format!("remote.address: {}", server.uri()),
+        "remote.prefix: nokey".into(),
+    ] {
+        assert!(screen.contains(&line), "{line}: {screen}");
+    }
+    let err = h.fails(&["list"]);
+    assert!(err.contains("nokey remote login"), "{err}");
+    assert_eq!(sent(), 0, "a request went out before the login");
+
+    // A long-term key, then a temporary one with its session token.
+    for token in ["", "fake-session-token"] {
+        h.login(&[AWS_KEY_ID, AWS_SECRET_KEY, token]);
+        let run = h.ok(EXEC);
+        let want = BTreeMap::from([("GITHUB_TOKEN".to_string(), "remote-gh-value".to_string())]);
+        assert_eq!(run.injected, [want]);
+    }
+    *h.typed.lock().unwrap() = VecDeque::from(["fake-new-value".to_string()]);
+    h.ok(&["set", "NEW_KEY"]);
+    let listed = h.ok(&["list"]).out;
+    assert!(
+        listed.contains("GITHUB_TOKEN") && listed.contains("NEW_KEY"),
+        "{listed}"
+    );
+    let status = h.ok(&["status"]).out;
+    assert!(status.contains("aws-sm at"), "{status}");
+
+    // The region is part of the approval and of the signature.
+    h.config(&block("eu-west-1"));
+    let before = sent();
+    let err = h.fails(EXEC);
+    assert!(err.contains("nokey config approve"), "{err}");
+    assert_eq!(sent(), before);
+    h.ok(&["config", "approve"]);
+    let err = h.fails(EXEC);
+    assert!(err.contains("nokey remote login"), "{err}");
+    assert_eq!(
+        sent(),
+        before,
+        "the key went to a block it was not stored for"
+    );
+    h.login(&[AWS_KEY_ID, AWS_SECRET_KEY, ""]);
+    let err = h.fails(EXEC);
+    assert!(err.contains("InvalidSignatureException"), "{err}");
+
+    // A key the service refuses. Nothing printed so far shows a key.
+    h.config(&block("us-east-1"));
+    h.ok(&["config", "approve"]);
+    h.login(&[AWS_KEY_ID, "fake-wrong-secret-key", "fake-session-token"]);
+    let err = h.fails(&["list"]);
+    assert!(err.contains("InvalidSignatureException"), "{err}");
+    let printed = h.printed.lock().unwrap();
+    for hidden in [
+        AWS_SECRET_KEY,
+        "fake-wrong-secret-key",
+        "fake-session-token",
+        "Signature=",
+    ] {
+        assert!(!printed.contains(hidden), "a command printed {hidden}");
+    }
+}
 
 #[cfg(feature = "remote-vault")]
 #[test]
@@ -568,10 +680,10 @@ fn approved_defaults_are_the_provider_defaults() {
             .unwrap();
     let dest = cfg.remote.unwrap().resolve().unwrap();
     let provider = VaultKvConfig::new(&dest.address, Flavour::Vault);
-    assert_eq!(dest.mount, provider.mount);
+    assert_eq!(dest.mount, Some(provider.mount));
     assert_eq!(dest.prefix, provider.prefix);
     assert_eq!(dest.namespace, provider.server_namespace);
-    assert_eq!((dest.kv_version, provider.kv), (2, KvVersion::V2));
+    assert_eq!((dest.kv_version, provider.kv), (Some(2), KvVersion::V2));
 }
 
 // ------------------------------------------------------------ review findings

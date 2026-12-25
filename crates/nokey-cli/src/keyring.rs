@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use nokey_core::config::Config;
-use nokey_core::remote::{self, RemoteDestination};
+use nokey_core::remote::{self, RemoteDestination, RemoteKind};
 use nokey_provider::error::ProviderError;
 use nokey_provider::file::migrate::{
     default_file_backend_dir, legacy_file_backend_dir, migrate_file_backend_dir,
@@ -180,7 +180,7 @@ fn remote_secrets(
         };
     };
     let dest = block.resolve()?;
-    check_remote_built()?;
+    check_remote_built(dest.kind)?;
     let approved = remote::approved(local)
         .and_then(|record| remote::matches_record(Some(&dest), record.as_deref()))
         .map_err(|e| format!("cannot read the approved remote server: {e}"))?;
@@ -192,60 +192,91 @@ fn remote_secrets(
     build_remote(&dest, local).map(Some)
 }
 
-/// Fails in a build that has no remote provider.
-pub(crate) fn check_remote_built() -> Result<(), String> {
-    if cfg!(feature = "remote-vault") {
+/// Fails in a build that has no provider for `kind`.
+pub(crate) fn check_remote_built(kind: RemoteKind) -> Result<(), String> {
+    let (built, feature) = match kind {
+        RemoteKind::Vault | RemoteKind::OpenBao => (cfg!(feature = "remote-vault"), "remote-vault"),
+        RemoteKind::AwsSm => (cfg!(feature = "remote-aws-sm"), "remote-aws-sm"),
+    };
+    if built {
         Ok(())
     } else {
-        Err("config.yaml has a remote: block, but this nokey was not built with remote servers (cargo feature remote-vault)".to_string())
+        Err(format!(
+            "config.yaml has a remote: block, but this nokey was not built with remote servers (cargo feature {feature})"
+        ))
     }
 }
 
-#[cfg(feature = "remote-vault")]
 fn build_remote(
     dest: &RemoteDestination,
     local: &KeyringStore,
 ) -> Result<Arc<dyn SecretProvider>, String> {
-    use nokey_core::remote::{Credential, RemoteAuth, RemoteKind};
+    let credential = remote::load_credential(local, dest)
+        .map_err(|e| format!("cannot read the remote server credential: {e}"))?
+        .ok_or_else(|| format!(
+            "no credential is stored for {dest}; one stored for another server or other settings is not sent there. Run 'nokey remote login' in a terminal"
+        ))?;
+    // `load_credential` returns the kind of credential `dest.auth` names.
+    match (dest.kind, credential) {
+        #[cfg(feature = "remote-vault")]
+        (RemoteKind::Vault | RemoteKind::OpenBao, credential) => build_vault(dest, credential),
+        #[cfg(feature = "remote-aws-sm")]
+        (
+            RemoteKind::AwsSm,
+            remote::Credential::Aws {
+                access_key_id,
+                secret_access_key,
+                session_token,
+            },
+        ) => {
+            use nokey_provider::remote::{aws_sm::AwsSmProvider, sigv4::AwsCredentials};
+            let credentials = AwsCredentials {
+                access_key_id,
+                secret_access_key,
+                session_token,
+            };
+            let region = dest.region.as_deref().unwrap_or_default();
+            AwsSmProvider::new(&dest.address, region, &dest.prefix, credentials)
+                .map(|provider| Arc::new(provider) as Arc<dyn SecretProvider>)
+                .map_err(|e| format!("{dest}: {e}"))
+        }
+        _ => Err(format!("this nokey cannot use {dest}")),
+    }
+}
+
+#[cfg(feature = "remote-vault")]
+fn build_vault(
+    dest: &RemoteDestination,
+    credential: remote::Credential,
+) -> Result<Arc<dyn SecretProvider>, String> {
+    use nokey_core::remote::{Credential, RemoteAuth};
     use nokey_provider::remote::auth::{AppRoleAuth, Authenticator, TokenAuth};
     use nokey_provider::remote::vault::{Flavour, KvVersion, VaultKvConfig, VaultKvProvider};
 
-    let credential = remote::load_credential(local, dest)
-        .map_err(|e| format!("cannot read the remote server credential: {e}"))?;
     let auth: Arc<dyn Authenticator> = match (credential, &dest.auth) {
-        (Some(Credential::Token(token)), RemoteAuth::Token) => Arc::new(TokenAuth::new(token)),
-        (Some(Credential::AppRole { role_id, secret_id }), RemoteAuth::AppRole { mount }) => {
+        (Credential::Token(token), RemoteAuth::Token) => Arc::new(TokenAuth::new(token)),
+        (Credential::AppRole { role_id, secret_id }, RemoteAuth::AppRole { mount }) => {
             Arc::new(AppRoleAuth::new(mount, role_id, secret_id))
         }
-        _ => {
-            return Err(format!(
-                "no credential is stored for {dest}; one stored for another server or other settings is not sent there. Run 'nokey remote login' in a terminal"
-            ));
-        }
+        _ => return Err(format!("this nokey cannot use {dest}")),
     };
     let flavour = match dest.kind {
-        RemoteKind::Vault => Flavour::Vault,
         RemoteKind::OpenBao => Flavour::OpenBao,
+        _ => Flavour::Vault,
     };
     let mut cfg = VaultKvConfig::new(&dest.address, flavour);
     cfg.server_namespace.clone_from(&dest.namespace);
-    cfg.mount.clone_from(&dest.mount);
+    if let Some(mount) = &dest.mount {
+        cfg.mount.clone_from(mount);
+    }
     cfg.kv = match dest.kv_version {
-        1 => KvVersion::V1,
+        Some(1) => KvVersion::V1,
         _ => KvVersion::V2,
     };
     cfg.prefix.clone_from(&dest.prefix);
     cfg.ca_cert = dest.ca_cert.as_ref().map(|ca| ca.der.clone());
     let provider = VaultKvProvider::new(cfg, auth).map_err(|e| format!("{dest}: {e}"))?;
     Ok(Arc::new(provider))
-}
-
-#[cfg(not(feature = "remote-vault"))]
-fn build_remote(
-    _: &RemoteDestination,
-    _: &KeyringStore,
-) -> Result<Arc<dyn SecretProvider>, String> {
-    Err("this nokey was not built with remote servers".to_string())
 }
 
 /// Stands in for a remote server nokey will not talk to: every operation

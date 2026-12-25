@@ -1,5 +1,6 @@
-//! The `remote:` block of `config.yaml`: which Vault or OpenBao server holds
-//! the user secrets, and the approval that lets nokey talk to it.
+//! The `remote:` block of `config.yaml`: which Vault or OpenBao server, or
+//! which AWS Secrets Manager region, holds the user secrets, and the approval
+//! that lets nokey talk to it.
 //!
 //! `config.yaml` is a file any program running as the user can rewrite. If
 //! nokey followed an edited `address`, it would hand the server credential to
@@ -34,6 +35,7 @@ pub const CREDENTIAL_KEY: &str = "__nokey_remote_credential__";
 pub const DEFAULT_MOUNT: &str = "secret";
 pub const DEFAULT_PREFIX: &str = "nokey";
 const DEFAULT_APPROLE_MOUNT: &str = "approle";
+const SUPPORTED_TYPES: &str = "vault, openbao, aws-sm";
 const MAX_PATH_BYTES: usize = 256;
 /// More than any one PEM certificate needs.
 const MAX_CA_FILE_BYTES: u64 = 64 * 1024;
@@ -75,6 +77,8 @@ impl RemoteBlock {
 pub enum RemoteKind {
     Vault,
     OpenBao,
+    #[serde(rename = "aws-sm")]
+    AwsSm,
 }
 
 impl RemoteKind {
@@ -83,6 +87,7 @@ impl RemoteKind {
         match self {
             Self::Vault => "vault",
             Self::OpenBao => "openbao",
+            Self::AwsSm => "aws-sm",
         }
     }
 }
@@ -91,11 +96,20 @@ impl RemoteKind {
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum RemoteAuth {
     Token,
-    AppRole { mount: String },
+    AppRole {
+        mount: String,
+    },
+    /// AWS request signing with an access key.
+    SigV4,
 }
 
 /// A validated destination with every default filled in. This is what gets
 /// approved, and the provider is built from nothing else.
+///
+/// `mount` and `kv_version` are set for Vault and OpenBao only, `region` for
+/// AWS only. A field that is `None` for AWS is left out of the record, and
+/// `region` out of a Vault one, so a Vault record reads the same as before
+/// AWS existed and stays approved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemoteDestination {
@@ -103,14 +117,18 @@ pub struct RemoteDestination {
     pub kind: RemoteKind,
     pub address: String,
     pub namespace: Option<String>,
-    pub mount: String,
-    pub kv_version: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kv_version: Option<u8>,
     pub prefix: String,
     pub auth: RemoteAuth,
     /// Absent from the record when unset, so that records from before this
     /// setting existed still match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ca_cert: Option<CaCert>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 /// The one certificate authority the server certificate must chain to, in
@@ -131,8 +149,9 @@ pub struct CaCert {
     pub der: Vec<u8>,
 }
 
-const FIELDS: [&str; 9] = [
+const FIELDS: [&str; 10] = [
     "type",
+    "region",
     "address",
     "ca_cert",
     "namespace",
@@ -170,16 +189,42 @@ fn parse_block(block: &Value) -> Result<RemoteDestination, String> {
         Some(Value::String(s)) => Ok(Some(s.as_str())),
         Some(_) => Err(format!("remote.{field} must be text")),
     };
+    let set = |field: &str| !matches!(map.get(field), None | Some(Value::Null));
 
     let kind = match text("type")?.unwrap_or_default() {
         "vault" => RemoteKind::Vault,
         "openbao" => RemoteKind::OpenBao,
-        "" => return Err("remote.type is required (vault or openbao)".to_string()),
-        other if other.to_ascii_lowercase().starts_with("aws") => {
-            return Err("remote.type is not supported: nokey cannot sign AWS requests yet (supported: vault, openbao)".to_string());
+        "aws-sm" => {
+            if let Some(field) = VAULT_ONLY.iter().find(|field| set(field)) {
+                return Err(format!("remote.{field} does not apply to type: aws-sm"));
+            }
+            let region = check_region(text("region")?.unwrap_or_default())?;
+            let address = match text("address")? {
+                None => format!("https://secretsmanager.{region}.amazonaws.com"),
+                Some(raw) => check_address(raw).map_err(|e| format!("remote.address {e}"))?,
+            };
+            return Ok(RemoteDestination {
+                kind: RemoteKind::AwsSm,
+                address,
+                namespace: None,
+                mount: None,
+                kv_version: None,
+                prefix: check_path("prefix", text("prefix")?.unwrap_or(DEFAULT_PREFIX))?,
+                auth: RemoteAuth::SigV4,
+                ca_cert: None,
+                region: Some(region),
+            });
         }
-        _ => return Err("remote.type is not supported (supported: vault, openbao)".to_string()),
+        "" => return Err(format!("remote.type is required ({SUPPORTED_TYPES})")),
+        _ => {
+            return Err(format!(
+                "remote.type is not supported (supported: {SUPPORTED_TYPES})"
+            ));
+        }
     };
+    if set("region") {
+        return Err("remote.region applies only to type: aws-sm".to_string());
+    }
     let address = check_address(text("address")?.unwrap_or_default())
         .map_err(|e| format!("remote.address {e}"))?;
     let ca_cert = match text("ca_cert")? {
@@ -215,11 +260,15 @@ fn parse_block(block: &Value) -> Result<RemoteDestination, String> {
         kind,
         address,
         namespace,
-        mount: check_path("mount", text("mount")?.unwrap_or(DEFAULT_MOUNT))?,
-        kv_version,
+        mount: Some(check_path(
+            "mount",
+            text("mount")?.unwrap_or(DEFAULT_MOUNT),
+        )?),
+        kv_version: Some(kv_version),
         prefix: check_path("prefix", text("prefix")?.unwrap_or(DEFAULT_PREFIX))?,
         auth,
         ca_cert,
+        region: None,
     })
 }
 
@@ -253,35 +302,73 @@ fn read_ca_cert(path: &Path) -> Result<CaCert, String> {
     })
 }
 
+/// Settings that mean nothing to AWS. Ignoring one would approve a block that
+/// does not do what it says.
+const VAULT_ONLY: [&str; 6] = [
+    "ca_cert",
+    "namespace",
+    "mount",
+    "kv_version",
+    "auth",
+    "auth_mount",
+];
+
+/// A region becomes one label of the default address and part of every
+/// signature, so it is a single DNS label such as `eu-west-1`.
+fn check_region(raw: &str) -> Result<String, String> {
+    if raw.is_empty() {
+        return Err(
+            "remote.region is required for type: aws-sm, for example eu-west-1".to_string(),
+        );
+    }
+    let label = raw.len() <= 32
+        && raw.starts_with(|c: char| c.is_ascii_lowercase())
+        && raw.ends_with(|c: char| c.is_ascii_alphanumeric())
+        && raw
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !label {
+        return Err(
+            "remote.region is not a region name: lower-case letters, digits and hyphens, for example eu-west-1"
+                .to_string(),
+        );
+    }
+    Ok(raw.to_string())
+}
+
 impl RemoteDestination {
     /// The destination's `config.yaml` names and values, for the approval
     /// screen.
     #[must_use]
     pub fn describe(&self) -> Vec<(&'static str, String)> {
-        let mut lines = vec![
-            ("remote.type", self.kind.as_str().to_string()),
-            ("remote.address", self.address.clone()),
-            (
-                "remote.ca_cert",
-                self.ca_cert.as_ref().map_or_else(
-                    || "(none: public certificate authorities)".into(),
-                    |ca| format!("SHA-256 {}", ca.sha256),
-                ),
-            ),
-            (
-                "remote.namespace",
-                self.namespace.clone().unwrap_or_else(|| "(none)".into()),
-            ),
-            ("remote.mount", self.mount.clone()),
-            ("remote.kv_version", self.kv_version.to_string()),
-            ("remote.prefix", self.prefix.clone()),
-        ];
+        let mut lines = vec![("remote.type", self.kind.as_str().to_string())];
+        if let Some(region) = &self.region {
+            lines.push(("remote.region", region.clone()));
+        }
+        lines.push(("remote.address", self.address.clone()));
+        if self.kind != RemoteKind::AwsSm {
+            let ca_cert = self.ca_cert.as_ref().map_or_else(
+                || "(none: public certificate authorities)".into(),
+                |ca| format!("SHA-256 {}", ca.sha256),
+            );
+            lines.push(("remote.ca_cert", ca_cert));
+            let namespace = self.namespace.clone().unwrap_or_else(|| "(none)".into());
+            lines.push(("remote.namespace", namespace));
+        }
+        if let Some(mount) = &self.mount {
+            lines.push(("remote.mount", mount.clone()));
+        }
+        if let Some(kv_version) = self.kv_version {
+            lines.push(("remote.kv_version", kv_version.to_string()));
+        }
+        lines.push(("remote.prefix", self.prefix.clone()));
         match &self.auth {
             RemoteAuth::Token => lines.push(("remote.auth", "token".into())),
             RemoteAuth::AppRole { mount } => {
                 lines.push(("remote.auth", "approle".into()));
                 lines.push(("remote.auth_mount", mount.clone()));
             }
+            RemoteAuth::SigV4 => {}
         }
         lines
     }
@@ -302,17 +389,20 @@ impl RemoteDestination {
 impl std::fmt::Display for RemoteDestination {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} at {}", self.kind.as_str(), self.address)?;
+        if let Some(region) = &self.region {
+            write!(f, ", region {region}")?;
+        }
         if let Some(ns) = &self.namespace {
             write!(f, ", namespace {ns}")?;
         }
-        write!(
-            f,
-            ", mount {} (KV v{}), prefix {}",
-            self.mount, self.kv_version, self.prefix
-        )?;
+        if let (Some(mount), Some(kv_version)) = (&self.mount, self.kv_version) {
+            write!(f, ", mount {mount} (KV v{kv_version})")?;
+        }
+        write!(f, ", prefix {}", self.prefix)?;
         match &self.auth {
             RemoteAuth::Token => f.write_str(", token auth")?,
             RemoteAuth::AppRole { mount } => write!(f, ", approle auth at {mount}")?,
+            RemoteAuth::SigV4 => {}
         }
         match &self.ca_cert {
             Some(ca) => write!(f, ", CA certificate SHA-256 {}", ca.sha256),
@@ -408,17 +498,26 @@ pub enum Credential {
         role_id: Zeroizing<String>,
         secret_id: Zeroizing<String>,
     },
+    /// An AWS access key. Temporary keys come with a session token.
+    Aws {
+        access_key_id: Zeroizing<String>,
+        secret_access_key: Zeroizing<String>,
+        session_token: Option<Zeroizing<String>>,
+    },
 }
 
 /// The stored form of a [`Credential`]. One item holds both the secret and
 /// the destination, so a crash cannot leave one with the other's partner.
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 struct StoredCredential<S> {
     /// The [`RemoteDestination`] record the credential was stored for.
     destination: String,
     token: Option<S>,
     role_id: Option<S>,
     secret_id: Option<S>,
+    access_key_id: Option<S>,
+    secret_access_key: Option<S>,
+    session_token: Option<S>,
 }
 
 /// Stores `credential` for `dest` and no other server.
@@ -427,18 +526,26 @@ pub fn store_credential(
     dest: &RemoteDestination,
     credential: &Credential,
 ) -> Result<(), StoreError> {
-    let (token, role_id, secret_id) = match credential {
-        Credential::Token(token) => (Some(token.as_str()), None, None),
-        Credential::AppRole { role_id, secret_id } => {
-            (None, Some(role_id.as_str()), Some(secret_id.as_str()))
-        }
-    };
-    let item = StoredCredential {
+    let mut item = StoredCredential {
         destination: dest.record()?,
-        token,
-        role_id,
-        secret_id,
+        ..StoredCredential::<&str>::default()
     };
+    match credential {
+        Credential::Token(token) => item.token = Some(token),
+        Credential::AppRole { role_id, secret_id } => {
+            item.role_id = Some(role_id);
+            item.secret_id = Some(secret_id);
+        }
+        Credential::Aws {
+            access_key_id,
+            secret_access_key,
+            session_token,
+        } => {
+            item.access_key_id = Some(access_key_id);
+            item.secret_access_key = Some(secret_access_key);
+            item.session_token = session_token.as_ref().map(|token| token.as_str());
+        }
+    }
     let json = serde_json::to_string(&item)
         .map(Zeroizing::new)
         .map_err(|_| StoreError::Backend("encode the credential".to_string()))?;
@@ -459,21 +566,39 @@ pub fn load_credential(
     // The parser's own message could repeat the credential.
     let item: StoredCredential<String> = serde_json::from_str(&json)
         .map_err(|_| StoreError::Backend("the stored credential is not readable".to_string()))?;
-    let secret = |s: Option<String>| s.map(Zeroizing::new);
-    let (token, role_id, secret_id) = (
-        secret(item.token),
-        secret(item.role_id),
-        secret(item.secret_id),
-    );
+    let [
+        token,
+        role_id,
+        secret_id,
+        access_key_id,
+        secret_access_key,
+        session_token,
+    ] = [
+        item.token,
+        item.role_id,
+        item.secret_id,
+        item.access_key_id,
+        item.secret_access_key,
+        item.session_token,
+    ]
+    .map(|s| s.map(Zeroizing::new));
     if item.destination != dest.record()? {
         return Ok(None);
     }
-    Ok(match (&dest.auth, token, role_id, secret_id) {
-        (RemoteAuth::Token, Some(token), _, _) => Some(Credential::Token(token)),
-        (RemoteAuth::AppRole { .. }, _, Some(role_id), Some(secret_id)) => {
-            Some(Credential::AppRole { role_id, secret_id })
+    Ok(match &dest.auth {
+        RemoteAuth::Token => token.map(Credential::Token),
+        RemoteAuth::AppRole { .. } => role_id
+            .zip(secret_id)
+            .map(|(role_id, secret_id)| Credential::AppRole { role_id, secret_id }),
+        RemoteAuth::SigV4 => {
+            access_key_id
+                .zip(secret_access_key)
+                .map(|(access_key_id, secret_access_key)| Credential::Aws {
+                    access_key_id,
+                    secret_access_key,
+                    session_token,
+                })
         }
-        _ => None,
     })
 }
 
@@ -553,11 +678,12 @@ mod tests {
                 kind: RemoteKind::OpenBao,
                 address: "https://bao.example.com:8200".into(),
                 namespace: None,
-                mount: "secret".into(),
-                kv_version: 2,
+                mount: Some("secret".into()),
+                kv_version: Some(2),
                 prefix: "nokey".into(),
                 auth: RemoteAuth::Token,
                 ca_cert: None,
+                region: None,
             }
         );
     }
@@ -666,11 +792,121 @@ mod tests {
             assert!(err.contains(want), "{extra}: {err}");
             assert!(!err.contains("fake-token-value"), "{err}");
         }
-        for kind in ["aws", "aws-sm", "AWS"] {
+        for kind in ["aws", "AWS-SM", "consul"] {
             let err = resolve(&format!("remote:\n  type: {kind}\n")).unwrap_err();
-            assert!(err.contains("not supported"), "{err}");
-            assert!(err.contains("sign AWS requests"), "{err}");
+            assert!(
+                err.contains("not supported (supported: vault, openbao, aws-sm)"),
+                "{err}"
+            );
         }
+    }
+
+    #[test]
+    fn aws_block_names_a_region_and_gets_its_address() {
+        let dest = resolve("remote:\n  type: aws-sm\n  region: eu-west-1\n").unwrap();
+        assert_eq!(
+            dest,
+            RemoteDestination {
+                kind: RemoteKind::AwsSm,
+                address: "https://secretsmanager.eu-west-1.amazonaws.com".into(),
+                namespace: None,
+                mount: None,
+                kv_version: None,
+                prefix: "nokey".into(),
+                auth: RemoteAuth::SigV4,
+                ca_cert: None,
+                region: Some("eu-west-1".into()),
+            }
+        );
+        assert_eq!(
+            dest.to_string(),
+            "aws-sm at https://secretsmanager.eu-west-1.amazonaws.com, region eu-west-1, prefix nokey"
+        );
+        let names: Vec<&str> = dest.describe().iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                "remote.type",
+                "remote.region",
+                "remote.address",
+                "remote.prefix"
+            ]
+        );
+
+        let own = resolve(
+            "remote:\n  type: aws-sm\n  region: us-gov-west-1\n  address: http://127.0.0.1:4566/\n  prefix: team/nokey\n",
+        )
+        .unwrap();
+        assert_eq!(own.address, "http://127.0.0.1:4566");
+        assert!(own.is_cleartext());
+        assert_eq!(own.prefix, "team/nokey");
+    }
+
+    #[test]
+    fn aws_block_refuses_bad_regions_and_vault_settings() {
+        let base = "remote:\n  type: aws-sm\n";
+        for region in [
+            "",
+            "EU-WEST-1",
+            "eu-west-1.evil.example",
+            "eu-west-1/x",
+            "-eu",
+            "eu-",
+            "1eu",
+            "eu west",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ] {
+            let err = resolve(&format!("{base}  region: {region:?}\n")).unwrap_err();
+            assert!(err.contains("remote.region"), "{region}: {err}");
+        }
+        for (extra, want) in [
+            ("  ca_cert: /ca.pem\n", "remote.ca_cert does not apply"),
+            ("  namespace: n\n", "remote.namespace does not apply"),
+            ("  mount: m\n", "remote.mount does not apply"),
+            ("  kv_version: 2\n", "remote.kv_version does not apply"),
+            ("  auth: token\n", "remote.auth does not apply"),
+            ("  auth_mount: a\n", "remote.auth_mount does not apply"),
+            ("  address: http://aws.example.com\n", "must use https"),
+            ("  prefix: ../x\n", "remote.prefix"),
+            ("  secret_access_key: fake-token-value\n", "unknown setting"),
+        ] {
+            let err = resolve(&format!("{base}  region: eu-west-1\n{extra}")).unwrap_err();
+            assert!(err.contains(want), "{extra}: {err}");
+            assert!(!err.contains("fake-token-value"), "{err}");
+        }
+        let err = resolve(
+            "remote:\n  type: vault\n  address: https://v.example.com\n  region: eu-west-1\n",
+        )
+        .unwrap_err();
+        assert!(err.contains("applies only to type: aws-sm"), "{err}");
+    }
+
+    /// An approval is the record's text. A Vault block approved by a version
+    /// without AWS must still match, or every user would have to re-approve.
+    #[test]
+    fn vault_records_read_as_they_did_before_aws() {
+        let dest = resolve("remote:\n  type: vault\n  address: https://v.example.com\n").unwrap();
+        assert_eq!(
+            dest.record().unwrap(),
+            r#"{"type":"vault","address":"https://v.example.com","namespace":null,"mount":"secret","kv_version":2,"prefix":"nokey","auth":"token"}"#
+        );
+        let dest = resolve("remote:\n  type: aws-sm\n  region: eu-west-1\n").unwrap();
+        let record = dest.record().unwrap();
+        assert_eq!(
+            record,
+            r#"{"type":"aws-sm","address":"https://secretsmanager.eu-west-1.amazonaws.com","namespace":null,"prefix":"nokey","auth":"sigv4","region":"eu-west-1"}"#
+        );
+        assert_eq!(describe_record(Some(&record)), dest.to_string());
+        for changed in ["region: eu-west-2", "region: eu-west-1\n  prefix: p"] {
+            let other = resolve(&format!("remote:\n  type: aws-sm\n  {changed}\n")).unwrap();
+            assert!(
+                !matches_record(Some(&other), Some(&record)).unwrap(),
+                "{changed}"
+            );
+        }
+        let own =
+            "remote:\n  type: aws-sm\n  region: eu-west-1\n  address: https://sm.example.com\n";
+        assert!(!matches_record(Some(&resolve(own).unwrap()), Some(&record)).unwrap());
     }
 
     /// The lenient loader must not turn an unreadable block into no block.
@@ -821,6 +1057,19 @@ mod tests {
             ("remote: [Hunter2]\n".into(), "remote"),
             ("remote:\n  type: Hunter2\n".into(), "remote.type"),
             ("remote:\n  type: aws-Hunter2\n".into(), "remote.type"),
+            (
+                "remote:\n  type: aws-sm\n  region: Hunter2\n".into(),
+                "remote.region",
+            ),
+            (
+                "remote:\n  type: aws-sm\n  region: [Hunter2]\n".into(),
+                "remote.region",
+            ),
+            (
+                "remote:\n  type: aws-sm\n  region: eu-west-1\n  mount: Hunter2\n".into(),
+                "remote.mount",
+            ),
+            (format!("{base}  region: Hunter2\n"), "remote.region"),
             ("remote:\n  type: [Hunter2]\n".into(), "remote.type"),
             (
                 format!("{base}  kv_version: Hunter2\n"),
@@ -904,6 +1153,26 @@ mod tests {
         ));
         assert!(load_credential(&kv, &other_mount).unwrap().is_none());
         assert!(load_credential(&kv, &token).unwrap().is_none());
+
+        let aws = resolve("remote:\n  type: aws-sm\n  region: eu-west-1\n").unwrap();
+        for session_token in [None, Some(secret("fake-session"))] {
+            let key = Credential::Aws {
+                access_key_id: secret("fake-key-id"),
+                secret_access_key: secret("fake-secret-key"),
+                session_token: session_token.clone(),
+            };
+            store_credential(&kv, &aws, &key).unwrap();
+            assert!(matches!(
+                load_credential(&kv, &aws).unwrap(),
+                Some(Credential::Aws { access_key_id, secret_access_key, session_token: got })
+                    if access_key_id.as_str() == "fake-key-id"
+                        && secret_access_key.as_str() == "fake-secret-key"
+                        && got == session_token
+            ));
+        }
+        assert!(load_credential(&kv, &approle).unwrap().is_none());
+        let other_region = resolve("remote:\n  type: aws-sm\n  region: eu-west-2\n").unwrap();
+        assert!(load_credential(&kv, &other_region).unwrap().is_none());
 
         // An unreadable item is an error that does not repeat it.
         kv.set_internal(CREDENTIAL_KEY, "\"fake-secret\"").unwrap();

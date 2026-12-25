@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a source build with the `remote-vault` cargo feature. The feature is now on
   by default, so `cargo install` and `make build` include it too; build with
   `--no-default-features` to leave it out.
+- Source builds only, and not yet tested against AWS itself: with the
+  `remote-aws-sm` cargo feature, `remote.type: aws-sm` and `remote.region` in
+  `config.yaml` keep user secrets in AWS Secrets Manager. nokey now signs its
+  requests (Signature Version 4). `nokey remote login` stores an access key,
+  with the session token of a temporary one, in the local keyring, and
+  `nokey config approve` covers the region, address and prefix. Release builds
+  do not include it.
 - The audit log flags requests nokey refused: denied by policy, blocked by the
   proxy, or not approved. `nokey audit list` and `nokey audit export` take
   `--flagged` to show only those, JSON output has a `flag` field and CSV a last
