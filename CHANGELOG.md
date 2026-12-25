@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nokey status` counts the requests refused in the last 7 days
   (`audit_flagged_7d` in JSON), and warns when the audit log can't be read or
   was damaged or changed outside nokey.
+- Linux: you can approve MCP requests at the machine. After you accept the
+  client's prompt, a pinentry dialog shows the request and asks for your nokey
+  PIN. It needs a graphical session, a PIN and a graphical pinentry; without
+  them nokey refuses as before. Windows still refuses.
 
 ### Changed
 - The MCP server logs a policy denial as `mcp:exec:policy_deny` or

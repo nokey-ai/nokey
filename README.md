@@ -763,7 +763,9 @@ In the client's prompt, **Accept** approves the request and **Decline** or Cance
 
 The dialog repeats what you are approving, because the client can't answer or hide it. It shows the command, its arguments, directory, extra environment and stdin (shortened), and a token's scope. It says **for the rest of this session** if you ticked the checkbox described below. Read it before you touch the sensor.
 
-Linux, Windows and sessions without a GUI don't have that dialog, so nokey denies MCP access that needs approval there. Use `approval: never` rules for what may run without a prompt.
+On Linux the dialog is a pinentry window that shows the same request and asks for your nokey PIN. It needs a graphical session, a PIN (`nokey auth setup`) and a graphical pinentry such as `pinentry-gnome3` or `pinentry-qt`, which most desktops install with GnuPG. nokey runs pinentry only from the system's own directories, without the environment of the program that started the server, and refuses the request after 2 minutes without an answer. A wrong PIN counts towards the PIN lockout. The PIN is what the agent lacks: don't type it anywhere the agent can read.
+
+Windows, and sessions without a GUI, don't have a dialog, so nokey denies MCP access that needs approval there. Use `approval: never` rules for what may run without a prompt.
 
 Prompts for `exec` and `exec_with_secrets` also have an optional **Don't ask again this session** checkbox. If you tick it and accept, that command may use those secrets, or fewer, for the rest of the MCP session. The session ends when the client closes or reconnects the server. A different command, or a secret you haven't approved for that command, still prompts. A remembered approval replaces only the prompt. Policy denies and `token_required` still apply, and `rename_secret` and `mint_token` always prompt.
 
