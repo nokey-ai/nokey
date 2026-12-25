@@ -207,6 +207,8 @@ struct Harness {
     stderr: SharedBuf,
     stdout_budget: Option<usize>,
     stderr_budget: Option<usize>,
+    /// Stands in for the system's syslog socket.
+    syslog_socket: Option<std::path::PathBuf>,
 }
 
 impl Harness {
@@ -223,6 +225,7 @@ impl Harness {
             stderr: SharedBuf::default(),
             stdout_budget: None,
             stderr_budget: None,
+            syslog_socket: None,
         }
     }
 
@@ -281,7 +284,10 @@ impl Harness {
         );
         let mut deps = RuntimeDeps::production();
         deps.config_dir = Some(self.dir.path().to_path_buf());
-        deps.audit_ctx = Arc::new(AuditContext::new());
+        deps.audit_ctx = Arc::new(match &self.syslog_socket {
+            Some(socket) => AuditContext::with_syslog_socket(socket.clone()),
+            None => AuditContext::new(),
+        });
         deps.env_backend = Some(None);
         deps.stdout = Box::new(BudgetWriter {
             inner: self.stdout.clone(),
@@ -1681,4 +1687,161 @@ fn exec_prompt_and_policy_output_write_failures_fail_closed() {
             .unwrap_err()
             .is_not_found()
     );
+}
+
+// ---------------------------------------------------------------------------
+// audit copy to syslog
+// ---------------------------------------------------------------------------
+
+#[cfg(unix)]
+mod audit_copy {
+    use std::os::unix::net::UnixDatagram;
+
+    use super::*;
+
+    const COPY_ON: &str = "audit:\n  enabled: true\n  copy: syslog\n";
+
+    /// A harness with the copy on, and the socket its copies arrive at.
+    fn harness() -> (Harness, UnixDatagram) {
+        let mut h = Harness::new();
+        h.write_config(COPY_ON);
+        let socket = h.path("log.sock");
+        let logger = UnixDatagram::bind(&socket).unwrap();
+        logger.set_nonblocking(true).unwrap();
+        h.syslog_socket = Some(socket);
+        (h, logger)
+    }
+
+    /// The copies received since the last call.
+    fn received(logger: &UnixDatagram) -> Vec<Value> {
+        let mut buf = vec![0u8; 16 * 1024];
+        let mut copies = Vec::new();
+        while let Ok(n) = logger.recv(&mut buf) {
+            let line = std::str::from_utf8(&buf[..n]).unwrap();
+            let (_, json) = line.split_once(": ").unwrap();
+            copies.push(serde_json::from_str(json).unwrap());
+        }
+        copies
+    }
+
+    fn status(h: &mut Harness) -> Value {
+        let (code, out, err) = h.run(&["status", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str(&out).unwrap()
+    }
+
+    fn copy_check(v: &Value) -> &Value {
+        v["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "audit copy")
+            .unwrap_or_else(|| panic!("no audit copy check in {v}"))
+    }
+
+    #[test]
+    fn entries_are_copied_and_only_an_approval_turns_the_copy_off() {
+        let (mut h, logger) = harness();
+        fs::write(h.path("policies.yaml"), ECHO_POLICY).unwrap();
+        assert_eq!(h.run(&["policy", "approve"]).0, 0);
+        let copies = received(&logger);
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        assert_eq!(copies[0]["operation"], "policy:approve");
+        assert_eq!(copies[0]["seq"], 1);
+
+        // On in the file alone, an edit can still turn it off.
+        let v = status(&mut h);
+        assert_eq!(v["audit_copy"], "syslog");
+        assert_eq!(copy_check(&v)["level"], "WARN", "{v}");
+        assert!(
+            copy_check(&v)["detail"]
+                .as_str()
+                .unwrap()
+                .contains("not approved"),
+            "{v}"
+        );
+
+        let (code, _, err) = h.run(&["config", "approve"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("audit.copy: syslog"), "{err}");
+        assert_eq!(received(&logger)[0]["operation"], "config:approve");
+        let v = status(&mut h);
+        assert_eq!(copy_check(&v)["level"], "OK", "{v}");
+
+        // The edit is ignored, and entries keep arriving.
+        h.write_config("audit:\n  enabled: true\n");
+        let (code, out, err) = h.run(&["status", "--json"]);
+        assert_eq!(code, 0);
+        assert!(
+            err.contains("looser than the approved config for audit.copy"),
+            "{err}"
+        );
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["audit_copy"], "syslog");
+        fs::write(h.path("policies.yaml"), format!("{ECHO_POLICY}# edit\n")).unwrap();
+        assert_eq!(h.run(&["policy", "approve"]).0, 0);
+        assert_eq!(received(&logger)[0]["operation"], "policy:approve");
+
+        // Approving the edit is the last entry that is copied.
+        let (code, _, err) = h.run(&["config", "approve"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("audit.copy: none  (looser than now)"), "{err}");
+        let copies = received(&logger);
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        assert_eq!(copies[0]["operation"], "config:approve");
+
+        let v = status(&mut h);
+        assert!(v.get("audit_copy").is_none(), "{v}");
+        fs::write(h.path("policies.yaml"), ECHO_POLICY).unwrap();
+        assert_eq!(h.run(&["policy", "approve"]).0, 0);
+        assert!(received(&logger).is_empty());
+    }
+
+    #[test]
+    fn logger_that_is_gone_warns_and_keeps_the_log_from_being_cleared() {
+        let (mut h, logger) = harness();
+        drop(logger);
+        fs::remove_file(h.path("log.sock")).unwrap();
+
+        // The command goes ahead, and its entry is in the log.
+        fs::write(h.path("policies.yaml"), ECHO_POLICY).unwrap();
+        let (code, _, err) = h.run(&["policy", "approve"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            err.contains(
+                "Warning: audit entry recorded without its copy: failed to send to syslog"
+            ),
+            "{err}"
+        );
+        let (_, out, _) = h.run(&["audit", "list"]);
+        assert!(out.contains("Operation: policy:approve"), "{out}");
+
+        let v = status(&mut h);
+        assert_eq!(copy_check(&v)["level"], "WARN", "{v}");
+        assert!(
+            copy_check(&v)["detail"]
+                .as_str()
+                .unwrap()
+                .contains("syslog is not taking entries"),
+            "{v}"
+        );
+
+        let (code, out, err) = h.run(&["audit", "clear"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("audit log not cleared"), "{err}");
+        assert!(!out.contains("cleared successfully"));
+        assert!(h.path("audit.log").exists());
+
+        // With the logger back, the clearing is copied and then done.
+        let logger = UnixDatagram::bind(h.path("log.sock")).unwrap();
+        logger.set_nonblocking(true).unwrap();
+        let (code, out, err) = h.run(&["audit", "clear"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("cleared successfully"));
+        assert!(!h.path("audit.log").exists());
+        let copies = received(&logger);
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        assert_eq!(copies[0]["operation"], "audit:clear");
+        assert_eq!(copies[0]["seq"], 0);
+    }
 }

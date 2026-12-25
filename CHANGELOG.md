@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nokey status` counts the requests refused in the last 7 days
   (`audit_flagged_7d` in JSON), and warns when the audit log can't be read or
   was damaged or changed outside nokey.
+- `audit.copy: syslog` sends a copy of each audit entry to the system log
+  (journald or syslogd), which a program running as you can't delete. The copy
+  has the timestamp, operation, flag and secret names, and leaves out the
+  command line and error message. Turning it off needs `nokey config approve`,
+  `nokey audit clear` is copied before it clears, and `nokey status` warns when
+  the copy isn't approved or the logger can't be reached. Not available on
+  Windows.
 - Proxy rules can be limited to part of a host's API with `methods` and
   `paths`, for example `methods: [GET]` and `paths: ["/v1/models/**"]`. The
   proxy answers any other request to that host with `403` and doesn't send it,

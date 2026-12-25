@@ -27,7 +27,7 @@ pub enum ConfigCommands {
     Validate(ConfigValidateArgs),
     /// Approve the security settings in config.yaml as they are now
     #[command(
-        long_about = "config.yaml is a file any program running as you can edit, so an edit can\nonly tighten its security settings: audit.enabled, audit.max_entries,\naudit.retention_days, auth.session_ttl, auth.auto_mint_token,\nredact_by_default and require_auth. A looser value is ignored, with a\nwarning, until you approve it here.\n\nThe remote block decides which server gets your credential and supplies your\nsecrets. nokey refuses to read or write secrets while the block differs in any\nway from the one approved here, and also after an approved block is removed.\n\nShows those settings, asks you to confirm with Touch ID, the login password\nor your PIN, and records them in the keyring."
+        long_about = "config.yaml is a file any program running as you can edit, so an edit can\nonly tighten its security settings: audit.enabled, audit.max_entries,\naudit.retention_days, audit.copy, auth.session_ttl, auth.auto_mint_token,\nredact_by_default and require_auth. A looser value is ignored, with a\nwarning, until you approve it here.\n\nThe remote block decides which server gets your credential and supplies your\nsecrets. nokey refuses to read or write secrets while the block differs in any\nway from the one approved here, and also after an approved block is removed.\n\nShows those settings, asks you to confirm with Touch ID, the login password\nor your PIN, and records them in the keyring."
     )]
     Approve,
 }
@@ -156,7 +156,12 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
         .map_err(|e| app.refused(&store, "config:approve", &path, &[], e, deps))?;
     floor::store(&store, &proposed)?;
     remote::approve(&store, dest.as_ref())?;
-    app.record_audit(
+    // Log under the settings approved until now, so that an approval that
+    // turns the audit log or its copy off is itself still logged and copied.
+    let mut before = app.config.clone();
+    current.apply(&mut before);
+    app.record_audit_under(
+        &before.audit,
         &store,
         AuditEvent {
             op: "config:approve",
@@ -172,7 +177,7 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
     Ok(())
 }
 
-fn describe(floor: &ConfigFloor) -> [(&'static str, String); 7] {
+fn describe(floor: &ConfigFloor) -> [(&'static str, String); 8] {
     let ttl = if floor.session_ttl.is_empty() {
         "15m (default)".to_string()
     } else {
@@ -185,6 +190,7 @@ fn describe(floor: &ConfigFloor) -> [(&'static str, String); 7] {
             "audit.retention_days",
             floor.audit_retention_days.to_string(),
         ),
+        ("audit.copy", floor.audit_copy.as_str().to_string()),
         ("auth.session_ttl", ttl),
         ("auth.auto_mint_token", floor.auto_mint_token.to_string()),
         ("redact_by_default", floor.redact_by_default.to_string()),

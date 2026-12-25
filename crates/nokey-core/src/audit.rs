@@ -1,6 +1,6 @@
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead as _, BufReader, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use base64::Engine as _;
@@ -17,12 +17,14 @@ use tempfile::Builder;
 use thiserror::Error;
 use zeroize::{Zeroize as _, Zeroizing};
 
-use crate::config;
+use crate::config::{self, AuditConfig, AuditCopy};
 use crate::filelock::FileLockGuard;
 use crate::trust::InternalKvStore;
 
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+
+mod syslog;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -79,6 +81,14 @@ pub enum AuditError {
     /// Cryptographic encryption/decryption error.
     #[error("{0}")]
     Crypto(String),
+
+    /// The second copy was not sent. A recorded entry is in `audit.log`.
+    #[error("failed to send to {destination}: {source}")]
+    Copy {
+        destination: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
@@ -436,6 +446,8 @@ fn csv_escape(s: &str) -> String {
 pub struct AuditContext {
     cached_enc_key: Mutex<Option<Zeroizing<[u8; 32]>>>,
     record_mu: Mutex<()>,
+    /// Stands in for the system's syslog socket in tests.
+    syslog_socket: Option<PathBuf>,
 }
 
 impl AuditContext {
@@ -443,6 +455,16 @@ impl AuditContext {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates a context that sends syslog copies to `socket` instead of the
+    /// system's syslog socket. For tests.
+    #[must_use]
+    pub fn with_syslog_socket(socket: PathBuf) -> Self {
+        Self {
+            syslog_socket: Some(socket),
+            ..Self::default()
+        }
     }
 
     /// Clears the in-process cached encryption key.
@@ -490,6 +512,64 @@ impl AuditContext {
         max_entries: i64,
         retention_days: i64,
     ) -> Result<(), AuditError> {
+        self.append(store, dir, entry, max_entries, retention_days)
+            .map(drop)
+    }
+
+    /// Appends `entry` as [`Self::record_in`] does, then sends the copy that
+    /// `cfg.copy` asks for. A copy that fails is an [`AuditError::Copy`]; the
+    /// entry is in the log all the same.
+    pub fn record_with(
+        &self,
+        store: &dyn InternalKvStore,
+        dir: &Path,
+        entry: &AuditEntry,
+        cfg: &AuditConfig,
+    ) -> Result<(), AuditError> {
+        let head = self.append(store, dir, entry, cfg.max_entries, cfg.retention_days)?;
+        self.send_copy(cfg.copy, entry, &head)
+    }
+
+    /// Sends the copy of `entry` that `copy` asks for. `head` is the chain
+    /// head after the entry was appended, or the default for an event that
+    /// has no line in the log.
+    pub fn send_copy(
+        &self,
+        copy: AuditCopy,
+        entry: &AuditEntry,
+        head: &ChainHead,
+    ) -> Result<(), AuditError> {
+        match copy {
+            AuditCopy::None => Ok(()),
+            AuditCopy::Syslog => {
+                let line = syslog::line(entry, head).map_err(|e| AuditError::Json {
+                    context: "failed to serialize audit copy",
+                    source: e,
+                })?;
+                syslog::send(self.syslog_socket.as_deref(), &line).map_err(|e| AuditError::Copy {
+                    destination: copy.as_str(),
+                    source: e,
+                })
+            }
+        }
+    }
+
+    /// Checks that the destination of `copy` can take entries now.
+    pub fn check_copy(&self, copy: AuditCopy) -> std::io::Result<()> {
+        match copy {
+            AuditCopy::None => Ok(()),
+            AuditCopy::Syslog => syslog::probe(self.syslog_socket.as_deref()),
+        }
+    }
+
+    fn append(
+        &self,
+        store: &dyn InternalKvStore,
+        dir: &Path,
+        entry: &AuditEntry,
+        max_entries: i64,
+        retention_days: i64,
+    ) -> Result<ChainHead, AuditError> {
         let _record_guard = self.record_mu.lock().expect("audit record mutex poisoned");
 
         // Fetch key before taking the cross-process file lock so a slow keychain prompt
@@ -564,7 +644,8 @@ impl AuditContext {
         head.hmac = new_hmac;
         head.count += 1;
 
-        save_chain_head(&ch_path, &head)
+        save_chain_head(&ch_path, &head)?;
+        Ok(head)
     }
 
     /// Removes `audit.log`, `chain_head.json`, and any legacy keyring audit keys.
@@ -2284,6 +2365,191 @@ mod tests {
                 .unwrap_err()
                 .is_not_found()
         );
+    }
+
+    #[cfg(unix)]
+    mod syslog_copy {
+        use std::os::unix::net::UnixDatagram;
+        use std::time::{Duration, Instant};
+
+        use super::*;
+
+        const SYSLOG: AuditConfig = AuditConfig {
+            enabled: true,
+            max_entries: 1000,
+            retention_days: 0,
+            copy: AuditCopy::Syslog,
+        };
+
+        /// A socket standing in for the system logger, and a context that
+        /// sends to it.
+        fn logger(dir: &Path) -> (UnixDatagram, AuditContext) {
+            let path = dir.join("log.sock");
+            let sock = UnixDatagram::bind(&path).unwrap();
+            sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            (sock, AuditContext::with_syslog_socket(path))
+        }
+
+        fn receive(sock: &UnixDatagram) -> String {
+            let mut buf = vec![0u8; 16 * 1024];
+            let n = sock.recv(&mut buf).unwrap();
+            String::from_utf8(buf[..n].to_vec()).unwrap()
+        }
+
+        /// Splits a received line into its header and its JSON fields.
+        fn parse(line: &str) -> (&str, serde_json::Value) {
+            let (header, json) = line.split_once(": ").unwrap();
+            (header, serde_json::from_str(json).unwrap())
+        }
+
+        #[test]
+        fn each_entry_is_copied_with_its_place_in_the_chain() {
+            let dir = TempDir::new().unwrap();
+            let (sock, ctx) = logger(dir.path());
+            let store = MemKv::new();
+            let log_dir = dir.path().join("audit");
+
+            for i in 1..=2 {
+                let entry = entry_at(&format!("cmd-{i}"), Utc::now());
+                ctx.record_with(&store, &log_dir, &entry, &SYSLOG).unwrap();
+
+                let line = receive(&sock);
+                let (header, copy) = parse(&line);
+                assert!(header.starts_with("<85>"), "{line}");
+                assert!(
+                    header.ends_with(&format!(" nokey[{}]", std::process::id())),
+                    "{line}"
+                );
+                let head = load_chain_head(&log_dir.join(CHAIN_HEAD_FILE_NAME)).unwrap();
+                assert_eq!(copy["seq"], i);
+                assert_eq!(copy["hmac"], head.hmac);
+                assert_eq!(
+                    copy["timestamp"],
+                    serde_json::to_value(entry.timestamp).unwrap()
+                );
+                assert_eq!(copy["operation"], "exec");
+                assert_eq!(copy["success"], true);
+                assert_eq!(copy["secret_names"], serde_json::json!(["K"]));
+                assert!(copy.get("flag").is_none(), "{line}");
+            }
+            assert_eq!(ctx.load_in(&store, &log_dir).unwrap().entries.len(), 2);
+        }
+
+        #[test]
+        fn copy_leaves_out_free_text_and_cannot_forge_a_line() {
+            let dir = TempDir::new().unwrap();
+            let (sock, ctx) = logger(dir.path());
+            let mut entry = AuditEntry::new(
+                "exec:policy_deny\n<85>forged",
+                "curl -H 'Authorization: Bearer hunter2'",
+                "pin",
+                vec!["API_KEY".to_string()],
+                false,
+                "refused: hunter2",
+            );
+            entry.user = "eve\nroot".to_string();
+            ctx.record_with(&MemKv::new(), dir.path(), &entry, &SYSLOG)
+                .unwrap();
+
+            let line = receive(&sock);
+            assert!(!line.contains("hunter2"), "{line}");
+            assert!(!line.contains("curl"), "{line}");
+            assert!(!line.contains('\n'), "{line}");
+            let (_, copy) = parse(&line);
+            assert_eq!(copy["user"], "eve\nroot");
+            assert!(copy.get("command").is_none() && copy.get("error").is_none());
+        }
+
+        #[test]
+        fn refused_request_is_copied_with_its_flag_as_a_warning() {
+            let dir = TempDir::new().unwrap();
+            let (sock, ctx) = logger(dir.path());
+            let mut entry = entry_at("curl", Utc::now());
+            entry.operation = "exec:policy_deny".to_string();
+            entry.success = false;
+            ctx.record_with(&MemKv::new(), dir.path(), &entry, &SYSLOG)
+                .unwrap();
+
+            let line = receive(&sock);
+            let (header, copy) = parse(&line);
+            assert!(header.starts_with("<84>"), "{line}");
+            assert_eq!(copy["flag"], "policy_denied");
+            assert_eq!(copy["success"], false);
+        }
+
+        #[test]
+        fn long_name_list_is_replaced_by_its_count() {
+            let dir = TempDir::new().unwrap();
+            let (sock, ctx) = logger(dir.path());
+            let mut entry = entry_at("env", Utc::now());
+            entry.secret_names = (0..100).map(|i| format!("SECRET_{i:0>120}")).collect();
+            ctx.record_with(&MemKv::new(), dir.path(), &entry, &SYSLOG)
+                .unwrap();
+
+            let line = receive(&sock);
+            assert!(line.len() < 2048, "{} bytes", line.len());
+            let (_, copy) = parse(&line);
+            assert_eq!(copy["secret_names"], serde_json::json!(["100 names"]));
+            assert_eq!(copy["seq"], 1);
+        }
+
+        #[test]
+        fn failed_copy_is_an_error_and_the_entry_is_still_logged() {
+            let dir = TempDir::new().unwrap();
+            let ctx = AuditContext::with_syslog_socket(dir.path().join("no-logger.sock"));
+            let store = MemKv::new();
+            assert!(ctx.check_copy(AuditCopy::Syslog).is_err());
+
+            let err = ctx
+                .record_with(&store, dir.path(), &entry_at("x", Utc::now()), &SYSLOG)
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    AuditError::Copy {
+                        destination: "syslog",
+                        ..
+                    }
+                ),
+                "{err}"
+            );
+            assert_eq!(ctx.load_in(&store, dir.path()).unwrap().entries.len(), 1);
+        }
+
+        #[test]
+        fn no_copy_is_sent_unless_configured() {
+            let dir = TempDir::new().unwrap();
+            let (sock, ctx) = logger(dir.path());
+            sock.set_nonblocking(true).unwrap();
+            let off = AuditConfig {
+                copy: AuditCopy::None,
+                ..SYSLOG
+            };
+            ctx.record_with(&MemKv::new(), dir.path(), &entry_at("x", Utc::now()), &off)
+                .unwrap();
+            ctx.record_in(&MemKv::new(), dir.path(), &entry_at("y", Utc::now()), 10, 0)
+                .unwrap();
+            assert!(sock.recv(&mut [0u8; 16]).is_err());
+            assert!(ctx.check_copy(AuditCopy::None).is_ok());
+            assert!(ctx.check_copy(AuditCopy::Syslog).is_ok());
+        }
+
+        /// A logger that has stopped reading must not hold the command up.
+        #[test]
+        fn stalled_logger_fails_the_copy_within_the_timeout() {
+            let dir = TempDir::new().unwrap();
+            let (_sock, ctx) = logger(dir.path());
+            let entry = entry_at("x", Utc::now());
+            let head = ChainHead::default();
+            // Nothing reads the socket, so its queue fills up.
+            let failed = (0..100_000).any(|_| {
+                let start = Instant::now();
+                let res = ctx.send_copy(AuditCopy::Syslog, &entry, &head);
+                assert!(start.elapsed() < Duration::from_secs(2), "send blocked");
+                res.is_err()
+            });
+            assert!(failed, "the queue never filled");
+        }
     }
 
     #[test]

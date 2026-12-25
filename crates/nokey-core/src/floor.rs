@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::audit::AUDIT_ENCRYPTION_KEY_KEY;
-use crate::config::{AuditConfig, AuthConfig, Config};
+use crate::config::{AuditConfig, AuditCopy, AuthConfig, Config};
 use crate::error::StoreError;
 use crate::session;
 use crate::trust::InternalKvStore;
@@ -25,6 +25,9 @@ pub struct ConfigFloor {
     pub audit_enabled: bool,
     pub audit_max_entries: i64,
     pub audit_retention_days: i64,
+    /// Absent from floors approved before the setting existed.
+    #[serde(default)]
+    pub audit_copy: AuditCopy,
     pub session_ttl: String,
     pub auto_mint_token: bool,
     pub redact_by_default: bool,
@@ -39,6 +42,7 @@ impl ConfigFloor {
             audit_enabled: cfg.audit.enabled,
             audit_max_entries: cfg.audit.max_entries,
             audit_retention_days: cfg.audit.retention_days,
+            audit_copy: cfg.audit.copy,
             session_ttl: cfg.auth.session_ttl.clone(),
             auto_mint_token: cfg.auth.auto_mint_token,
             redact_by_default: cfg.redact_by_default,
@@ -72,6 +76,10 @@ impl ConfigFloor {
         if retention_span(audit.retention_days) < retention_span(self.audit_retention_days) {
             audit.retention_days = self.audit_retention_days;
             raised.push("audit.retention_days");
+        }
+        if self.audit_copy != AuditCopy::None && audit.copy != self.audit_copy {
+            audit.copy = self.audit_copy;
+            raised.push("audit.copy");
         }
         // An invalid file value is left for the caller's own parse to reject.
         if let (Ok(file_ttl), Ok(floor_ttl)) = (
@@ -117,6 +125,7 @@ fn config_with(floor: &ConfigFloor) -> Config {
             enabled: floor.audit_enabled,
             max_entries: floor.audit_max_entries,
             retention_days: floor.audit_retention_days,
+            copy: floor.audit_copy,
         },
         auth: AuthConfig {
             session_ttl: floor.session_ttl.clone(),
@@ -292,6 +301,30 @@ mod tests {
         let mut cfg = Config::default();
         assert_eq!(floor.apply(&mut cfg), ["redact_by_default", "require_auth"]);
         assert!(cfg.redact_by_default && cfg.require_auth);
+    }
+
+    #[test]
+    fn approved_audit_copy_cannot_be_dropped() {
+        let mut on = Config::default();
+        on.audit.copy = AuditCopy::Syslog;
+        let floor = ConfigFloor::from_config(&on);
+        let mut cfg = Config::default();
+        assert_eq!(floor.apply(&mut cfg), ["audit.copy"]);
+        assert_eq!(cfg.audit.copy, AuditCopy::Syslog);
+
+        // The file can turn the copy on without an approval.
+        assert!(ConfigFloor::unapproved(false).apply(&mut on).is_empty());
+        assert_eq!(on.audit.copy, AuditCopy::Syslog);
+    }
+
+    #[test]
+    fn floor_approved_before_audit_copy_existed_still_loads() {
+        let kv = Kv::default();
+        let old = r#"{"audit_enabled":true,"audit_max_entries":1000,"audit_retention_days":90,"session_ttl":"","auto_mint_token":false,"redact_by_default":false,"require_auth":false}"#;
+        kv.set_internal(FLOOR_KEY, old).unwrap();
+        let floor = effective(&kv).unwrap();
+        assert!(floor.audit_enabled);
+        assert_eq!(floor.audit_copy, AuditCopy::None);
     }
 
     #[test]
