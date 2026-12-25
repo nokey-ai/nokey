@@ -65,7 +65,7 @@ impl std::fmt::Debug for Reply {
 }
 
 /// Header names whose values must never appear in `Debug` output.
-const SENSITIVE_HEADERS: &[&str] = &["x-vault-token", "authorization"];
+const SENSITIVE_HEADERS: &[&str] = &["x-vault-token", "authorization", "x-amz-security-token"];
 
 #[derive(Debug, Clone)]
 pub struct HttpClient {

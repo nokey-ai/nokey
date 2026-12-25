@@ -254,6 +254,12 @@ mod vault_family {
 #[tokio::test]
 async fn wiremock_fake_aws_sm_conforms() {
     let (server, _fake) = support::fake_aws().await;
-    let p = nokey_provider::remote::aws_sm::AwsSmProvider::new(&server.uri(), "nokey").unwrap();
+    let p = nokey_provider::remote::aws_sm::AwsSmProvider::new(
+        &server.uri(),
+        support::AWS_REGION,
+        "nokey",
+        support::aws_credentials(None),
+    )
+    .unwrap();
     suite(&p).await;
 }
