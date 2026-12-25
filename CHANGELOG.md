@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nokey status` counts the requests refused in the last 7 days
   (`audit_flagged_7d` in JSON), and warns when the audit log can't be read or
   was damaged or changed outside nokey.
+- The `remote` block takes `ca_cert`, the path of a PEM file with the
+  certificate of a private CA, for a Vault or OpenBao server whose certificate
+  does not chain to a public one. nokey then trusts only that CA. `nokey config
+  approve` records the certificate's SHA-256 fingerprint, so a changed file is
+  refused, before any credential is sent, until you approve again.
 
 ### Changed
 - The MCP server logs a policy denial as `mcp:exec:policy_deny` or
@@ -30,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any `--operation` filter that looked for denials there.
 - When you refuse the prompt of `nokey set`, `delete`, `rename` or `import`,
   the audit log records `set:approval_denied` and so on, instead of `set`.
+- The audit log records refusals that used to leave no entry: a refused prompt
+  of `nokey export`, `proxy start`, `policy approve`, `config approve`,
+  `remote login`, `remote logout`, `keychain backup` or `auth setup`, answering
+  no to `nokey exec`, and a missing or wrong PIN for `exec`, `export`,
+  `keychain backup`, `audit clear`, `auth change` or `auth disable`. They are
+  named after the command, such as `export:approval_denied`.
 
 ## [0.14.0] - 2026-12-23
 

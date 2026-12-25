@@ -77,6 +77,9 @@ pub struct VaultKvConfig {
     pub timeout: Duration,
     /// Page size for OpenBao list pagination.
     pub list_page_size: usize,
+    /// DER certificate of the only authority the server certificate may
+    /// chain to. `None` trusts the public ones.
+    pub ca_cert: Option<Vec<u8>>,
 }
 
 impl VaultKvConfig {
@@ -94,6 +97,7 @@ impl VaultKvConfig {
             renew: RenewPolicy::default(),
             timeout: Duration::from_secs(10),
             list_page_size: 500,
+            ca_cert: None,
         }
     }
 }
@@ -153,7 +157,7 @@ impl VaultKvProvider {
             }
             None => String::new(),
         };
-        let http = HttpClient::new(&cfg.address, cfg.timeout)?;
+        let http = HttpClient::with_ca(&cfg.address, cfg.timeout, cfg.ca_cert.as_deref())?;
         Ok(Self {
             inner: Arc::new(Inner {
                 cfg,

@@ -196,7 +196,8 @@ impl Harness {
 
 /// A fake server and the runtime that serves it.
 struct Fake {
-    _rt: tokio::runtime::Runtime,
+    #[cfg_attr(not(feature = "remote-vault"), allow(dead_code))]
+    rt: tokio::runtime::Runtime,
     server: MockServer,
     vault: FakeVault,
     #[cfg_attr(not(feature = "remote-vault"), allow(dead_code))]
@@ -221,7 +222,7 @@ impl Fake {
             );
         }
         Self {
-            _rt: rt,
+            rt,
             server,
             vault,
             token,
@@ -686,6 +687,123 @@ fn a_credential_goes_only_to_the_server_it_was_stored_for() {
     assert_all_refused(&h, &a, "nokey remote login");
 }
 
+/// A new private certificate authority.
+#[cfg(feature = "remote-vault")]
+struct TestCa {
+    pem: String,
+    sha256: String,
+    issuer: rcgen::Issuer<'static, rcgen::KeyPair>,
+}
+
+#[cfg(feature = "remote-vault")]
+impl TestCa {
+    fn new() -> Self {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let cert = params.self_signed(&key).unwrap();
+        Self {
+            pem: cert.pem(),
+            sha256: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(cert.der())),
+            issuer: rcgen::Issuer::new(params, key),
+        }
+    }
+
+    /// Serves `fake` over TLS at the returned address, with a certificate
+    /// from this authority.
+    #[allow(deprecated)]
+    fn serve(&self, fake: &Fake) -> String {
+        use tokio_rustls::rustls::{self, pki_types::PrivateKeyDer};
+
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = rcgen::CertificateParams::new(vec!["127.0.0.1".to_string()])
+            .unwrap()
+            .signed_by(&key, &self.issuer)
+            .unwrap();
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![cert.der().clone()],
+            PrivateKeyDer::try_from(key.serialize_der()).unwrap(),
+        )
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = format!("https://{}", listener.local_addr().unwrap());
+        let upstream = *fake.server.address();
+        fake.rt.spawn(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            while let Ok((tcp, _)) = listener.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(tcp).await else {
+                        return;
+                    };
+                    if let Ok(mut plain) = tokio::net::TcpStream::connect(upstream).await {
+                        let _ = tokio::io::copy_bidirectional(&mut tls, &mut plain).await;
+                    }
+                });
+            }
+        });
+        address
+    }
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn a_server_with_a_private_ca_is_read_only_while_that_ca_is_approved() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    let (ca, other) = (TestCa::new(), TestCa::new());
+    let address = ca.serve(&fake);
+    let file = h.dir.path().join("ca.pem");
+    let plain = format!("remote:\n  type: vault\n  address: {address}\n");
+    let block = format!("{plain}  ca_cert: {file:?}\n");
+    let approve_and_login = || {
+        h.ok(&["config", "approve"]);
+        h.login(&[&fake.token]);
+    };
+
+    // Without the setting the certificate chains to no public authority.
+    h.config(&plain);
+    approve_and_login();
+    assert_all_refused(&h, &fake, "error sending request");
+
+    fs::write(&file, &ca.pem).unwrap();
+    h.config(&block);
+    assert_all_refused(&h, &fake, "nokey config approve");
+    let screen = h.ok(&["config", "approve"]).err;
+    let line = format!("remote.ca_cert: SHA-256 {}", ca.sha256);
+    assert!(screen.contains(&line), "{line}: {screen}");
+    let asked = h.asked.lock().unwrap().last().unwrap().clone();
+    assert!(asked.contains(&ca.sha256), "{asked}");
+    h.login(&[&fake.token]);
+    let want = BTreeMap::from([("GITHUB_TOKEN".to_string(), "remote-gh-value".to_string())]);
+    assert_eq!(h.ok(EXEC).injected, [want]);
+
+    // Another certificate in the approved file is refused before the server
+    // is contacted, and approving it does not make the server's own chain.
+    let before = fake.requests();
+    fs::write(&file, &other.pem).unwrap();
+    assert_all_refused(&h, &fake, "nokey config approve");
+    approve_and_login();
+    assert_all_refused(&h, &fake, "error sending request");
+    assert_eq!(fake.requests(), before);
+
+    // Nor does a server that another authority vouches for.
+    let block = block.replace(&address, &other.serve(&fake));
+    fs::write(&file, &ca.pem).unwrap();
+    h.config(&block);
+    approve_and_login();
+    assert_all_refused(&h, &fake, "error sending request");
+    assert_eq!(fake.requests(), before);
+}
+
 #[cfg(feature = "remote-vault")]
 #[test]
 fn audit_records_how_a_login_was_confirmed() {
@@ -723,6 +841,43 @@ fn audit_records_how_a_login_was_confirmed() {
             ("remote:login", "pin"),
             ("remote:login", "presence"),
             ("remote:login", "none"),
+        ]
+    );
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn a_refused_login_or_logout_is_audited() {
+    let h = Harness::new();
+    h.config("remote:\n  type: vault\n  address: https://v.example.com\n");
+    h.login(&["fake-first"]);
+    // Typed input is what makes the harness a terminal.
+    h.typed.lock().unwrap().push_back("fake-second".into());
+    for verb in ["login", "logout"] {
+        h.presence
+            .lock()
+            .unwrap()
+            .push_back(Err(PresenceError::Cancelled));
+        assert_ne!(h.run(&["remote", verb]).code, 0, "{verb}");
+    }
+    assert_eq!(
+        h.typed.lock().unwrap().len(),
+        1,
+        "refused before the prompt"
+    );
+    let audit = h.ok(&["audit", "list", "--flagged", "--json"]).out;
+    let audit: serde_json::Value = serde_json::from_str(&audit).unwrap();
+    let ops: Vec<&str> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["operation"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ops,
+        [
+            "remote:logout:approval_denied",
+            "remote:login:approval_denied"
         ]
     );
 }
