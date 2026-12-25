@@ -3,6 +3,8 @@ pub mod commands;
 pub mod diff;
 pub mod gate;
 pub mod keyring;
+#[cfg(target_os = "linux")]
+pub mod pin_dialog;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;

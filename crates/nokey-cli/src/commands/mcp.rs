@@ -12,7 +12,9 @@ use nokey_mcp::{
     approval::{request_rememberable, request_with_detail},
     serve_stdio,
 };
-use nokey_provider::presence::{self, PresenceError};
+#[cfg(not(target_os = "linux"))]
+use nokey_provider::presence;
+use nokey_provider::presence::PresenceError;
 use nokey_provider::store::KeyringStore;
 use zeroize::Zeroizing;
 
@@ -71,8 +73,17 @@ impl SecretStore for KeyringSecretStore {
     }
 }
 
-fn default_async_presence() -> AsyncPresenceConfirmFn {
+/// The confirmation at the machine that follows an accepted elicitation: the
+/// OS authentication dialog on macOS, a PIN dialog on Linux. Other platforms
+/// have none and refuse.
+#[cfg(not(target_os = "linux"))]
+fn default_async_presence(_opener: KeyringOpenerFn) -> AsyncPresenceConfirmFn {
     Arc::new(|reason| Box::pin(async move { presence::confirm(&reason, None).await }))
+}
+
+#[cfg(target_os = "linux")]
+fn default_async_presence(opener: KeyringOpenerFn) -> AsyncPresenceConfirmFn {
+    crate::pin_dialog::presence(opener, crate::pin_dialog::system_dialog())
 }
 
 /// Builds the MCP single-call approval gate: MCP elicitation followed by
@@ -231,8 +242,8 @@ fn run_serve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
         cfg,
         config_dir,
         Arc::clone(&deps.audit_ctx),
-        opener,
-        default_async_presence(),
+        Arc::clone(&opener),
+        default_async_presence(opener),
     )?;
 
     app.runtime
