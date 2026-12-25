@@ -19,7 +19,10 @@ path = "src/main.rs"
 
 [features]
 # Remote backends. remote-vault lets the `remote:` block in config.yaml select
-# Vault or OpenBao. remote-aws-sm only builds its provider: no config selects it.
+# Vault or OpenBao. It is on by default, so releases, `cargo install` and the
+# plain workspace tests all use the same build; --no-default-features gives the
+# local-only build. remote-aws-sm only builds its provider: no config selects it.
+default = ["remote-vault"]
 remote-vault = ["nokey-provider/remote-vault"]
 remote-aws-sm = ["nokey-provider/remote-aws-sm"]
 
