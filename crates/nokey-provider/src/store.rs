@@ -33,6 +33,8 @@ type UnlockHook = Arc<dyn Fn() -> Result<(), ProviderError> + Send + Sync>;
 ///   and route exclusively to `trust`, never to `secrets`.
 pub struct KeyringStore {
     secrets: Arc<dyn SecretProvider>,
+    /// The provider that [`Self::with_secrets`] replaced.
+    replaced: Option<Arc<dyn SecretProvider>>,
     trust: Arc<dyn LocalTrustStore>,
     namespace: Option<String>,
     cache: RwLock<BTreeMap<String, Zeroizing<Vec<u8>>>>,
@@ -57,6 +59,7 @@ impl KeyringStore {
     pub fn new(secrets: Arc<dyn SecretProvider>, trust: Arc<dyn LocalTrustStore>) -> Self {
         Self {
             secrets,
+            replaced: None,
             trust,
             namespace: None,
             cache: RwLock::new(BTreeMap::new()),
@@ -81,8 +84,19 @@ impl KeyringStore {
     /// its hook.
     #[must_use]
     pub fn with_secrets(mut self, secrets: Arc<dyn SecretProvider>) -> Self {
-        self.secrets = secrets;
+        self.replaced = Some(std::mem::replace(&mut self.secrets, secrets));
         self
+    }
+
+    /// The store as it was before [`Self::with_secrets`], which serves user
+    /// secrets from the local provider. `None` if they were never redirected.
+    #[must_use]
+    pub fn before_with_secrets(&self) -> Option<Self> {
+        let mut local = Self::new(self.replaced.clone()?, self.trust.clone());
+        local.namespace.clone_from(&self.namespace);
+        local.unlock_hook.clone_from(&self.unlock_hook);
+        local.trust_build_hook.clone_from(&self.trust_build_hook);
+        Some(local)
     }
 
     /// Configures an optional namespace for user secret operations.
@@ -1129,5 +1143,20 @@ mod tests {
                 .unwrap_err()
                 .is_not_found()
         );
+    }
+
+    #[tokio::test]
+    async fn before_with_secrets_is_the_local_store() {
+        let local = KeyringStore::with_shared(Arc::new(MemoryProvider::new()));
+        assert!(local.before_with_secrets().is_none());
+        local.set("LOCAL", "local-value").await.unwrap();
+        local.set_pin_hash("fake-hash").unwrap();
+
+        let redirected = local.with_secrets(Arc::new(MemoryProvider::new()));
+        assert!(redirected.list().await.unwrap().is_empty());
+        let before = redirected.before_with_secrets().unwrap();
+        assert_eq!(before.list().await.unwrap(), ["LOCAL"]);
+        assert_eq!(&*before.get("LOCAL").await.unwrap(), "local-value");
+        assert!(before.has_pin().unwrap());
     }
 }

@@ -135,6 +135,7 @@ async fn mcp_roundtrip_tools_and_elicitation_accept_remember_decline_cancel() {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Always,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -369,6 +370,7 @@ async fn mcp_timeout_returns_is_error_and_structured_content() {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Never,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -416,6 +418,7 @@ async fn mcp_cancelled_notification_unblocks_pending_elicitation() {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Always,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
