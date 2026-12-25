@@ -312,6 +312,16 @@ impl KeyringStore {
         self.get_many(&keys).await
     }
 
+    /// Forgets the secret values read or written so far. Later reads ask the
+    /// backend again, and so see changes made by other processes.
+    pub fn clear_cache(&self) -> Result<(), ProviderError> {
+        self.cache
+            .write()
+            .map_err(|_| ProviderError::Backend("store cache lock poisoned".to_string()))?
+            .clear();
+        Ok(())
+    }
+
     /// Deletes a user secret.
     pub async fn delete(&self, key: &str) -> Result<(), ProviderError> {
         Self::check_user_key_readable(key)?;
@@ -861,6 +871,23 @@ mod tests {
         ));
         assert!(store.has_pin().is_err());
         assert_eq!(*calls.lock().unwrap(), ["unlock", "unlock"]);
+    }
+
+    #[tokio::test]
+    async fn clear_cache_makes_reads_see_changes_by_other_processes() {
+        let secrets = Arc::new(MemoryProvider::new());
+        let store = KeyringStore::new(secrets.clone(), Arc::new(MemoryProvider::new()));
+        secrets.set_raw(None, "A", b"old", None).await.unwrap();
+        assert_eq!(store.get("A").await.unwrap().as_str(), "old");
+
+        secrets.set_raw(None, "A", b"new", None).await.unwrap();
+        assert_eq!(store.get("A").await.unwrap().as_str(), "old");
+        store.clear_cache().unwrap();
+        assert_eq!(store.get("A").await.unwrap().as_str(), "new");
+
+        secrets.delete_raw(None, "A").await.unwrap();
+        store.clear_cache().unwrap();
+        assert!(store.get("A").await.unwrap_err().is_not_found());
     }
 
     #[tokio::test]
