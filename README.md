@@ -559,6 +559,7 @@ A build without the feature refuses to read or write secrets while
 remote:
   type: vault                # vault or openbao
   address: https://vault.example.com:8200
+  # ca_cert: /etc/ssl/vault-ca.pem   # the server's private CA (default: public CAs)
   # namespace: team          # server namespace (default: none)
   # mount: secret            # KV mount
   # kv_version: 2            # 1 or 2
@@ -583,8 +584,8 @@ stored for: after you change and approve the block, run `nokey remote login`
 again. nokey does not send a credential to a server it was not stored for.
 
 **Approval.** Any program running as you can edit `config.yaml`. An edited
-`address` would send your credential to another server, and an edited `mount`,
-`prefix` or `namespace` would swap your secrets. So nokey sends nothing unless
+`address` or `ca_cert` would send your credential to another server, and an
+edited `mount`, `prefix` or `namespace` would swap your secrets. So nokey sends nothing unless
 the whole block, defaults included, is the one recorded as approved in the local
 keyring. After any change, every command that needs a secret fails until you run
 `nokey config approve`. Removing an approved block counts as a change too.
@@ -604,8 +605,21 @@ on. `http://localhost` is refused, because it means both addresses and another
 program can listen on the one your server does not use. Even with an IP address,
 any program on this machine can take the port while the server is stopped, and
 nokey would then send it the credential. Use `https` to rule that out.
-The server certificate must chain to a public root. A private CA is not
-supported yet. nokey does not follow redirects.
+nokey does not follow redirects.
+
+**Private CA.** By default the server certificate must chain to a public
+certificate authority. If your server's certificate comes from a private one,
+set `ca_cert` to the absolute path of a PEM file that holds that CA's
+certificate, and only that one. nokey then accepts only server certificates
+that chain to it, and no public CA. It does not use the system trust store.
+
+The approval covers the certificate and not the path: `nokey config approve`
+shows its SHA-256 fingerprint, which you can compare with
+`openssl x509 -in /etc/ssl/vault-ca.pem -noout -fingerprint -sha256` (nokey
+prints it in lower case without the colons). If the file later holds another
+certificate, or cannot be read, nokey contacts no server until you approve
+again. A replaced CA also needs a new `nokey remote login`, like any other
+change to the block.
 
 `keychain to-dedicated`, `from-dedicated`, `migrate` and `prune-orphan` work on
 the macOS keychain, not on the server. AWS Secrets Manager cannot be selected.
