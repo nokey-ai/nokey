@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not chain to a public one. nokey then trusts only that CA. `nokey config
   approve` records the certificate's SHA-256 fingerprint, so a changed file is
   refused, before any credential is sent, until you approve again.
+- `nokey remote push` copies secrets from the local keyring to the approved
+  remote server, so you don't have to set each one again. It always asks for
+  Touch ID, the login password or your PIN, skips names the server already has
+  unless you pass `--replace`, and keeps the local copies unless you pass
+  `--remove-local`. `--dry-run` shows what would be copied.
 
 ### Changed
 - The MCP server logs a policy denial as `mcp:exec:policy_deny` or
