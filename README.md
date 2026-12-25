@@ -546,14 +546,9 @@ nokey set API_KEY
 ### Remote server (Vault or OpenBao)
 
 nokey can keep your secrets in the KV engine of a HashiCorp Vault or OpenBao
-server. Release builds do not include this. Build it from source:
-
-```bash
-cargo build --release --locked -p nokey-cli --features remote-vault
-```
-
-A build without the feature refuses to read or write secrets while
-`config.yaml` has a `remote` block.
+server. Release builds and plain source builds include this. A source build
+with `--no-default-features` leaves it out, and refuses to read or write
+secrets while `config.yaml` has a `remote` block.
 
 ```yaml
 remote:
@@ -1213,7 +1208,7 @@ Use 1Password if you need team sharing or cloud sync. Use `nokey` if you want se
 - Vault has dynamic secrets, leasing, revocation and audit logging.
 - It requires a server that someone runs and maintains.
 
-Use Vault for production infrastructure, and `nokey` for one developer's machine. A source build of `nokey` can also [keep its secrets in Vault](#remote-server-vault-or-openbao).
+Use Vault for production infrastructure, and `nokey` for one developer's machine. `nokey` can also [keep its secrets in Vault](#remote-server-vault-or-openbao).
 
 ---
 

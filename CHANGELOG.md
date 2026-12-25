@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Release builds can keep secrets on a HashiCorp Vault or OpenBao server (the
+  `remote:` block in `config.yaml`), on every platform. Until now this needed
+  a source build with the `remote-vault` cargo feature. The feature is now on
+  by default, so `cargo install` and `make build` include it too; build with
+  `--no-default-features` to leave it out.
 - The audit log flags requests nokey refused: denied by policy, blocked by the
   proxy, or not approved. `nokey audit list` and `nokey audit export` take
   `--flagged` to show only those, JSON output has a `flag` field and CSV a last
