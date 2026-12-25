@@ -581,6 +581,26 @@ removes the credential from it. The credential belongs to the block it was
 stored for: after you change and approve the block, run `nokey remote login`
 again. nokey does not send a credential to a server it was not stored for.
 
+**Secrets you already have.** Approving the block does not move anything:
+secrets stored before stay in the local keyring, where nokey no longer looks.
+Copy them to the server with:
+
+```bash
+nokey remote push --dry-run   # lists what would be copied, sends no secret
+nokey remote push             # every local secret, or name the ones you want
+```
+
+- It always asks for Touch ID, the login password or your PIN, and the prompt
+  shows the server, how many secrets leave the machine and their names.
+- A name that already exists on the server is skipped and listed. `--replace`
+  overwrites it, and the prompt says so.
+- The local copies stay. `--remove-local` removes each one, but only after the
+  server has returned the same value for it.
+- Only secrets are sent. Your PIN, the approvals, the audit key and the server
+  credential are not secrets in this sense and never leave the local keyring.
+- The audit log records the copy as `remote:push`, and a refused prompt as
+  `remote:push:approval_denied`.
+
 **Approval.** Any program running as you can edit `config.yaml`. An edited
 `address` would send your credential to another server, and an edited `mount`,
 `prefix` or `namespace` would swap your secrets. So nokey sends nothing unless

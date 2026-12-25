@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nokey status` counts the requests refused in the last 7 days
   (`audit_flagged_7d` in JSON), and warns when the audit log can't be read or
   was damaged or changed outside nokey.
+- `nokey remote push` copies secrets from the local keyring to the approved
+  remote server, so you don't have to set each one again. It always asks for
+  Touch ID, the login password or your PIN, skips names the server already has
+  unless you pass `--replace`, and keeps the local copies unless you pass
+  `--remove-local`. `--dry-run` shows what would be copied.
 
 ### Changed
 - The MCP server logs a policy denial as `mcp:exec:policy_deny` or
