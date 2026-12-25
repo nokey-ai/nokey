@@ -1,15 +1,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
 use nokey_core::audit::{AuditContext, AuditEntry};
 use nokey_core::config::Config;
-use nokey_core::policy;
+use nokey_core::policy::{self, ProxyRule};
 use nokey_provider::store::KeyringStore;
 use nokey_proxy::{
-    CaKeyStore, PROXY_CA_KEY, ProxyError, ProxyServer, collect_secret_names, load_or_create_ca,
-    rule_hosts, validate_listen_addr,
+    CaKeyStore, PROXY_CA_KEY, ProxyCa, ProxyError, ProxyServer, collect_secret_names,
+    load_or_create_ca, rule_hosts, validate_listen_addr,
 };
 use zeroize::Zeroizing;
 
@@ -32,7 +33,7 @@ pub struct ProxyArgs {
 pub enum ProxyCommands {
     /// Start the proxy server (foreground)
     #[command(
-        long_about = "Start the local HTTP/HTTPS proxy server. The proxy injects secrets into\nrequest headers based on proxy rules defined in ~/.config/nokey/policies.yaml.\n\nSecrets are fetched once at startup and held in memory. The proxy listens on\nlocalhost only.\n\nExample policies.yaml proxy section:\n  proxy:\n    rules:\n      - hosts: [\"api.openai.com\"]\n        headers:\n          Authorization: \"Bearer $OPENAI_API_KEY\"\n      - hosts: [\"*.example.com\"]\n        headers:\n          x-api-key: \"$EXAMPLE_API_KEY\"\n        approval: never\n      - hosts: [\"api.github.com\"]\n        headers:\n          Authorization: \"token $GITHUB_TOKEN\"\n        methods: [GET]\n        paths: [\"/repos/**\"]\n\nA rule with methods or paths injects only for those requests. Any other\nrequest to its hosts is refused."
+        long_about = "Start the local HTTP/HTTPS proxy server. The proxy injects secrets into\nrequest headers based on proxy rules defined in ~/.config/nokey/policies.yaml.\n\nSecrets are held in memory. While it runs, the proxy picks up a newly approved\npolicies.yaml within seconds and reads the secrets again every minute. A\npolicies.yaml that is not approved or cannot be read changes nothing. The\nproxy listens on localhost only.\n\nExample policies.yaml proxy section:\n  proxy:\n    rules:\n      - hosts: [\"api.openai.com\"]\n        headers:\n          Authorization: \"Bearer $OPENAI_API_KEY\"\n      - hosts: [\"*.example.com\"]\n        headers:\n          x-api-key: \"$EXAMPLE_API_KEY\"\n        approval: never\n      - hosts: [\"api.github.com\"]\n        headers:\n          Authorization: \"token $GITHUB_TOKEN\"\n        methods: [GET]\n        paths: [\"/repos/**\"]\n\nA rule with methods or paths injects only for those requests. Any other\nrequest to its hosts is refused."
     )]
     Start(ProxyStartArgs),
 
@@ -63,6 +64,24 @@ pub struct ProxyTrustCaArgs {
     /// Also print the commands for the system trust store (not recommended)
     #[arg(long)]
     pub system: bool,
+}
+
+/// How often a running proxy looks for changes.
+#[derive(Debug, Clone, Copy)]
+pub struct ReloadEvery {
+    /// How often it checks whether `policies.yaml` changed.
+    pub policy: Duration,
+    /// How often it reads the secrets again, whether or not the policy changed.
+    pub secrets: Duration,
+}
+
+impl Default for ReloadEvery {
+    fn default() -> Self {
+        Self {
+            policy: Duration::from_secs(2),
+            secrets: Duration::from_secs(60),
+        }
+    }
 }
 
 /// Adapts [`KeyringStore`] internal entries for [`CaKeyStore`], keeping the proxy
@@ -146,6 +165,102 @@ pub fn run_start_with_shutdown(
     deps: &mut RuntimeDeps,
     shutdown: Option<tokio::sync::oneshot::Receiver<()>>,
 ) -> Result<(), CliError> {
+    run_start_reloading(app, args, deps, shutdown, ReloadEvery::default())
+}
+
+/// Returns the proxy rules of the approved `policies.yaml`, which may be none.
+fn approved_proxy_rules(
+    store: &KeyringStore,
+    config_dir: &Path,
+) -> Result<Vec<ProxyRule>, CliError> {
+    let pol = load_approved_policy(store, config_dir)
+        .map_err(|e| CliError::context("failed to load policy", e))?;
+    Ok(pol.map(|p| p.proxy_rules().to_vec()).unwrap_or_default())
+}
+
+/// Returns the SHA-256 of `policies.yaml` as it is on disk, or `""` if it
+/// cannot be read.
+fn policy_digest(config_dir: &Path) -> String {
+    std::fs::read(policy::path(config_dir))
+        .map(|data| policy::digest(&data))
+        .unwrap_or_default()
+}
+
+/// What a reload put into effect.
+struct Reloaded {
+    rules: usize,
+    secrets: Vec<String>,
+    /// Secrets the rules name that are no longer stored.
+    missing: Vec<String>,
+}
+
+/// Reads the approved proxy rules and their secrets again and hands them to
+/// the running proxy. Unless all of it can be read, the proxy keeps what it has.
+async fn reload(
+    srv: &ProxyServer,
+    store: &Arc<KeyringStore>,
+    config_dir: &Path,
+) -> Result<Reloaded, CliError> {
+    let read_rules = {
+        let store = Arc::clone(store);
+        let config_dir = config_dir.to_path_buf();
+        move || -> Result<(Vec<ProxyRule>, Option<ProxyCa>), String> {
+            let rules = approved_proxy_rules(&store, &config_dir).map_err(|e| e.to_string())?;
+            // With no rules there is nothing to sign for, so the CA stays.
+            let ca = if rules.is_empty() {
+                None
+            } else {
+                let hosts = rule_hosts(&rules);
+                let ca = load_or_create_ca(&config_dir, &StoreCaKeyStore(&store), &hosts)
+                    .map_err(|e| format!("failed to load/create CA: {e}"))?;
+                Some(ca)
+            };
+            Ok((rules, ca))
+        }
+    };
+    let (rules, ca) = tokio::task::spawn_blocking(read_rules)
+        .await
+        .map_err(|e| CliError::Message(format!("failed to read the proxy rules: {e}")))?
+        .map_err(CliError::Message)?;
+
+    store.clear_cache()?;
+    let names = collect_secret_names(&rules);
+    let mut secrets = BTreeMap::new();
+    let mut missing = Vec::new();
+    for name in &names {
+        match store.get(name).await {
+            Ok(val) => {
+                secrets.insert(name.clone(), val);
+            }
+            // A deleted secret has to stop being injected. Without it the
+            // proxy refuses the requests that need it.
+            Err(e) if e.is_not_found() => missing.push(name.clone()),
+            Err(e) => {
+                return Err(CliError::Message(format!(
+                    "failed to get secret {name:?}: {e}"
+                )));
+            }
+        }
+    }
+
+    let reloaded = Reloaded {
+        rules: rules.len(),
+        secrets: names,
+        missing,
+    };
+    srv.reload(ca, rules, secrets);
+    Ok(reloaded)
+}
+
+/// Like [`run_start_with_shutdown`], with the intervals at which the running
+/// proxy looks for a changed policy and reads the secrets again.
+pub fn run_start_reloading(
+    app: &AppContext,
+    args: &ProxyStartArgs,
+    deps: &mut RuntimeDeps,
+    shutdown: Option<tokio::sync::oneshot::Receiver<()>>,
+    every: ReloadEvery,
+) -> Result<(), CliError> {
     // Validate before anything touches the keyring: an address we are going to
     // refuse should not cost the user a Touch ID prompt or pull secrets into
     // memory first.
@@ -157,18 +272,16 @@ pub fn run_start_with_shutdown(
         .map_err(|e| CliError::context("failed to open keyring", e))?;
     let store = Arc::new(store);
 
-    let pol = load_approved_policy(&store, &config_dir)
-        .map_err(|e| CliError::context("failed to load policy", e))?;
-
-    let rules = pol.as_ref().map_or(&[][..], |p| p.proxy_rules());
+    let mut active_digest = policy_digest(&config_dir);
+    let rules = approved_proxy_rules(&store, &config_dir)?;
     if rules.is_empty() {
         return Err(err_no_proxy_rules(&config_dir));
     }
 
-    let ca = load_or_create_ca(&config_dir, &StoreCaKeyStore(&store), &rule_hosts(rules))
+    let ca = load_or_create_ca(&config_dir, &StoreCaKeyStore(&store), &rule_hosts(&rules))
         .map_err(|e| CliError::context("failed to load/create CA", e))?;
 
-    let secret_names = collect_secret_names(rules);
+    let secret_names = collect_secret_names(&rules);
 
     confirm_human(
         &store,
@@ -194,11 +307,12 @@ pub fn run_start_with_shutdown(
         Arc::clone(&store),
         Arc::clone(&deps.audit_ctx),
     );
-    let rules_owned = rules.to_vec();
+    let rule_count = rules.len();
     let cert_path = config_dir.join("ca").join("ca-cert.pem");
+    let policy_path = policy::path(&config_dir).display().to_string();
 
     app.runtime.block_on(async {
-        let srv = ProxyServer::new(ca, rules_owned, secrets, audit_fn);
+        let srv = ProxyServer::new(ca, rules, secrets, audit_fn.clone());
         let addr = srv
             .start(&args.addr)
             .await
@@ -218,20 +332,84 @@ pub fn run_start_with_shutdown(
         writeln!(
             deps.stdout,
             "\nInjecting headers for {} rule(s) covering {} secret(s)",
-            rules.len(),
+            rule_count,
             secret_names.len()
         )?;
         writeln!(deps.stdout, "CA cert: {}", cert_path.display())?;
-        writeln!(deps.stdout, "\nPress Ctrl+C to stop")?;
+        writeln!(
+            deps.stdout,
+            "\nChanges to policies.yaml apply once approved, and changed secrets within a minute."
+        )?;
+        writeln!(deps.stdout, "Press Ctrl+C to stop")?;
         deps.stdout.flush()?;
 
-        match shutdown {
-            Some(rx) => {
-                let _ = rx.await;
+        let stop = async {
+            match shutdown {
+                Some(rx) => {
+                    let _ = rx.await;
+                }
+                None => wait_for_shutdown_signal().await,
             }
-            None => {
-                wait_for_shutdown_signal().await;
+        };
+        tokio::pin!(stop);
+
+        let mut secrets_due = Instant::now() + every.secrets;
+        let mut last_warning = String::new();
+        loop {
+            tokio::select! {
+                biased;
+                () = &mut stop => break,
+                () = tokio::time::sleep(every.policy) => {}
             }
+            let digest = policy_digest(&config_dir);
+            let policy_changed = digest != active_digest;
+            if !policy_changed && Instant::now() < secrets_due {
+                continue;
+            }
+            secrets_due = Instant::now() + every.secrets;
+
+            let (op, names, warning) = match reload(&srv, &store, &config_dir).await {
+                Ok(done) => {
+                    active_digest = digest;
+                    if policy_changed {
+                        // The proxy outlives a terminal that went away.
+                        let _ = writeln!(
+                            deps.stdout,
+                            "Reloaded policies.yaml: injecting headers for {} rule(s) covering {} secret(s)",
+                            done.rules,
+                            done.secrets.len()
+                        );
+                        let _ = deps.stdout.flush();
+                    }
+                    let warning = if done.missing.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "secret(s) {} not found; requests that need them are refused",
+                            done.missing.join(", ")
+                        )
+                    };
+                    ("proxy:reload", done.secrets.join(","), warning)
+                }
+                Err(err) => (
+                    "proxy:reload:blocked",
+                    String::new(),
+                    format!("not reloaded, still using the last approved rules: {err}"),
+                ),
+            };
+
+            // A problem that persists is reported once, not on every check.
+            if !warning.is_empty() && warning != last_warning {
+                let _ = writeln!(deps.stderr, "Warning: proxy: {warning}");
+            }
+            let failed = op != "proxy:reload";
+            if let Some(audit) = &audit_fn
+                && (policy_changed || failed)
+                && (warning.is_empty() || warning != last_warning)
+            {
+                audit(op.to_string(), policy_path.clone(), names, !failed, warning.clone()).await;
+            }
+            last_warning = warning;
         }
 
         writeln!(deps.stdout, "\nShutting down proxy...")?;
