@@ -388,7 +388,7 @@ nokey flags the entries for requests it refused:
 |------|---------|
 | `policy_denied` | The policy doesn't allow the command to use those secrets |
 | `proxy_blocked` | The proxy refused the request, for example because no rule covers the host |
-| `approval_refused` | The request needed approval or a session token and didn't get it |
+| `approval_refused` | The request needed approval, a PIN or a session token and didn't get it |
 
 A command that ran and failed is not flagged. `--flagged` works with `audit list` and `audit export`, the flag is in the JSON and CSV output, and `nokey status` counts the flagged entries of the last 7 days.
 
@@ -405,12 +405,13 @@ Audit Entries (3):
     User:      user@hostname (PID: 12345)
 
 [2] ✗ 2025-01-15 14:20:12 UTC
-    Operation: exec
-    Command:   python script.py
+    Flag:      approval refused
+    Operation: exec:approval_denied
+    Command:   python
     Secrets:   DATABASE_PASSWORD
-    Auth:      pin
+    Auth:      none
     User:      user@hostname (PID: 12340)
-    Error:     authentication failed: incorrect PIN
+    Error:     PIN authentication failed: authentication failed: incorrect PIN
 
 [3] ✓ 2025-01-15 14:15:33 UTC
     Operation: set
@@ -545,19 +546,15 @@ nokey set API_KEY
 ### Remote server (Vault or OpenBao)
 
 nokey can keep your secrets in the KV engine of a HashiCorp Vault or OpenBao
-server. Release builds do not include this. Build it from source:
-
-```bash
-cargo build --release --locked -p nokey-cli --features remote-vault
-```
-
-A build without the feature refuses to read or write secrets while
-`config.yaml` has a `remote` block.
+server. Release builds and plain source builds include this. A source build
+with `--no-default-features` leaves it out, and refuses to read or write
+secrets while `config.yaml` has a `remote` block.
 
 ```yaml
 remote:
   type: vault                # vault or openbao
   address: https://vault.example.com:8200
+  # ca_cert: /etc/ssl/vault-ca.pem   # the server's private CA (default: public CAs)
   # namespace: team          # server namespace (default: none)
   # mount: secret            # KV mount
   # kv_version: 2            # 1 or 2
@@ -581,9 +578,29 @@ removes the credential from it. The credential belongs to the block it was
 stored for: after you change and approve the block, run `nokey remote login`
 again. nokey does not send a credential to a server it was not stored for.
 
+**Secrets you already have.** Approving the block does not move anything:
+secrets stored before stay in the local keyring, where nokey no longer looks.
+Copy them to the server with:
+
+```bash
+nokey remote push --dry-run   # lists what would be copied, sends no secret
+nokey remote push             # every local secret, or name the ones you want
+```
+
+- It always asks for Touch ID, the login password or your PIN, and the prompt
+  shows the server, how many secrets leave the machine and their names.
+- A name that already exists on the server is skipped and listed. `--replace`
+  overwrites it, and the prompt says so.
+- The local copies stay. `--remove-local` removes each one, but only after the
+  server has returned the same value for it.
+- Only secrets are sent. Your PIN, the approvals, the audit key and the server
+  credential are not secrets in this sense and never leave the local keyring.
+- The audit log records the copy as `remote:push`, and a refused prompt as
+  `remote:push:approval_denied`.
+
 **Approval.** Any program running as you can edit `config.yaml`. An edited
-`address` would send your credential to another server, and an edited `mount`,
-`prefix` or `namespace` would swap your secrets. So nokey sends nothing unless
+`address` or `ca_cert` would send your credential to another server, and an
+edited `mount`, `prefix` or `namespace` would swap your secrets. So nokey sends nothing unless
 the whole block, defaults included, is the one recorded as approved in the local
 keyring. After any change, every command that needs a secret fails until you run
 `nokey config approve`. Removing an approved block counts as a change too.
@@ -629,11 +646,25 @@ on. `http://localhost` is refused, because it means both addresses and another
 program can listen on the one your server does not use. Even with an IP address,
 any program on this machine can take the port while the server is stopped, and
 nokey would then send it the credential. Use `https` to rule that out.
-The server certificate must chain to a public root. A private CA is not
-supported yet. nokey does not follow redirects.
+nokey does not follow redirects.
+
+**Private CA.** By default the server certificate must chain to a public
+certificate authority. If your server's certificate comes from a private one,
+set `ca_cert` to the absolute path of a PEM file that holds that CA's
+certificate, and only that one. nokey then accepts only server certificates
+that chain to it, and no public CA. It does not use the system trust store.
+`ca_cert` does not apply to `type: aws-sm`.
+
+The approval covers the certificate and not the path: `nokey config approve`
+shows its SHA-256 fingerprint, which you can compare with
+`openssl x509 -in /etc/ssl/vault-ca.pem -noout -fingerprint -sha256` (nokey
+prints it in lower case without the colons). If the file later holds another
+certificate, or cannot be read, nokey contacts no server until you approve
+again. A replaced CA also needs a new `nokey remote login`, like any other
+change to the block.
 
 `keychain to-dedicated`, `from-dedicated`, `migrate` and `prune-orphan` work on
-the macOS keychain, not on the server. AWS Secrets Manager cannot be selected.
+the macOS keychain, not on the server.
 
 ### macOS: dedicated keychain + Touch ID (recommended, v0.5.0+)
 
@@ -1224,7 +1255,7 @@ Use 1Password if you need team sharing or cloud sync. Use `nokey` if you want se
 - Vault has dynamic secrets, leasing, revocation and audit logging.
 - It requires a server that someone runs and maintains.
 
-Use Vault for production infrastructure, and `nokey` for one developer's machine. A source build of `nokey` can also [keep its secrets in Vault](#remote-server-vault-or-openbao).
+Use Vault for production infrastructure, and `nokey` for one developer's machine. `nokey` can also [keep its secrets in Vault](#remote-server-vault-or-openbao).
 
 ---
 

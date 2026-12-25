@@ -18,9 +18,12 @@ name = "nokey"
 path = "src/main.rs"
 
 [features]
-# Remote backends, both off in release builds. remote-vault lets the `remote:`
-# block in config.yaml select Vault or OpenBao, remote-aws-sm AWS Secrets
-# Manager (`type: aws-sm`), which is not yet tested against AWS itself.
+# Remote backends. remote-vault lets the `remote:` block in config.yaml select
+# Vault or OpenBao. It is on by default, so releases, `cargo install` and the
+# plain workspace tests all use the same build; --no-default-features gives the
+# local-only build. remote-aws-sm adds AWS Secrets Manager (`type: aws-sm`). It
+# is off, also in releases, because it is not yet tested against AWS itself.
+default = ["remote-vault"]
 remote-vault = ["nokey-provider/remote-vault"]
 remote-aws-sm = ["nokey-provider/remote-aws-sm"]
 
@@ -47,10 +50,12 @@ zeroize = { version = "1", features = ["derive"] }
 base64 = "0.23"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 hex = "0.4"
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
 sha2 = "0.11"
 tar = "0.4"
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 wiremock = "=0.6.5"
 
 [target.'cfg(unix)'.dev-dependencies]

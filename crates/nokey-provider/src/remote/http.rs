@@ -1,9 +1,10 @@
 //! Thin HTTP layer shared by remote providers.
 //!
-//! Four rules live here so that no provider can forget them:
+//! Five rules live here so that no provider can forget them:
 //! - redirects are never followed (a standby or a hostile proxy must not
 //!   receive the token on another host);
 //! - a cleartext request never goes through a proxy;
+//! - a client given a certificate authority trusts no other;
 //! - request and response bodies stay in zeroizing buffers;
 //! - an HTTP status becomes a [`ProviderError`] in exactly one place.
 
@@ -76,6 +77,16 @@ pub struct HttpClient {
 impl HttpClient {
     /// Builds a client for `base` (scheme, host and port, no trailing slash).
     pub fn new(base: &str, timeout: Duration) -> Result<Self, ProviderError> {
+        Self::with_ca(base, timeout, None)
+    }
+
+    /// Like [`Self::new`]. With `ca_der`, the server certificate must chain
+    /// to that DER certificate: the public authorities are not trusted.
+    pub fn with_ca(
+        base: &str,
+        timeout: Duration,
+        ca_der: Option<&[u8]>,
+    ) -> Result<Self, ProviderError> {
         let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(timeout);
@@ -84,9 +95,26 @@ impl HttpClient {
         if !base.starts_with("https://") {
             builder = builder.no_proxy();
         }
-        let client = builder
-            .build()
-            .map_err(|e| ProviderError::Backend(format!("http client: {e}")))?;
+        if let Some(der) = ca_der {
+            if !base.starts_with("https://") {
+                return Err(ProviderError::Backend(
+                    "a CA certificate needs an https address".to_string(),
+                ));
+            }
+            let ca = reqwest::Certificate::from_der(der)
+                .map_err(|e| ProviderError::Backend(format!("CA certificate: {e}")))?;
+            builder = builder
+                .tls_built_in_root_certs(false)
+                .add_root_certificate(ca);
+        }
+        let client = builder.build().map_err(|e| {
+            let hint = if ca_der.is_some() {
+                " (is the CA certificate a certificate?)"
+            } else {
+                ""
+            };
+            ProviderError::Backend(format!("http client: {e}{hint}"))
+        })?;
         Ok(Self {
             client,
             base: base.trim_end_matches('/').to_string(),

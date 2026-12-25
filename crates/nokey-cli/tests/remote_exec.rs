@@ -196,7 +196,8 @@ impl Harness {
 
 /// A fake server and the runtime that serves it.
 struct Fake {
-    _rt: tokio::runtime::Runtime,
+    #[cfg_attr(not(feature = "remote-vault"), allow(dead_code))]
+    rt: tokio::runtime::Runtime,
     server: MockServer,
     vault: FakeVault,
     #[cfg_attr(not(feature = "remote-vault"), allow(dead_code))]
@@ -221,7 +222,7 @@ impl Fake {
             );
         }
         Self {
-            _rt: rt,
+            rt,
             server,
             vault,
             token,
@@ -234,6 +235,25 @@ impl Fake {
 
     fn requests(&self) -> Vec<String> {
         self.vault.state.lock().unwrap().log.clone()
+    }
+
+    /// The current value of a secret on the server.
+    #[cfg(feature = "remote-vault")]
+    fn value(&self, name: &str) -> Option<String> {
+        let state = self.vault.state.lock().unwrap();
+        let data = state.kv.get(&format!("nokey/{name}"))?.last()?.clone()?;
+        Some(data["value"].as_str()?.to_string())
+    }
+
+    /// Path and body of every request the server got, as lossy text.
+    #[cfg(feature = "remote-vault")]
+    fn sent(&self) -> String {
+        let requests = self.rt.block_on(self.server.received_requests());
+        requests
+            .unwrap()
+            .iter()
+            .map(|r| format!("{} {}\n", r.url, String::from_utf8_lossy(&r.body)))
+            .collect()
     }
 }
 
@@ -357,7 +377,11 @@ fn a_build_without_remote_support_says_so() {
     let fake = Fake::start();
     h.config(&fake.block());
     assert_all_refused(&h, &fake, "not built with remote servers");
-    for args in [&["config", "approve"][..], &["remote", "login"]] {
+    for args in [
+        &["config", "approve"][..],
+        &["remote", "login"],
+        &["remote", "push"],
+    ] {
         let err = h.fails(args);
         assert!(err.contains("not built with remote servers"), "{err}");
     }
@@ -798,6 +822,123 @@ fn a_credential_goes_only_to_the_server_it_was_stored_for() {
     assert_all_refused(&h, &a, "nokey remote login");
 }
 
+/// A new private certificate authority.
+#[cfg(feature = "remote-vault")]
+struct TestCa {
+    pem: String,
+    sha256: String,
+    issuer: rcgen::Issuer<'static, rcgen::KeyPair>,
+}
+
+#[cfg(feature = "remote-vault")]
+impl TestCa {
+    fn new() -> Self {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let cert = params.self_signed(&key).unwrap();
+        Self {
+            pem: cert.pem(),
+            sha256: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(cert.der())),
+            issuer: rcgen::Issuer::new(params, key),
+        }
+    }
+
+    /// Serves `fake` over TLS at the returned address, with a certificate
+    /// from this authority.
+    #[allow(deprecated)]
+    fn serve(&self, fake: &Fake) -> String {
+        use tokio_rustls::rustls::{self, pki_types::PrivateKeyDer};
+
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = rcgen::CertificateParams::new(vec!["127.0.0.1".to_string()])
+            .unwrap()
+            .signed_by(&key, &self.issuer)
+            .unwrap();
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![cert.der().clone()],
+            PrivateKeyDer::try_from(key.serialize_der()).unwrap(),
+        )
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = format!("https://{}", listener.local_addr().unwrap());
+        let upstream = *fake.server.address();
+        fake.rt.spawn(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            while let Ok((tcp, _)) = listener.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(tcp).await else {
+                        return;
+                    };
+                    if let Ok(mut plain) = tokio::net::TcpStream::connect(upstream).await {
+                        let _ = tokio::io::copy_bidirectional(&mut tls, &mut plain).await;
+                    }
+                });
+            }
+        });
+        address
+    }
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn a_server_with_a_private_ca_is_read_only_while_that_ca_is_approved() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    let (ca, other) = (TestCa::new(), TestCa::new());
+    let address = ca.serve(&fake);
+    let file = h.dir.path().join("ca.pem");
+    let plain = format!("remote:\n  type: vault\n  address: {address}\n");
+    let block = format!("{plain}  ca_cert: {file:?}\n");
+    let approve_and_login = || {
+        h.ok(&["config", "approve"]);
+        h.login(&[&fake.token]);
+    };
+
+    // Without the setting the certificate chains to no public authority.
+    h.config(&plain);
+    approve_and_login();
+    assert_all_refused(&h, &fake, "error sending request");
+
+    fs::write(&file, &ca.pem).unwrap();
+    h.config(&block);
+    assert_all_refused(&h, &fake, "nokey config approve");
+    let screen = h.ok(&["config", "approve"]).err;
+    let line = format!("remote.ca_cert: SHA-256 {}", ca.sha256);
+    assert!(screen.contains(&line), "{line}: {screen}");
+    let asked = h.asked.lock().unwrap().last().unwrap().clone();
+    assert!(asked.contains(&ca.sha256), "{asked}");
+    h.login(&[&fake.token]);
+    let want = BTreeMap::from([("GITHUB_TOKEN".to_string(), "remote-gh-value".to_string())]);
+    assert_eq!(h.ok(EXEC).injected, [want]);
+
+    // Another certificate in the approved file is refused before the server
+    // is contacted, and approving it does not make the server's own chain.
+    let before = fake.requests();
+    fs::write(&file, &other.pem).unwrap();
+    assert_all_refused(&h, &fake, "nokey config approve");
+    approve_and_login();
+    assert_all_refused(&h, &fake, "error sending request");
+    assert_eq!(fake.requests(), before);
+
+    // Nor does a server that another authority vouches for.
+    let block = block.replace(&address, &other.serve(&fake));
+    fs::write(&file, &ca.pem).unwrap();
+    h.config(&block);
+    approve_and_login();
+    assert_all_refused(&h, &fake, "error sending request");
+    assert_eq!(fake.requests(), before);
+}
+
 #[cfg(feature = "remote-vault")]
 #[test]
 fn audit_records_how_a_login_was_confirmed() {
@@ -835,6 +976,316 @@ fn audit_records_how_a_login_was_confirmed() {
             ("remote:login", "pin"),
             ("remote:login", "presence"),
             ("remote:login", "none"),
+        ]
+    );
+}
+
+/// Runs `f` on the local keyring, as it is without a `remote:` block.
+#[cfg(feature = "remote-vault")]
+fn local<T>(h: &Harness, f: impl AsyncFnOnce(&KeyringStore) -> T) -> T {
+    let store = KeyringStore::with_shared(h.trust.clone());
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    rt.block_on(f(&store))
+}
+
+/// An approved, logged-in server, and three secrets in the local keyring:
+/// `GITHUB_TOKEN` is on the server too, with another value.
+#[cfg(feature = "remote-vault")]
+fn push_setup() -> (Harness, Fake) {
+    let h = Harness::new();
+    let fake = Fake::start();
+    local(&h, async |store| {
+        for (name, value) in [
+            ("GITHUB_TOKEN", "local-gh-value"),
+            ("LOCAL_A", "local-a-value"),
+            ("LOCAL_B", "local-b-value"),
+        ] {
+            store.set(name, value).await.unwrap();
+        }
+    });
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    h.login(&[&fake.token]);
+    (h, fake)
+}
+
+#[cfg(feature = "remote-vault")]
+fn writes(fake: &Fake) -> usize {
+    let wrote = |r: &&String| r.starts_with("POST") || r.starts_with("PUT");
+    fake.requests().iter().filter(wrote).count()
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn push_copies_new_names_keeps_local_copies_and_sends_no_trust_item() {
+    let (h, fake) = push_setup();
+    h.trust
+        .set_internal(nokey_provider::store::PIN_HASH_KEY, "fake-pin-hash-value")
+        .unwrap();
+
+    let dry = h.ok(&["remote", "push", "--dry-run"]);
+    assert!(dry.out.contains("Would copy 2 secret(s)"), "{}", dry.out);
+    assert_eq!(writes(&fake), 0);
+    let asked = h.asked.lock().unwrap().len();
+
+    let run = h.ok(&["remote", "push"]);
+    assert!(run.out.contains("Copied 2 secret(s)"), "{}", run.out);
+    assert!(run.out.contains("left as they are"), "{}", run.out);
+    assert!(
+        run.out.contains("still in the local keyring"),
+        "{}",
+        run.out
+    );
+    assert_eq!(fake.value("LOCAL_A").as_deref(), Some("local-a-value"));
+    assert_eq!(fake.value("LOCAL_B").as_deref(), Some("local-b-value"));
+    assert_eq!(
+        fake.value("GITHUB_TOKEN").as_deref(),
+        Some("remote-gh-value")
+    );
+    assert_eq!(writes(&fake), 2);
+
+    // One confirmation, naming the server, the count and the names.
+    let reasons = h.asked.lock().unwrap()[asked..].to_vec();
+    assert_eq!(reasons.len(), 1, "{reasons:?}");
+    for want in [
+        fake.server.uri().as_str(),
+        "copy 2 secret(s)",
+        "LOCAL_A, LOCAL_B",
+    ] {
+        assert!(reasons[0].contains(want), "{want}: {}", reasons[0]);
+    }
+
+    let kept = local(&h, async |store| store.list().await.unwrap());
+    assert_eq!(kept, ["GITHUB_TOKEN", "LOCAL_A", "LOCAL_B"]);
+
+    // Every trust item is still local, and none of them reached the server:
+    // not its name, and not its value. The token goes in a header only.
+    let sent = fake.sent();
+    assert!(sent.contains("local-a-value"), "{sent}");
+    assert!(!sent.contains("__nokey"), "{sent}");
+    assert!(!sent.contains(&fake.token), "{sent}");
+    let items = local(&h, async |store| store.all_keys().await.unwrap());
+    let items: Vec<&String> = items.iter().filter(|k| k.starts_with("__nokey")).collect();
+    for key in [
+        nokey_provider::store::PIN_HASH_KEY,
+        RECORD_KEY,
+        APPROVED_KEY,
+        nokey_core::remote::CREDENTIAL_KEY,
+        nokey_core::audit::AUDIT_ENCRYPTION_KEY_KEY,
+    ] {
+        assert!(items.iter().any(|k| *k == key), "{key}: {items:?}");
+    }
+    for key in items {
+        let value = h.trust.get_internal_bytes(key).unwrap();
+        let value = String::from_utf8_lossy(&value);
+        // A one-byte marker would match by chance.
+        assert!(value.len() < 8 || !sent.contains(&*value), "{key} was sent");
+    }
+
+    let audit = h.ok(&["audit", "list", "--json"]).out;
+    let audit: serde_json::Value = serde_json::from_str(&audit).unwrap();
+    let entry = &audit.as_array().unwrap()[0];
+    assert_eq!(entry["operation"], "remote:push");
+    assert_eq!(entry["auth_method"], "presence");
+    assert_eq!(entry["success"], true);
+    assert_eq!(
+        entry["secret_names"],
+        serde_json::json!(["LOCAL_A", "LOCAL_B"])
+    );
+
+    // A second run has nothing left to copy and asks for nothing.
+    let asked = h.asked.lock().unwrap().len();
+    h.ok(&["remote", "push"]);
+    assert_eq!(h.asked.lock().unwrap().len(), asked);
+    assert_eq!(writes(&fake), 2);
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn push_replaces_a_name_on_the_server_only_when_told_to() {
+    let (h, fake) = push_setup();
+    let run = h.ok(&["remote", "push", "GITHUB_TOKEN"]);
+    assert!(run.out.contains("Nothing to copy"), "{}", run.out);
+    assert_eq!(writes(&fake), 0);
+    assert_eq!(
+        fake.value("GITHUB_TOKEN").as_deref(),
+        Some("remote-gh-value")
+    );
+
+    h.ok(&["remote", "push", "GITHUB_TOKEN", "--replace"]);
+    let asked = h.asked.lock().unwrap().last().unwrap().clone();
+    assert!(
+        asked.contains("replacing 1 that the server already has"),
+        "{asked}"
+    );
+    assert_eq!(
+        fake.value("GITHUB_TOKEN").as_deref(),
+        Some("local-gh-value")
+    );
+    assert_eq!(fake.value("LOCAL_A"), None);
+
+    let err = h.fails(&["remote", "push", "NO_SUCH"]);
+    assert!(err.contains("in the local keyring"), "{err}");
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn a_refused_push_sends_no_secret_and_is_logged_as_denied() {
+    let (h, fake) = push_setup();
+    h.presence
+        .lock()
+        .unwrap()
+        .push_back(Err(PresenceError::Cancelled));
+    h.fails(&["remote", "push", "--replace", "--remove-local"]);
+    assert_eq!(writes(&fake), 0);
+    assert!(!fake.sent().contains("local-"));
+    assert_eq!(
+        local(&h, async |store| store.list().await.unwrap()).len(),
+        3
+    );
+
+    let audit = h.ok(&["audit", "list", "--json"]).out;
+    let audit: serde_json::Value = serde_json::from_str(&audit).unwrap();
+    let entry = &audit.as_array().unwrap()[0];
+    assert_eq!(entry["operation"], "remote:push:approval_denied");
+    assert_eq!(entry["success"], false);
+    assert_eq!(entry["flag"], "approval_refused");
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn push_removes_a_local_copy_only_after_the_server_has_it() {
+    let (h, fake) = push_setup();
+
+    // The server fails every write: nothing is removed.
+    fake.vault.state.lock().unwrap().fault =
+        support::Fault::Status(500, r#"{"errors":["fake outage"]}"#.to_string());
+    let run = h.run(&["remote", "push", "LOCAL_A", "--remove-local"]);
+    assert_ne!(run.code, 0, "{}", run.out);
+    assert_eq!(
+        local(&h, async |store| store.list().await.unwrap()).len(),
+        3
+    );
+
+    fake.vault.state.lock().unwrap().fault = support::Fault::None;
+    let run = h.ok(&["remote", "push", "--remove-local"]);
+    assert!(run.out.contains("Removed 2 local copies"), "{}", run.out);
+    let asked = h.asked.lock().unwrap().last().unwrap().clone();
+    assert!(asked.contains("remove the local copies"), "{asked}");
+    assert_eq!(fake.value("LOCAL_A").as_deref(), Some("local-a-value"));
+    // The skipped name keeps its local copy: the server has another value.
+    let kept = local(&h, async |store| store.list().await.unwrap());
+    assert_eq!(kept, ["GITHUB_TOKEN"]);
+}
+
+/// Makes the server answer matching `GET` requests with `body`, ahead of the
+/// fake.
+#[cfg(feature = "remote-vault")]
+fn answer(fake: &Fake, matcher: impl wiremock::Match + 'static, body: serde_json::Value) {
+    let mock = wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(matcher)
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
+        .with_priority(1);
+    fake.rt.block_on(mock.mount(&fake.server));
+}
+
+/// The listing does not show `LOCAL_A`, but the server has it by the time of
+/// the write: someone created it in between.
+#[cfg(feature = "remote-vault")]
+#[test]
+fn push_does_not_overwrite_a_name_created_after_the_listing() {
+    let (h, fake) = push_setup();
+    fake.vault.state.lock().unwrap().kv.insert(
+        "nokey/LOCAL_A".to_string(),
+        vec![Some(serde_json::json!({ "value": "racer-value" }))],
+    );
+    answer(
+        &fake,
+        wiremock::matchers::query_param("list", "true"),
+        serde_json::json!({"data": {"keys": ["GITHUB_TOKEN"]}}),
+    );
+
+    let run = h.ok(&["remote", "push", "LOCAL_A", "--remove-local"]);
+    assert!(run.err.contains("appeared on the server"), "{}", run.err);
+    assert!(run.out.contains("Copied 0 secret(s)"), "{}", run.out);
+    assert_eq!(fake.value("LOCAL_A").as_deref(), Some("racer-value"));
+    assert_eq!(
+        local(&h, async |store| store.list().await.unwrap()).len(),
+        3
+    );
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn push_keeps_the_local_copy_when_the_server_returns_another_value() {
+    let (h, fake) = push_setup();
+    answer(
+        &fake,
+        wiremock::matchers::path("/v1/secret/data/nokey/LOCAL_A"),
+        serde_json::json!({"data": {"data": {"value": "other"}, "metadata": {"version": 1}}}),
+    );
+
+    let run = h.run(&["remote", "push", "LOCAL_A", "--remove-local"]);
+    assert_ne!(run.code, 0, "{}", run.out);
+    assert!(run.err.contains("the local copy was kept"), "{}", run.err);
+    assert!(run.out.contains("Removed 0 local copies"), "{}", run.out);
+    assert_eq!(
+        local(&h, async |store| store.list().await.unwrap()).len(),
+        3
+    );
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn push_goes_only_to_an_approved_server() {
+    let (h, fake) = push_setup();
+    let before = fake.requests();
+    h.config(&format!("{}  prefix: other\n", fake.block()));
+    for args in [&["remote", "push"][..], &["remote", "push", "--dry-run"]] {
+        let err = h.fails(args);
+        assert!(err.contains("nokey config approve"), "{err}");
+    }
+    h.config("");
+    let err = h.fails(&["remote", "push"]);
+    assert!(err.contains("no remote: block"), "{err}");
+    assert_eq!(fake.requests(), before);
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn a_refused_login_or_logout_is_audited() {
+    let h = Harness::new();
+    h.config("remote:\n  type: vault\n  address: https://v.example.com\n");
+    h.login(&["fake-first"]);
+    // Typed input is what makes the harness a terminal.
+    h.typed.lock().unwrap().push_back("fake-second".into());
+    for verb in ["login", "logout"] {
+        h.presence
+            .lock()
+            .unwrap()
+            .push_back(Err(PresenceError::Cancelled));
+        assert_ne!(h.run(&["remote", verb]).code, 0, "{verb}");
+    }
+    assert_eq!(
+        h.typed.lock().unwrap().len(),
+        1,
+        "refused before the prompt"
+    );
+    let audit = h.ok(&["audit", "list", "--flagged", "--json"]).out;
+    let audit: serde_json::Value = serde_json::from_str(&audit).unwrap();
+    let ops: Vec<&str> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["operation"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ops,
+        [
+            "remote:logout:approval_denied",
+            "remote:login:approval_denied"
         ]
     );
 }
