@@ -188,6 +188,20 @@ pub struct ProxyRule {
     pub headers: BTreeMap<String, String>,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub ports: Vec<i32>,
+    /// HTTP methods the rule injects for; empty means every method.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub methods: Vec<String>,
+    /// Path patterns the rule injects for; empty means every path.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub paths: Vec<String>,
     #[serde(default)]
     pub approval: ApprovalMode,
     #[serde(skip)]
@@ -209,6 +223,60 @@ impl ProxyRule {
         }
         self.ports.contains(&port)
     }
+
+    /// Reports whether the rule injects headers for `method` (any method if
+    /// `methods` is empty). Methods are case-sensitive, as in HTTP.
+    #[must_use]
+    pub fn allows_method(&self, method: &str) -> bool {
+        self.methods.is_empty() || self.methods.iter().any(|m| m == method)
+    }
+
+    /// Reports whether the rule injects headers for `path` (any path if
+    /// `paths` is empty). `path` must be the decoded path without its query
+    /// string. Matching is case-sensitive.
+    #[must_use]
+    pub fn allows_path(&self, path: &str) -> bool {
+        self.paths.is_empty() || self.paths.iter().any(|p| match_request_path(p, path))
+    }
+}
+
+/// Matches `path` against a proxy rule path pattern: `*` matches within one
+/// path segment, and a final `/**` matches the path before it and everything
+/// below.
+fn match_request_path(pattern: &str, path: &str) -> bool {
+    let Some(prefix) = pattern.strip_suffix("/**") else {
+        return path_match(pattern, path).unwrap_or(false);
+    };
+    let depth = prefix.matches('/').count();
+    let head = path
+        .match_indices('/')
+        .nth(depth)
+        .map_or(path, |(end, _)| &path[..end]);
+    prefix.is_empty() || path_match(prefix, head).unwrap_or(false)
+}
+
+/// Checks a proxy rule path pattern. Patterns are plain paths in which only
+/// `*` is special, so that what a pattern covers can be read off it.
+fn validate_path_pattern(pattern: &str) -> Result<(), &'static str> {
+    let Some(rest) = pattern.strip_prefix('/') else {
+        return Err("must start with /");
+    };
+    if pattern.contains(['?', '#', '%', '\\', '[', ']']) {
+        return Err(
+            "must be a plain path: no query string, percent-encoding, backslash or brackets",
+        );
+    }
+    let segments: Vec<&str> = rest.split('/').collect();
+    for (i, segment) in segments.iter().enumerate() {
+        let last = i + 1 == segments.len();
+        if matches!(*segment, "." | "..") || (segment.is_empty() && !last) {
+            return Err("must not contain empty, . or .. segments");
+        }
+        if segment.contains("**") && !(last && *segment == "**") {
+            return Err("may use ** only as its last segment");
+        }
+    }
+    Ok(())
 }
 
 /// Access-control policy loaded from `policies.yaml`.
@@ -536,6 +604,22 @@ pub fn validate_proxy_rules(pp: &mut ProxyPolicy) -> Result<(), PolicyError> {
             if !(1..=65535).contains(&port) {
                 return Err(PolicyError::Validation(format!(
                     "proxy rule {i}: port {port} is out of range (1-65535)"
+                )));
+            }
+        }
+
+        for method in &mut rule.methods {
+            if method.is_empty() || !method.bytes().all(|b| b.is_ascii_alphabetic()) {
+                return Err(PolicyError::Validation(format!(
+                    "proxy rule {i}: method {method:?} is not an HTTP method name"
+                )));
+            }
+            method.make_ascii_uppercase();
+        }
+        for path in &rule.paths {
+            if let Err(why) = validate_path_pattern(path) {
+                return Err(PolicyError::Validation(format!(
+                    "proxy rule {i}: path {path:?} {why}"
                 )));
             }
         }
@@ -1233,6 +1317,85 @@ rules:
         .unwrap();
         assert!(!pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
         assert!(pol.requires_approval("aws", &["AWS_KEY".into()]));
+    }
+
+    #[test]
+    fn proxy_rule_methods_and_paths() {
+        let pol = parse(
+            br#"
+proxy:
+  rules:
+    - hosts: ["api.example.com"]
+      headers: { Authorization: "Bearer $TOKEN" }
+      methods: [get, Post]
+      paths: ["/v1/models/**", "/v1/repos/*/issues", "/health"]
+    - hosts: ["old.example.com"]
+      headers: { Authorization: "Bearer $TOKEN" }
+"#,
+        )
+        .unwrap();
+        let rule = &pol.proxy_rules()[0];
+        assert_eq!(rule.methods, ["GET", "POST"]);
+        assert!(rule.allows_method("GET"));
+        for method in ["get", "DELETE", ""] {
+            assert!(!rule.allows_method(method), "{method}");
+        }
+        for path in [
+            "/v1/models",
+            "/v1/models/",
+            "/v1/models/gpt/versions",
+            "/v1/repos/nokey/issues",
+            "/health",
+        ] {
+            assert!(rule.allows_path(path), "{path}");
+        }
+        for path in [
+            "/",
+            "/v1",
+            "/v1/modelsx",
+            "/v1/models-old/x",
+            "/V1/models",
+            "/v1/repos/a/b/issues",
+            "/v1/repos/nokey/issues/1",
+            "/health/",
+            "/x/health",
+        ] {
+            assert!(!rule.allows_path(path), "{path}");
+        }
+
+        // A rule that sets neither keeps covering every method and path.
+        let old = &pol.proxy_rules()[1];
+        assert!(old.allows_method("DELETE") && old.allows_path("/any/../thing"));
+        assert!(!serde_yaml_ng::to_string(old).unwrap().contains("methods"));
+
+        let all = ProxyRule {
+            paths: vec!["/**".into()],
+            ..Default::default()
+        };
+        assert!(all.allows_path("/") && all.allows_path("/a/b"));
+    }
+
+    #[test]
+    fn proxy_rule_methods_and_paths_are_validated() {
+        for (field, why) in [
+            (r#"methods: ["GET POST"]"#, "not an HTTP method name"),
+            (r#"methods: [""]"#, "not an HTTP method name"),
+            (r#"paths: ["v1"]"#, "must start with /"),
+            (r#"paths: ["/v1?x=1"]"#, "plain path"),
+            (r#"paths: ["/v1/%2e%2e"]"#, "plain path"),
+            (r#"paths: ["/v1/[ab]"]"#, "plain path"),
+            (r#"paths: ['/v1\x']"#, "plain path"),
+            (r#"paths: ["/v1//x"]"#, "empty, . or .."),
+            (r#"paths: ["/v1/../x"]"#, "empty, . or .."),
+            (r#"paths: ["/v1/**/x"]"#, "only as its last segment"),
+            (r#"paths: ["/v1/x**"]"#, "only as its last segment"),
+        ] {
+            let yaml = format!(
+                "proxy:\n  rules:\n    - hosts: [\"a.example.com\"]\n      headers: {{ X: \"$T\" }}\n      {field}\n"
+            );
+            let err = parse(yaml.as_bytes()).unwrap_err().to_string();
+            assert!(err.contains(why), "{field}: {err}");
+        }
     }
 
     #[test]
