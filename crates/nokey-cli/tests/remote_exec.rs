@@ -951,6 +951,63 @@ fn push_removes_a_local_copy_only_after_the_server_has_it() {
     assert_eq!(kept, ["GITHUB_TOKEN"]);
 }
 
+/// Makes the server answer matching `GET` requests with `body`, ahead of the
+/// fake.
+#[cfg(feature = "remote-vault")]
+fn answer(fake: &Fake, matcher: impl wiremock::Match + 'static, body: serde_json::Value) {
+    let mock = wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(matcher)
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
+        .with_priority(1);
+    fake.rt.block_on(mock.mount(&fake.server));
+}
+
+/// The listing does not show `LOCAL_A`, but the server has it by the time of
+/// the write: someone created it in between.
+#[cfg(feature = "remote-vault")]
+#[test]
+fn push_does_not_overwrite_a_name_created_after_the_listing() {
+    let (h, fake) = push_setup();
+    fake.vault.state.lock().unwrap().kv.insert(
+        "nokey/LOCAL_A".to_string(),
+        vec![Some(serde_json::json!({ "value": "racer-value" }))],
+    );
+    answer(
+        &fake,
+        wiremock::matchers::query_param("list", "true"),
+        serde_json::json!({"data": {"keys": ["GITHUB_TOKEN"]}}),
+    );
+
+    let run = h.ok(&["remote", "push", "LOCAL_A", "--remove-local"]);
+    assert!(run.err.contains("appeared on the server"), "{}", run.err);
+    assert!(run.out.contains("Copied 0 secret(s)"), "{}", run.out);
+    assert_eq!(fake.value("LOCAL_A").as_deref(), Some("racer-value"));
+    assert_eq!(
+        local(&h, async |store| store.list().await.unwrap()).len(),
+        3
+    );
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
+fn push_keeps_the_local_copy_when_the_server_returns_another_value() {
+    let (h, fake) = push_setup();
+    answer(
+        &fake,
+        wiremock::matchers::path("/v1/secret/data/nokey/LOCAL_A"),
+        serde_json::json!({"data": {"data": {"value": "other"}, "metadata": {"version": 1}}}),
+    );
+
+    let run = h.run(&["remote", "push", "LOCAL_A", "--remove-local"]);
+    assert_ne!(run.code, 0, "{}", run.out);
+    assert!(run.err.contains("the local copy was kept"), "{}", run.err);
+    assert!(run.out.contains("Removed 0 local copies"), "{}", run.out);
+    assert_eq!(
+        local(&h, async |store| store.list().await.unwrap()).len(),
+        3
+    );
+}
+
 #[cfg(feature = "remote-vault")]
 #[test]
 fn push_goes_only_to_an_approved_server() {
