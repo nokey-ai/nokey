@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use nokey_core::config::Config;
 use nokey_core::env;
 use nokey_core::placeholder;
-use nokey_core::policy::{self, Policy, PolicyError};
+use nokey_core::policy::{self, Invocation, Policy, PolicyError};
 use nokey_core::sensitive::{Zeroizing, clear_btree_map, clear_vec_strings};
 use nokey_core::token::{MintRequest, Reason, TokenStore, ValidationResult};
 use nokey_core::trust;
@@ -487,8 +487,9 @@ impl Handler {
         }
 
         let pol = (self.get_policy)();
+        let call = Invocation::new(&command, &args, &opts.dir);
         if let Some(p) = pol.as_deref()
-            && let Err(err) = p.check(&command, &secret_names)
+            && let Err(err) = p.check(&call, &secret_names)
         {
             self.record_audit(
                 "mcp:exec:policy_deny",
@@ -508,7 +509,7 @@ impl Handler {
                 requester,
                 pol.as_deref(),
                 &token_id,
-                &command,
+                &call,
                 &secret_names,
                 &exec_detail(&args, &opts),
             )
@@ -614,8 +615,9 @@ impl Handler {
         }
 
         let pol = (self.get_policy)();
+        let call = Invocation::new(&command, &args, &opts.dir);
         if let Some(p) = pol.as_deref()
-            && let Err(err) = p.check(&command, &secret_names)
+            && let Err(err) = p.check(&call, &secret_names)
         {
             self.record_audit(
                 "mcp:exec_with_secrets:policy_deny",
@@ -665,7 +667,7 @@ impl Handler {
                 requester,
                 pol.as_deref(),
                 &token_id,
-                &command,
+                &call,
                 &secret_names,
                 &exec_detail(&args, &opts),
             )
@@ -918,10 +920,11 @@ impl Handler {
         requester: Arc<dyn ApprovalRequester>,
         pol: Option<&Policy>,
         token_id: &str,
-        command: &str,
+        call: &Invocation<'_>,
         secret_names: &[String],
         detail: &str,
     ) -> Result<(), String> {
+        let command = call.command();
         let target = secret_names.join(",");
         if !token_id.is_empty() {
             let result = self.token_store.use_for(token_id, command, secret_names);
@@ -939,7 +942,7 @@ impl Handler {
             return Ok(());
         }
 
-        if pol.is_some_and(|p| p.requires_token(command, secret_names)) {
+        if pol.is_some_and(|p| p.requires_token(call, secret_names)) {
             let names_json =
                 serde_json::to_string(secret_names).unwrap_or_else(|_| "[]".to_string());
             let key = policy::command_key(command);
@@ -950,7 +953,7 @@ impl Handler {
 
         let mut needs_approval = match pol {
             None => !secret_names.is_empty(),
-            Some(p) => p.requires_approval(command, secret_names),
+            Some(p) => p.requires_approval(call, secret_names),
         };
         if !needs_approval {
             return Ok(());

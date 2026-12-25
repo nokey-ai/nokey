@@ -280,7 +280,8 @@ fn run_clear(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
     if cfg.require_auth || has_pin {
         let stored_hash = store.get_pin_hash()?;
         writeln!(deps.stderr, "Clearing audit log requires authentication")?;
-        (deps.auth_authenticate)(&stored_hash, Some(&store))?;
+        (deps.auth_authenticate)(&stored_hash, Some(&store))
+            .map_err(|e| app.refused(&store, "audit:clear", "audit clear", &[], e, deps))?;
     }
 
     // The copy exists to show entries that went missing, so the clearing

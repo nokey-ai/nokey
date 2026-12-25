@@ -5,7 +5,7 @@ use std::sync::Arc;
 use clap::Args;
 use nokey_core::audit::AuditContext;
 use nokey_core::config::Config;
-use nokey_core::policy::Policy;
+use nokey_core::policy::{Invocation, Policy};
 use nokey_core::{env, policy, session, trust};
 use nokey_provider::store::KeyringStore;
 use nokey_proxy::{ProxyServer, load_or_create_ca, rule_hosts};
@@ -132,7 +132,11 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
         true,
         Some(&names),
         deps,
-    )?;
+    )
+    .map_err(|e| match e {
+        CliError::PinRefused(_) => app.refused(&store, "exec", cmd, &names, e, deps),
+        e => e,
+    })?;
 
     for name in secrets.keys() {
         if env::reserved_secret_name(name) {
@@ -148,8 +152,10 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
 
     let secret_names: Vec<String> = secrets.keys().cloned().collect();
 
+    // The command inherits this process's directory, so that is the one checked.
+    let call = Invocation::new(cmd, cmd_args, "");
     if let Some(ref p) = pol {
-        if let Err(check_err) = p.check(cmd, &secret_names) {
+        if let Err(check_err) = p.check(&call, &secret_names) {
             app.record_audit(
                 &store,
                 AuditEvent {
@@ -168,7 +174,7 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
             )));
         }
 
-        if p.requires_token(cmd, &secret_names) {
+        if p.requires_token(&call, &secret_names) {
             let msg = format!(
                 "policy requires a session token for {} with these secrets; session tokens exist only in the MCP server, so run this through nokey's MCP tools",
                 go_quote(&policy::command_key(cmd))
@@ -195,7 +201,7 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
     let needs_approval = (pol.is_none() && !secret_names.is_empty())
         || pol
             .as_ref()
-            .is_some_and(|p| p.requires_approval(cmd, &secret_names));
+            .is_some_and(|p| p.requires_approval(&call, &secret_names));
     if needs_approval {
         let reason = presence_reason(cmd, &secret_names, &format_args(cmd_args), false);
         if let Err(err) = confirm_human(&store, &reason, false, deps) {
@@ -216,7 +222,8 @@ pub fn run(app: &AppContext, args: &ExecArgs, deps: &mut RuntimeDeps) -> Result<
     }
 
     if !args.yes && !cfg.auth.skip_confirm && !confirm_secrets(&secrets, cmd, deps)? {
-        return Err(CliError::Message("aborted".to_string()));
+        let err = CliError::Message("aborted".to_string());
+        return Err(app.refused(&store, "exec", cmd, &secret_names, err, deps));
     }
 
     if secrets.is_empty() {

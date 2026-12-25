@@ -1,6 +1,6 @@
 use proptest::prelude::*;
 
-use nokey_core::policy::{command_key, match_command, parse, parse_strict, path_match};
+use nokey_core::policy::{Invocation, command_key, match_command, parse, parse_strict, path_match};
 
 fn yaml_or_bytes_strategy() -> impl Strategy<Value = Vec<u8>> {
     prop_oneof![
@@ -52,9 +52,9 @@ proptest! {
                 prop_assert!(!rule.secrets.is_empty());
             }
             let secrets = vec!["API_KEY".to_string()];
-            let _ = pol.check("curl", &secrets);
-            let _ = pol.requires_approval("curl", &secrets);
-            let _ = pol.requires_token("curl", &secrets);
+            let _ = pol.check(&Invocation::new("curl", &[], ""), &secrets);
+            let _ = pol.requires_approval(&Invocation::new("curl", &[], ""), &secrets);
+            let _ = pol.requires_token(&Invocation::new("curl", &[], ""), &secrets);
         }
     }
 

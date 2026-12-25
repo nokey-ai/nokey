@@ -656,3 +656,15 @@ async fn cleartext_requests_ignore_proxy_variables() {
     );
     assert_eq!(target.received_requests().await.unwrap().len(), 1);
 }
+
+#[test]
+fn a_ca_certificate_that_cannot_be_used_builds_no_client() {
+    let timeout = Duration::from_secs(5);
+    for (base, der) in [
+        ("https://v.example.com", &b"not a certificate"[..]),
+        ("http://127.0.0.1:8200", &[]),
+    ] {
+        let err = HttpClient::with_ca(base, timeout, Some(der)).unwrap_err();
+        assert!(matches!(err, ProviderError::Backend(_)), "{err:?}");
+    }
+}

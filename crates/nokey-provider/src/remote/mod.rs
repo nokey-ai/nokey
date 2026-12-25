@@ -10,6 +10,8 @@ pub mod auth;
 pub mod aws_sm;
 pub mod http;
 pub mod naming;
+#[cfg(feature = "remote-aws-sm")]
+pub mod sigv4;
 #[cfg(feature = "remote-vault")]
 pub mod vault;
 

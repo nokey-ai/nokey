@@ -68,8 +68,9 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
     let proposed = ConfigFloor::from_config(&file_cfg);
     let dest = match &file_cfg.remote {
         Some(block) => {
-            check_remote_built().map_err(CliError::Message)?;
-            Some(block.resolve().map_err(CliError::Message)?)
+            let dest = block.resolve().map_err(CliError::Message)?;
+            check_remote_built(dest.kind).map_err(CliError::Message)?;
+            Some(dest)
         }
         None => None,
     };
@@ -151,7 +152,8 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
     } else {
         format!("approve config.yaml loosening {loosening}")
     };
-    confirm_human(&store, &reason, false, deps)?;
+    confirm_human(&store, &reason, false, deps)
+        .map_err(|e| app.refused(&store, "config:approve", &path, &[], e, deps))?;
     floor::store(&store, &proposed)?;
     remote::approve(&store, dest.as_ref())?;
     // Log under the settings approved until now, so that an approval that
