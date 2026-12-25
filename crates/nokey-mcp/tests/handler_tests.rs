@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use nokey_core::config::Config;
-use nokey_core::policy::{ApprovalMode, Policy, PolicyStore, Rule};
+use nokey_core::policy::{ApprovalMode, Invocation, Policy, PolicyStore, Rule};
 use nokey_core::sensitive::Zeroizing;
 use nokey_exec::redact_bytes;
 use nokey_mcp::approval::{ElicitationAction, ElicitationError};
@@ -159,6 +159,7 @@ fn always_policy() -> Policy {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Always,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     }
@@ -919,6 +920,7 @@ async fn rename_secret_flows() {
                     secrets: vec!["*".into()],
                     approval: ApprovalMode::Never,
                     token_required: false,
+                    ..Default::default()
                 }],
                 ..Default::default()
             }))
@@ -1022,7 +1024,7 @@ async fn grants_remember_and_scope_and_fallback() {
         no_session_requester(),
         p.as_deref(),
         "",
-        "/usr/bin/curl",
+        &Invocation::new("/usr/bin/curl", &[], ""),
         &["A".into(), "B".into()],
         "",
     )
@@ -1034,7 +1036,7 @@ async fn grants_remember_and_scope_and_fallback() {
         no_session_requester(),
         p.as_deref(),
         "",
-        "/usr/bin/../bin/curl",
+        &Invocation::new("/usr/bin/../bin/curl", &[], ""),
         &["B".into()],
         "",
     )
@@ -1048,7 +1050,7 @@ async fn grants_remember_and_scope_and_fallback() {
         no_session_requester(),
         p.as_deref(),
         "",
-        "/tmp/evil/curl",
+        &Invocation::new("/tmp/evil/curl", &[], ""),
         &["A".into()],
         "",
     )
@@ -1063,6 +1065,7 @@ async fn grants_remember_and_scope_and_fallback() {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Always,
             token_required: true,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -1072,7 +1075,7 @@ async fn grants_remember_and_scope_and_fallback() {
             no_session_requester(),
             Some(&tr_pol),
             "",
-            "/usr/bin/curl",
+            &Invocation::new("/usr/bin/curl", &[], ""),
             &["A".into()],
             "",
         )
@@ -1098,7 +1101,7 @@ async fn grants_remember_and_scope_and_fallback() {
                 no_session_requester(),
                 Some(&always_policy()),
                 "",
-                "curl",
+                &Invocation::new("curl", &[], ""),
                 &["A".into()],
                 "",
             )
@@ -1146,7 +1149,7 @@ async fn auto_mint_singleflight_timeout_and_cancellation() {
                 no_session_requester(),
                 None,
                 "",
-                "cmd",
+                &Invocation::new("cmd", &[], ""),
                 &["SEC".into()],
                 "",
             )
@@ -1190,7 +1193,7 @@ async fn auto_mint_singleflight_timeout_and_cancellation() {
             no_session_requester(),
             None,
             "",
-            "cmd",
+            &Invocation::new("cmd", &[], ""),
             &["SEC".into()],
             "",
         ),
@@ -1238,7 +1241,7 @@ async fn auto_mint_singleflight_timeout_and_cancellation() {
                 no_session_requester(),
                 None,
                 "",
-                "cmd",
+                &Invocation::new("cmd", &[], ""),
                 &["SEC".into()],
                 "",
             )
@@ -1254,7 +1257,7 @@ async fn auto_mint_singleflight_timeout_and_cancellation() {
             no_session_requester(),
             None,
             "",
-            "cmd",
+            &Invocation::new("cmd", &[], ""),
             &["SEC".into()],
             "",
         )

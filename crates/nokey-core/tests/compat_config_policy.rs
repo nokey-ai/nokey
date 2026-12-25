@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use tempfile::TempDir;
 
+use nokey_core::policy::Invocation;
 use nokey_core::{config, policy};
 
 #[derive(Debug, Deserialize)]
@@ -177,19 +178,27 @@ fn compat_policies_match_go_manifest() {
     // Verify full policy rules evaluation
     let full_bytes = std::fs::read(dir.join("policies_full.yaml")).unwrap();
     let full_pol = policy::parse_strict(&full_bytes).unwrap();
-    assert!(full_pol.check("gh", &["GITHUB_TOKEN".into()]).is_ok());
-    assert!(!full_pol.requires_approval("gh", &["GITHUB_TOKEN".into()]));
-    assert!(full_pol.requires_token("gh", &["GITHUB_TOKEN".into()]));
+    assert!(
+        full_pol
+            .check(&Invocation::new("gh", &[], ""), &["GITHUB_TOKEN".into()])
+            .is_ok()
+    );
+    assert!(!full_pol.requires_approval(&Invocation::new("gh", &[], ""), &["GITHUB_TOKEN".into()]));
+    assert!(full_pol.requires_token(&Invocation::new("gh", &[], ""), &["GITHUB_TOKEN".into()]));
     #[cfg(unix)]
     {
         assert!(
             full_pol
-                .check("/usr/local/bin/aws", &["AWS_SECRET_ACCESS_KEY".into()])
+                .check(
+                    &Invocation::new("/usr/local/bin/aws", &[], ""),
+                    &["AWS_SECRET_ACCESS_KEY".into()]
+                )
                 .is_ok()
         );
-        assert!(
-            full_pol.requires_approval("/usr/local/bin/aws", &["AWS_SECRET_ACCESS_KEY".into()])
-        );
+        assert!(full_pol.requires_approval(
+            &Invocation::new("/usr/local/bin/aws", &[], ""),
+            &["AWS_SECRET_ACCESS_KEY".into()]
+        ));
     }
 
     let mut env_secrets = BTreeMap::new();

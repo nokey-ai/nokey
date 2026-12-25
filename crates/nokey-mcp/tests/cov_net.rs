@@ -380,6 +380,7 @@ async fn exec_with_secrets_is_denied_by_policy_and_audited() {
             secrets: vec!["A".into()],
             approval: ApprovalMode::Never,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -410,6 +411,7 @@ async fn exec_policy_denial_is_audited_apart_from_a_failed_command() {
             secrets: vec!["A".into()],
             approval: ApprovalMode::Never,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -870,6 +872,7 @@ async fn elicitation_error_reply_fails_the_tool_call_closed() {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Always,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -1078,6 +1081,7 @@ async fn client_hang_up_during_elicitation_fails_closed() {
             secrets: vec!["*".into()],
             approval: ApprovalMode::Always,
             token_required: false,
+            ..Default::default()
         }],
         ..Default::default()
     });
