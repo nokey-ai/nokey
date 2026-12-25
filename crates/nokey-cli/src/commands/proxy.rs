@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 use crate::app::AppContext;
 use crate::commands::version::go_os;
-use crate::gate::{confirm_human, load_approved_policy};
+use crate::gate::{approved_policy_digest, confirm_human, load_approved_policy};
 use crate::{CliError, RuntimeDeps};
 
 #[derive(Debug, Args)]
@@ -168,14 +168,18 @@ pub fn run_start_with_shutdown(
     run_start_reloading(app, args, deps, shutdown, ReloadEvery::default())
 }
 
-/// Returns the proxy rules of the approved `policies.yaml`, which may be none.
+/// Returns the proxy rules of the approved `policies.yaml`, which may be none,
+/// and its [`policy_digest`]. A file that loads has the approved digest.
 fn approved_proxy_rules(
     store: &KeyringStore,
     config_dir: &Path,
-) -> Result<Vec<ProxyRule>, CliError> {
-    let pol = load_approved_policy(store, config_dir)
+) -> Result<(Vec<ProxyRule>, String), CliError> {
+    let digest = approved_policy_digest(store)
+        .map_err(|e| CliError::context("failed to read the approved policy digest", e))?;
+    let pol = policy::load_approved(config_dir, &digest)
         .map_err(|e| CliError::context("failed to load policy", e))?;
-    Ok(pol.map(|p| p.proxy_rules().to_vec()).unwrap_or_default())
+    let rules = pol.map(|p| p.proxy_rules().to_vec()).unwrap_or_default();
+    Ok((rules, digest))
 }
 
 /// Returns the SHA-256 of `policies.yaml` as it is on disk, or `""` if it
@@ -188,6 +192,8 @@ fn policy_digest(config_dir: &Path) -> String {
 
 /// What a reload put into effect.
 struct Reloaded {
+    /// Digest of the `policies.yaml` that was read.
+    digest: String,
     rules: usize,
     secrets: Vec<String>,
     /// Secrets the rules name that are no longer stored.
@@ -204,8 +210,9 @@ async fn reload(
     let read_rules = {
         let store = Arc::clone(store);
         let config_dir = config_dir.to_path_buf();
-        move || -> Result<(Vec<ProxyRule>, Option<ProxyCa>), String> {
-            let rules = approved_proxy_rules(&store, &config_dir).map_err(|e| e.to_string())?;
+        move || -> Result<(Vec<ProxyRule>, String, Option<ProxyCa>), String> {
+            let (rules, digest) =
+                approved_proxy_rules(&store, &config_dir).map_err(|e| e.to_string())?;
             // With no rules there is nothing to sign for, so the CA stays.
             let ca = if rules.is_empty() {
                 None
@@ -215,10 +222,10 @@ async fn reload(
                     .map_err(|e| format!("failed to load/create CA: {e}"))?;
                 Some(ca)
             };
-            Ok((rules, ca))
+            Ok((rules, digest, ca))
         }
     };
-    let (rules, ca) = tokio::task::spawn_blocking(read_rules)
+    let (rules, digest, ca) = tokio::task::spawn_blocking(read_rules)
         .await
         .map_err(|e| CliError::Message(format!("failed to read the proxy rules: {e}")))?
         .map_err(CliError::Message)?;
@@ -244,6 +251,7 @@ async fn reload(
     }
 
     let reloaded = Reloaded {
+        digest,
         rules: rules.len(),
         secrets: names,
         missing,
@@ -272,8 +280,7 @@ pub fn run_start_reloading(
         .map_err(|e| CliError::context("failed to open keyring", e))?;
     let store = Arc::new(store);
 
-    let mut active_digest = policy_digest(&config_dir);
-    let rules = approved_proxy_rules(&store, &config_dir)?;
+    let (rules, mut active_digest) = approved_proxy_rules(&store, &config_dir)?;
     if rules.is_empty() {
         return Err(err_no_proxy_rules(&config_dir));
     }
@@ -361,8 +368,7 @@ pub fn run_start_reloading(
                 () = &mut stop => break,
                 () = tokio::time::sleep(every.policy) => {}
             }
-            let digest = policy_digest(&config_dir);
-            let policy_changed = digest != active_digest;
+            let mut policy_changed = policy_digest(&config_dir) != active_digest;
             if !policy_changed && Instant::now() < secrets_due {
                 continue;
             }
@@ -370,7 +376,9 @@ pub fn run_start_reloading(
 
             let (op, names, warning) = match reload(&srv, &store, &config_dir).await {
                 Ok(done) => {
-                    active_digest = digest;
+                    // The file may have changed again since the check above.
+                    policy_changed = done.digest != active_digest;
+                    active_digest = done.digest;
                     if policy_changed {
                         // The proxy outlives a terminal that went away.
                         let _ = writeln!(
