@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the session token of a temporary one, in the local keyring, and
   `nokey config approve` covers the region, address and prefix. Release builds
   do not include it.
+- A policy rule can be limited to the arguments a command starts with (`args`)
+  and the directories it runs in (`dirs`), so `gh pr list` can be allowed in
+  one repository without allowing every `gh` subcommand everywhere. Rules
+  without these keys work as before. See "Rules for some arguments or
+  directories" in the README for what an argument rule does and doesn't
+  guarantee.
 - The audit log flags requests nokey refused: denied by policy, blocked by the
   proxy, or not approved. `nokey audit list` and `nokey audit export` take
   `--flagged` to show only those, JSON output has a `flag` field and CSV a last
