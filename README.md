@@ -874,6 +874,19 @@ A limited rule also refuses requests the server might read differently from the 
 
 Proxy rules never prompt. `approval: always` is rejected when the policy loads, both on the `proxy:` section and on its rules, and the top-level `approval` setting does not apply to proxy rules. Blocked and forwarded requests are recorded in the audit log.
 
+### Changing rules and secrets while the proxy runs
+
+`nokey proxy start` keeps running when you change its rules or secrets:
+
+- **Rules.** Edit `policies.yaml` and run `nokey policy approve`. The proxy notices within a few seconds, prints `Reloaded policies.yaml`, and uses the new rules for every later request, also on connections that are already open. No connection is closed. A rule you removed stops injecting at once.
+- **Secrets.** The proxy reads the secrets its rules name again every minute, and whenever it reloads the rules, so a value changed with `nokey set` is picked up without a restart. A secret you deleted is dropped, and requests that need it get `502` instead of the old value.
+
+The proxy never applies a `policies.yaml` that is not approved or can't be read. It keeps the last approved rules, prints a warning and records `proxy:reload:blocked` in the audit log, where it is flagged like a blocked request. The same happens when the keyring can't be read. Approving the policy already asks for Touch ID, the login password or your PIN, so the proxy does not ask again when a reload adds a secret.
+
+If the new rules name a host the proxy CA can't sign for, nokey makes a new CA, as it does at startup. Programs that are already running keep the old certificate and fail the TLS handshake until you restart them.
+
+`nokey exec --isolate` reads the rules once, for the one command it runs.
+
 ### Using the proxy
 
 Each run of the proxy has its own password, and clients without it get `407 Proxy Authentication Required`. Any local process can reach a loopback port, but only the ones you give the URL to can use the proxy.

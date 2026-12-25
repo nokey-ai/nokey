@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the audit log flags it as blocked by the proxy. Rules without these keys
   work as before. Older versions of nokey ignore the keys, so they inject for
   every request to the host.
+- `nokey proxy start` keeps running when its rules or secrets change. It
+  applies a newly approved `policies.yaml` within a few seconds and reads its
+  secrets again every minute, without closing connections. A removed rule or a
+  deleted secret stops being injected. A `policies.yaml` that is not approved
+  or can't be read changes nothing: the proxy keeps the last approved rules,
+  warns, and logs `proxy:reload:blocked`.
 
 ### Changed
 - The MCP server logs a policy denial as `mcp:exec:policy_deny` or
