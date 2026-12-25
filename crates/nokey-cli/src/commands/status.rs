@@ -3,7 +3,8 @@ use std::path::Path;
 use chrono::{TimeDelta, Utc};
 use clap::Args;
 use nokey_core::audit::FilterOptions;
-use nokey_core::{config, policy};
+use nokey_core::config::AuditCopy;
+use nokey_core::{config, floor, policy};
 use nokey_provider::store::KeyringStore;
 use serde::Serialize;
 
@@ -59,6 +60,10 @@ struct StatusOutput {
     /// auditing is off or the log cannot be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     audit_flagged_7d: Option<usize>,
+    /// Where the second copy of each audit entry goes. Left out when there
+    /// is none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    audit_copy: String,
     auth_method: String,
     config_dir: String,
     ca_present: bool,
@@ -81,6 +86,10 @@ struct StatusReport {
     migrate_pending: usize,
     /// Why the flagged count is missing or may be too low.
     audit_problem: Option<String>,
+    /// Why the audit copy is not arriving.
+    audit_copy_err: Option<String>,
+    /// The copy is on in `config.yaml` only, so an edit can turn it off.
+    audit_copy_unapproved: bool,
 }
 
 fn collect_status(app: &AppContext, deps: &mut RuntimeDeps) -> StatusReport {
@@ -137,6 +146,19 @@ fn collect_status(app: &AppContext, deps: &mut RuntimeDeps) -> StatusReport {
         Some(Err(err)) => format!("error: {err}"),
     };
     r.out.audit_enabled = cfg.audit.enabled;
+    if cfg.audit.enabled && cfg.audit.copy != AuditCopy::None {
+        r.out.audit_copy = cfg.audit.copy.as_str().to_string();
+        r.audit_copy_err = deps
+            .audit_ctx
+            .check_copy(cfg.audit.copy)
+            .err()
+            .map(|e| e.to_string());
+        // A floor that cannot be read was warned about above.
+        r.audit_copy_unapproved = store_opt
+            .as_ref()
+            .and_then(|store| floor::effective(store).ok())
+            .is_some_and(|floor| floor.audit_copy != cfg.audit.copy);
+    }
     r.out.auth_method = if !cfg.auth.default_method.is_empty() {
         cfg.auth.default_method.clone()
     } else if cfg.require_auth || r.pin_set {
@@ -406,6 +428,33 @@ fn status_checks(r: &StatusReport) -> Vec<StatusCheck> {
         );
     }
 
+    if let Some(err) = &r.audit_copy_err {
+        add(
+            CHECK_WARN,
+            "audit copy",
+            format!("{} is not taking entries: {err}", r.out.audit_copy),
+            "Check that journald or syslogd is running; entries still go to the audit log"
+                .to_string(),
+        );
+    } else if r.audit_copy_unapproved {
+        add(
+            CHECK_WARN,
+            "audit copy",
+            format!(
+                "{}, but not approved: an edit to config.yaml can turn it off",
+                r.out.audit_copy
+            ),
+            "Run 'nokey config approve' in a terminal".to_string(),
+        );
+    } else if !r.out.audit_copy.is_empty() {
+        add(
+            CHECK_OK,
+            "audit copy",
+            r.out.audit_copy.clone(),
+            String::new(),
+        );
+    }
+
     checks
 }
 
@@ -468,6 +517,9 @@ pub fn run(app: &AppContext, args: &StatusArgs, deps: &mut RuntimeDeps) -> Resul
                 ""
             }
         )?;
+    }
+    if !out.audit_copy.is_empty() {
+        writeln!(deps.stdout, "  Audit copy:          {}", out.audit_copy)?;
     }
     writeln!(
         deps.stdout,

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Months, TimeDelta, Utc};
 use clap::{Args, Subcommand};
-use nokey_core::audit::{AuditEntry, FilterOptions};
+use nokey_core::audit::{AuditEntry, ChainHead, FilterOptions};
 
 use crate::app::AppContext;
 use crate::{CliError, RuntimeDeps};
@@ -282,6 +282,15 @@ fn run_clear(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError> {
         writeln!(deps.stderr, "Clearing audit log requires authentication")?;
         (deps.auth_authenticate)(&stored_hash, Some(&store))?;
     }
+
+    // The copy exists to show entries that went missing, so the clearing
+    // goes there first, and the log stays if that cannot be done.
+    let cleared = AuditEntry::new("audit:clear", "nokey audit clear", "", Vec::new(), true, "");
+    deps.audit_ctx
+        .send_copy(cfg.audit.copy, &cleared, &ChainHead::default())
+        .map_err(|e| {
+            CliError::context("audit log not cleared, because that could not be copied", e)
+        })?;
 
     let config_dir = deps
         .resolve_config_dir()
