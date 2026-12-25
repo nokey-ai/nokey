@@ -226,7 +226,7 @@ async fn file_is_filled_in_memory_and_left_alone_on_disk() {
         &h,
         json!({
             "command": "sh",
-            "args": ["-c", "cmp \"${1#--config=}\" \"$2\" && echo same; echo \"$1\"; head -c 23 \"$3\"",
+            "args": ["-c", "cmp \"${1#--config=}\" \"$2\" && echo same; echo \"$1\"; [ \"${1#--config=}\" != \"$3\" ] && head -c 23 \"$3\"",
                      "sh", format!("--config={}", file_arg(&template)), expected, file_arg(&template)],
         }),
     )

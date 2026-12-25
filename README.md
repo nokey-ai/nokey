@@ -886,9 +886,9 @@ nokey redacts all output from `exec` and `exec_with_secrets`, replacing secret v
 
 A secret named in stdin or in a file is treated like one named in an argument. The policy must allow it for the command, it needs the same approval, the command doesn't start if it isn't stored, and the audit log and the approval prompt list it. Its value is redacted from the output like any other.
 
-The file on disk is never changed, and the filled copy is never written to disk. On Linux it is an in-memory file, which the command can read more than once. On macOS it is a pipe, so the command can read it only once, from start to end. A few limits apply:
+The file on disk is never changed, and the filled copy is never written to disk. On Linux it is an in-memory file, which the command can read more than once. On macOS it is a pipe, so the command can read it only once, from start to end. Each placeholder gets its own copy, even for the same file. A few limits apply:
 
-- The file must be a regular file of at most 1 MiB, named by an absolute path. It may hold bytes that aren't UTF-8, which pass through unchanged. One call can name up to 16 files.
+- The file must be a regular file of at most 1 MiB, named by an absolute path. It may hold bytes that aren't UTF-8, which pass through unchanged. One call can have up to 16 of these placeholders.
 - The path works only in the command itself and in programs it starts that keep its open files. A wrapper that closes inherited files before starting the real program breaks it.
 - The copy has no path on disk, but nokey is not a sandbox. As with a secret in an argument, another program running as you can read it from the command while it runs, for example through `/proc` on Linux.
 - `${{NOKEY_FILE:...}}` is not supported on Windows, where the call is refused. `fill_stdin` works everywhere.

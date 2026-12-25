@@ -9,7 +9,7 @@ use nokey_core::sensitive::Zeroizing;
 /// Largest template file `${{NOKEY_FILE:PATH}}` accepts (1 MiB).
 pub const MAX_TEMPLATE_BYTES: u64 = 1 << 20;
 
-/// Most `${{NOKEY_FILE:PATH}}` files one command may reference.
+/// Most `${{NOKEY_FILE:PATH}}` placeholders one command may have.
 pub const MAX_TEMPLATE_FILES: usize = 16;
 
 /// Reads the template at `path`, which must be an absolute path to a regular

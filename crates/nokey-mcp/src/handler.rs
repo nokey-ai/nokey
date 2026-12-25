@@ -1411,10 +1411,11 @@ fn read_templates(args: &[String]) -> Result<BTreeMap<String, Vec<u8>>, String> 
     }
     if paths.len() > MAX_TEMPLATE_FILES {
         return Err(format!(
-            "at most {MAX_TEMPLATE_FILES} ${{{{NOKEY_FILE:PATH}}}} files are allowed"
+            "at most {MAX_TEMPLATE_FILES} ${{{{NOKEY_FILE:PATH}}}} placeholders are allowed"
         ));
     }
-    paths
+    let unique: BTreeSet<String> = paths.into_iter().collect();
+    unique
         .into_iter()
         .map(|path| match read_template(&path) {
             Ok(data) => Ok((path, data)),
@@ -1457,15 +1458,6 @@ fn fill_inputs(
     templates: &BTreeMap<String, Vec<u8>>,
     secrets: &BTreeMap<String, String>,
 ) -> Result<FilledInputs, String> {
-    let mut files = Vec::with_capacity(templates.len());
-    let mut paths = BTreeMap::new();
-    for (path, data) in templates {
-        let content = placeholder::resolve_bytes(data, secrets).map_err(|e| e.to_string())?;
-        let file = FilledFile::new(Zeroizing::new(content))
-            .map_err(|e| format!("cannot pass the filled file to the command: {e}"))?;
-        paths.insert(path.clone(), file.path());
-        files.push(file);
-    }
     let stdin = if opts.fill_stdin {
         placeholder::resolve(std::slice::from_ref(&opts.stdin), secrets)
             .map_err(|e| e.to_string())?
@@ -1474,9 +1466,20 @@ fn fill_inputs(
         None
     };
     // File placeholders first, so a secret value that looks like one stays text.
-    let args = placeholder::resolve_files(args, &paths)
-        .and_then(|a| placeholder::resolve(&a, secrets))
-        .map_err(|e| e.to_string())?;
+    // Each gets its own copy, because a pipe can be read only once.
+    let mut files = Vec::new();
+    let args = placeholder::resolve_files(args, |path| {
+        let data = templates
+            .get(path)
+            .ok_or_else(|| format!("file not found: {path}"))?;
+        let content = placeholder::resolve_bytes(data, secrets).map_err(|e| e.to_string())?;
+        let file = FilledFile::new(Zeroizing::new(content))
+            .map_err(|e| format!("cannot pass the filled file to the command: {e}"))?;
+        let fd_path = file.path();
+        files.push(file);
+        Ok::<_, String>(fd_path)
+    })?;
+    let args = placeholder::resolve(&args, secrets).map_err(|e| e.to_string())?;
     Ok(FilledInputs { args, stdin, files })
 }
 

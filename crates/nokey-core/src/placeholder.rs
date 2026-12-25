@@ -23,9 +23,6 @@ pub enum PlaceholderError {
     /// One or more referenced secrets were missing from the provided map.
     #[error("secrets not found: {0}")]
     SecretsNotFound(String),
-    /// One or more referenced files were missing from the provided map.
-    #[error("files not found: {0}")]
-    FilesNotFound(String),
 }
 
 /// Returns `true` if `s` contains any `${{NOKEY:...}}` placeholder.
@@ -113,44 +110,38 @@ pub fn resolve_bytes(
     Ok(replaced.into_owned())
 }
 
-/// Returns the unique paths of the `${{NOKEY_FILE:PATH}}` placeholders in
-/// `args`, sorted.
+/// Returns the path of every `${{NOKEY_FILE:PATH}}` placeholder in `args`, in
+/// order. A path named twice is listed twice.
 #[must_use]
 pub fn extract_files(args: &[String]) -> Vec<String> {
-    let seen: BTreeSet<String> = args
-        .iter()
+    args.iter()
         .flat_map(|arg| FILE_RE.captures_iter(arg))
         .map(|caps| caps[1].to_string())
-        .collect();
-    seen.into_iter().collect()
+        .collect()
 }
 
-/// Replaces every `${{NOKEY_FILE:PATH}}` placeholder in `args` with the value
-/// `paths` maps `PATH` to. Returns an error naming the paths missing from the map.
-pub fn resolve_files(
+/// Replaces every `${{NOKEY_FILE:PATH}}` placeholder in `args` with what
+/// `fill(PATH)` returns. `fill` runs once per placeholder, so each can get its
+/// own copy of the file. Returns the first error.
+pub fn resolve_files<E>(
     args: &[String],
-    paths: &BTreeMap<String, String>,
-) -> Result<Vec<String>, PlaceholderError> {
-    let mut missing = BTreeSet::new();
-    let resolved = args
-        .iter()
+    mut fill: impl FnMut(&str) -> Result<String, E>,
+) -> Result<Vec<String>, E> {
+    args.iter()
         .map(|arg| {
-            FILE_RE
-                .replace_all(arg, |caps: &Captures| match paths.get(&caps[1]) {
-                    Some(path) => path.clone(),
-                    None => {
-                        missing.insert(caps[1].to_string());
-                        String::new()
-                    }
+            let mut failed = None;
+            let resolved = FILE_RE.replace_all(arg, |caps: &Captures| {
+                fill(&caps[1]).unwrap_or_else(|e| {
+                    failed.get_or_insert(e);
+                    String::new()
                 })
-                .into_owned()
+            });
+            match failed {
+                Some(e) => Err(e),
+                None => Ok(resolved.into_owned()),
+            }
         })
-        .collect();
-    if !missing.is_empty() {
-        let names: Vec<String> = missing.into_iter().collect();
-        return Err(PlaceholderError::FilesNotFound(names.join(", ")));
-    }
-    Ok(resolved)
+        .collect()
 }
 
 #[cfg(test)]
@@ -242,23 +233,29 @@ mod tests {
         ];
         assert_eq!(
             extract_files(&args),
-            vec!["/etc/app/a.toml", "/etc/app/b.toml"]
+            vec!["/etc/app/b.toml", "/etc/app/a.toml", "/etc/app/b.toml"]
         );
         // A file placeholder is not a secret placeholder, and the other way round.
         assert_eq!(extract(&args), vec!["K"]);
 
-        let mut paths = BTreeMap::new();
-        paths.insert("/etc/app/a.toml".to_string(), "/dev/fd/3".to_string());
-        let err = resolve_files(&args, &paths).unwrap_err();
-        assert_eq!(err.to_string(), "files not found: /etc/app/b.toml");
+        let err = resolve_files(&args, |path| match path {
+            "/etc/app/b.toml" => Ok(String::new()),
+            _ => Err(path.to_string()),
+        });
+        assert_eq!(err.unwrap_err(), "/etc/app/a.toml");
 
-        paths.insert("/etc/app/b.toml".to_string(), "/dev/fd/4".to_string());
+        // Each placeholder is filled separately, even for the same path.
+        let mut fd = 2;
+        let resolved = resolve_files(&args, |_| {
+            fd += 1;
+            Ok::<_, ()>(format!("/dev/fd/{fd}"))
+        });
         assert_eq!(
-            resolve_files(&args, &paths).unwrap(),
+            resolved.unwrap(),
             vec![
-                "--config=/dev/fd/4",
-                "/dev/fd/3",
+                "--config=/dev/fd/3",
                 "/dev/fd/4",
+                "/dev/fd/5",
                 "${{NOKEY_FILE:}} ${{NOKEY_FILE:/x/${{NOKEY:K}}}} ${{NOKEY:K}}",
             ]
         );
