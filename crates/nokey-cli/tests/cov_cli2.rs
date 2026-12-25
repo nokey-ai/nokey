@@ -2159,6 +2159,124 @@ fn running_proxy_audits_rejected_requests() {
     );
 }
 
+/// A running proxy takes on a newly approved policy, and keeps the rules it
+/// has when the file is not approved or cannot be parsed.
+#[test]
+fn running_proxy_reloads_only_an_approved_readable_policy() {
+    use std::io::{BufRead as _, BufReader};
+    use std::time::{Duration, Instant};
+
+    use nokey_cli::commands::proxy::{ProxyStartArgs, ReloadEvery, run_start_reloading};
+
+    let rule_for = |host: &str| {
+        format!(
+            "proxy:\n  rules:\n    - hosts: [\"{host}\"]\n      headers:\n        Authorization: \"Bearer $API_KEY\"\n"
+        )
+    };
+
+    let h = Harness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.write_and_approve_policy(&rule_for("127.0.0.1"));
+    h.set_secret("API_KEY", "secret-val");
+
+    let mut deps = h.deps();
+    let app = h.app(&mut deps);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let srv = std::thread::spawn(move || {
+        let args = ProxyStartArgs {
+            addr: "127.0.0.1:0".to_string(),
+        };
+        let every = ReloadEvery {
+            policy: Duration::from_millis(20),
+            secrets: Duration::from_millis(100),
+        };
+        run_start_reloading(&app, &args, &mut deps, Some(rx), every)
+    });
+
+    let wait_for = |what: &str, buf: &SharedBuf, needle: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !buf.text().contains(needle) {
+            assert!(Instant::now() < deadline, "{what}: {}", buf.text());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait_for("proxy did not start", &h.stdout, "Press Ctrl+C to stop");
+    let out = h.stdout.text();
+    let addr = out
+        .lines()
+        .find_map(|l| l.strip_prefix("nokey proxy listening on "))
+        .unwrap();
+    let url = out
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("export http_proxy="))
+        .unwrap();
+    let creds = url
+        .strip_prefix("http://")
+        .and_then(|u| u.split('@').next())
+        .unwrap();
+    use base64::Engine as _;
+    let basic = base64::engine::general_purpose::STANDARD.encode(creds);
+
+    // Plain HTTP to a host with a rule is refused (403). Without a rule it is
+    // forwarded, and nothing listens on port 9, so the answer is 502.
+    let status = || -> String {
+        let mut sock = std::net::TcpStream::connect(addr).unwrap();
+        write!(
+            sock,
+            "GET http://127.0.0.1:9/ HTTP/1.1\r\nHost: 127.0.0.1:9\r\nProxy-Authorization: Basic {basic}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut line = String::new();
+        BufReader::new(sock).read_line(&mut line).unwrap();
+        line
+    };
+    assert!(status().contains("403"), "{}", status());
+
+    // Edited but not approved: the rule stays.
+    h.write_policy(&rule_for("localhost"));
+    wait_for("no warning", &h.stderr, "has not been approved");
+    assert!(
+        h.stderr
+            .text()
+            .contains("still using the last approved rules"),
+        "{}",
+        h.stderr.text()
+    );
+    assert!(status().contains("403"), "{}", status());
+
+    // Approved but not parseable: the rule stays.
+    h.write_and_approve_policy("proxy: [");
+    wait_for("no warning", &h.stderr, "failed to parse policy file");
+    assert!(status().contains("403"), "{}", status());
+
+    // Approved and valid: the rule for 127.0.0.1 is gone.
+    h.write_and_approve_policy(&rule_for("localhost"));
+    wait_for("not reloaded", &h.stdout, "Reloaded policies.yaml");
+    assert!(status().contains("502"), "{}", status());
+
+    // A deleted secret is dropped at the next refresh, with a warning.
+    h.rt.block_on(h.store().delete("API_KEY")).unwrap();
+    wait_for("no warning", &h.stderr, "secret(s) API_KEY not found");
+
+    tx.send(()).unwrap();
+    srv.join().unwrap().unwrap();
+    assert!(!h.stdout.text().contains("secret-val"));
+    assert!(!h.stderr.text().contains("secret-val"));
+
+    let ops = h.audit_ops();
+    let count = |want: &str, want_ok: bool| {
+        ops.iter()
+            .filter(|(op, _, ok)| op == want && *ok == want_ok)
+            .count()
+    };
+    // A refusal is recorded once, however often the proxy checks: one for the
+    // unapproved file, one for the unreadable one, and one more if a check
+    // fell between writing the last file and approving it.
+    let blocked = count("proxy:reload:blocked", false);
+    assert!((2..=3).contains(&blocked), "{ops:?}");
+    assert_eq!(count("proxy:reload", true), 1, "{ops:?}");
+}
+
 /// `to-dedicated` and `from-dedicated` re-read each written secret from the
 /// backend, not from `KeyringStore`'s write cache, so a destination that
 /// stored a different value fails verification.
