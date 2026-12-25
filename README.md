@@ -546,19 +546,15 @@ nokey set API_KEY
 ### Remote server (Vault or OpenBao)
 
 nokey can keep your secrets in the KV engine of a HashiCorp Vault or OpenBao
-server. Release builds do not include this. Build it from source:
-
-```bash
-cargo build --release --locked -p nokey-cli --features remote-vault
-```
-
-A build without the feature refuses to read or write secrets while
-`config.yaml` has a `remote` block.
+server. Release builds and plain source builds include this. A source build
+with `--no-default-features` leaves it out, and refuses to read or write
+secrets while `config.yaml` has a `remote` block.
 
 ```yaml
 remote:
   type: vault                # vault or openbao
   address: https://vault.example.com:8200
+  # ca_cert: /etc/ssl/vault-ca.pem   # the server's private CA (default: public CAs)
   # namespace: team          # server namespace (default: none)
   # mount: secret            # KV mount
   # kv_version: 2            # 1 or 2
@@ -582,9 +578,29 @@ removes the credential from it. The credential belongs to the block it was
 stored for: after you change and approve the block, run `nokey remote login`
 again. nokey does not send a credential to a server it was not stored for.
 
+**Secrets you already have.** Approving the block does not move anything:
+secrets stored before stay in the local keyring, where nokey no longer looks.
+Copy them to the server with:
+
+```bash
+nokey remote push --dry-run   # lists what would be copied, sends no secret
+nokey remote push             # every local secret, or name the ones you want
+```
+
+- It always asks for Touch ID, the login password or your PIN, and the prompt
+  shows the server, how many secrets leave the machine and their names.
+- A name that already exists on the server is skipped and listed. `--replace`
+  overwrites it, and the prompt says so.
+- The local copies stay. `--remove-local` removes each one, but only after the
+  server has returned the same value for it.
+- Only secrets are sent. Your PIN, the approvals, the audit key and the server
+  credential are not secrets in this sense and never leave the local keyring.
+- The audit log records the copy as `remote:push`, and a refused prompt as
+  `remote:push:approval_denied`.
+
 **Approval.** Any program running as you can edit `config.yaml`. An edited
-`address` would send your credential to another server, and an edited `mount`,
-`prefix` or `namespace` would swap your secrets. So nokey sends nothing unless
+`address` or `ca_cert` would send your credential to another server, and an
+edited `mount`, `prefix` or `namespace` would swap your secrets. So nokey sends nothing unless
 the whole block, defaults included, is the one recorded as approved in the local
 keyring. After any change, every command that needs a secret fails until you run
 `nokey config approve`. Removing an approved block counts as a change too.
@@ -597,6 +613,32 @@ it with `NOKEY_BACKEND`, `--backend`, `service_name`, `keyring.*` or `HOME`.
 nokey then talks to that program's server. Your credential is not in that
 keyring and is not sent, but a secret you `set` would be.
 
+**AWS Secrets Manager.** Not tested against AWS yet: nokey signs requests as
+AWS documents (Signature Version 4) and passes AWS's published signing test
+cases, but no one has run it against the real service. Build with
+`--features remote-aws-sm` and name the region:
+
+```yaml
+remote:
+  type: aws-sm
+  region: eu-west-1
+  # prefix: nokey            # secrets are named <prefix>/NAME
+  # address: https://...     # default: https://secretsmanager.<region>.amazonaws.com
+```
+
+`nokey config approve` shows and records the region, address and prefix, and
+any change to them is refused like a change to a Vault block. `nokey remote
+login` then asks for an access key ID, its secret access key and, for a
+temporary key, the session token; leave the token empty for a long-term key.
+The key stays in the local keyring and nokey uses it only to sign requests to
+the approved address: the secret access key itself is never sent. nokey does
+not read `AWS_ACCESS_KEY_ID`, `~/.aws` or an instance role, and does not renew a
+temporary key: when it expires, log in again. Set `address` for a region whose
+endpoint is not under `amazonaws.com` (China, for example) or for a VPC
+endpoint. The key needs the `secretsmanager` actions `GetSecretValue`,
+`BatchGetSecretValue`, `ListSecrets`, `PutSecretValue`, `CreateSecret` and
+`DeleteSecret`. `nokey delete` deletes at once, without the recovery window.
+
 **Address.** It must be `https://host[:port]`, without a path, a user name or a
 password. For a server on this machine you can use `http` with an IP address:
 `http://127.0.0.1:8200` or `http://[::1]:8200`, whichever the server listens
@@ -604,11 +646,25 @@ on. `http://localhost` is refused, because it means both addresses and another
 program can listen on the one your server does not use. Even with an IP address,
 any program on this machine can take the port while the server is stopped, and
 nokey would then send it the credential. Use `https` to rule that out.
-The server certificate must chain to a public root. A private CA is not
-supported yet. nokey does not follow redirects.
+nokey does not follow redirects.
+
+**Private CA.** By default the server certificate must chain to a public
+certificate authority. If your server's certificate comes from a private one,
+set `ca_cert` to the absolute path of a PEM file that holds that CA's
+certificate, and only that one. nokey then accepts only server certificates
+that chain to it, and no public CA. It does not use the system trust store.
+`ca_cert` does not apply to `type: aws-sm`.
+
+The approval covers the certificate and not the path: `nokey config approve`
+shows its SHA-256 fingerprint, which you can compare with
+`openssl x509 -in /etc/ssl/vault-ca.pem -noout -fingerprint -sha256` (nokey
+prints it in lower case without the colons). If the file later holds another
+certificate, or cannot be read, nokey contacts no server until you approve
+again. A replaced CA also needs a new `nokey remote login`, like any other
+change to the block.
 
 `keychain to-dedicated`, `from-dedicated`, `migrate` and `prune-orphan` work on
-the macOS keychain, not on the server. AWS Secrets Manager cannot be selected.
+the macOS keychain, not on the server.
 
 ### macOS: dedicated keychain + Touch ID (recommended, v0.5.0+)
 
@@ -982,6 +1038,37 @@ A rule without `approval` takes the top-level `approval`. If that is omitted too
 
 A directory on that `PATH` that other programs can write to, such as `~/.local/bin`, still lets them put a program under a trusted bare name. For sensitive secrets, prefer rules with absolute paths.
 
+### Rules for some arguments or directories
+
+A rule can be limited to the arguments a command starts with, the directory it runs in, or both. This allows `gh pr list` and `gh pr view` in one repository without allowing every `gh` subcommand everywhere:
+
+```yaml
+rules:
+  - commands: ["gh"]
+    args: [["pr", "list"], ["pr", "view"]]
+    dirs: ["/Users/me/src/myrepo"]
+    secrets: ["GITHUB_TOKEN"]
+    approval: never
+```
+
+A rule without `args` allows any arguments, and a rule without `dirs` allows any directory, so existing rules mean what they did. To narrow a rule, both keys need at least one entry: an empty `args:` or `dirs:` is an error, not "anything".
+
+**`args`** is a list of argument lists. The rule matches when the command's arguments start with one of them, argument by argument and letter for letter. There are no patterns, and arguments are never joined into one string or split, so `["pr", "list"]` matches `gh pr list` and `gh pr list --limit 5`, and does not match `gh pr merge`, `gh pr`, `gh "pr list"`, `gh -R owner/repo pr list` or `gh -- pr list`. In `exec_with_secrets`, a `${{NOKEY:NAME}}` placeholder is matched as that text, not as the secret's value.
+
+`args` fixes how the arguments start and nothing else. It does not limit:
+
+- What follows. `gh pr list --web` and `gh pr list -R other/repo` match too, and for some commands a later option changes what the command does (`--exec`, `--output`, `-c key=value`). Check which options a subcommand takes before trusting a rule for it.
+- Other spellings of the same thing. `["-l", "-a"]` does not match `-la`, and `["--repo", "x"]` does not match `--repo=x`. These are refused, so list each spelling you want to allow.
+- What the command reads besides its arguments: environment variables (an MCP client can set them with `env`), config files and aliases. For `git`, a config file or the `GIT_PAGER` variable can make `git log` run another program.
+
+So treat `args` as a way to stop an agent from wandering into other subcommands, not as a sandbox. Where it matters that a token can only read pull requests, also give it only that permission.
+
+**`dirs`** is a list of absolute paths, without patterns or `~`. The rule matches when the command runs in one of them or anywhere beneath it. nokey compares real paths, after following symlinks and `..` on both sides, so a symlink inside `myrepo` that points elsewhere is not inside `myrepo`, and `myrepo2` is not either. The directory checked is the one the command starts in: the `cwd` an MCP client passes, otherwise the directory of the MCP server or of `nokey exec` itself. If that directory or the rule's directory doesn't exist or can't be read, the rule doesn't match. As with commands on the `PATH`, this can't hold against a program that can already rename or replace those directories.
+
+A command that a rule covers except for its arguments or directory is denied like any other, and recorded as `exec:policy_deny`, `mcp:exec:policy_deny` or `mcp:exec_with_secrets:policy_deny`, so `nokey audit list --flagged` shows it. Rules are still checked from the top, so put a narrow rule above a broader one for the same command. Session tokens and approvals you chose to remember are per command and secret, whatever the arguments or directory.
+
+`args` and `dirs` are part of `policies.yaml`, so adding, widening or removing them takes effect only after `nokey policy approve`. Versions before this one ignore both keys and would apply such a rule to every argument and directory, so don't go back to one with these rules in place.
+
 Secrets can't be named after environment variables that change which code a command runs or where it connects (`PATH`, `BASH_ENV`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `PYTHON*`, `HTTPS_PROXY`, `SSL_CERT_FILE` and similar), because `exec` injects secrets as environment variables. Credential names such as `CARGO_REGISTRY_TOKEN` are allowed. A secret already stored under a reserved name is not injected. Rename it with `nokey rename`.
 
 ---
@@ -1222,7 +1309,7 @@ Use 1Password if you need team sharing or cloud sync. Use `nokey` if you want se
 - Vault has dynamic secrets, leasing, revocation and audit logging.
 - It requires a server that someone runs and maintains.
 
-Use Vault for production infrastructure, and `nokey` for one developer's machine. A source build of `nokey` can also [keep its secrets in Vault](#remote-server-vault-or-openbao).
+Use Vault for production infrastructure, and `nokey` for one developer's machine. `nokey` can also [keep its secrets in Vault](#remote-server-vault-or-openbao).
 
 ---
 

@@ -3,6 +3,8 @@
 //! responses.
 #![cfg(feature = "remote-aws-sm")]
 
+mod support;
+
 use std::sync::{Arc, Mutex};
 
 use nokey_provider::error::ProviderError;
@@ -11,6 +13,11 @@ use nokey_provider::traits::SecretProvider;
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+fn provider(endpoint: &str, prefix: &str, session_token: Option<&str>) -> AwsSmProvider {
+    let credentials = support::aws_credentials(session_token);
+    AwsSmProvider::new(endpoint, support::AWS_REGION, prefix, credentials).unwrap()
+}
 
 type Reply = dyn Fn(&str, &Value) -> ResponseTemplate + Send + Sync;
 
@@ -61,7 +68,7 @@ async fn scripted(
         .respond_with(script)
         .mount(&server)
         .await;
-    let p = AwsSmProvider::new(&server.uri(), "nokey").unwrap();
+    let p = provider(&server.uri(), "nokey", None);
     (server, p, log)
 }
 
@@ -376,7 +383,7 @@ async fn list_follows_next_token_and_stops_on_a_repeat() {
 /// AWS SM keeps no versions nokey can address: `versioned()` is `None`.
 #[tokio::test]
 async fn aws_sm_offers_no_versioned_access() {
-    let p = AwsSmProvider::new("http://127.0.0.1:1", "nokey").unwrap();
+    let p = provider("http://127.0.0.1:1", "nokey", None);
     assert!(p.versioned().is_none());
 }
 
@@ -388,7 +395,7 @@ async fn long_prefix_does_not_reallocate_request_buffer() {
     let (server, _, _) = scripted(|_, _| ResponseTemplate::new(200).set_body_json(json!({}))).await;
     let seg = "p".repeat(128);
     let prefix = [seg.as_str(); 4].join("/");
-    let p = AwsSmProvider::new(&server.uri(), &prefix).unwrap();
+    let p = provider(&server.uri(), &prefix, None);
     p.set_raw(None, &"K".repeat(128), b"x", None).await.unwrap();
 }
 
@@ -406,10 +413,74 @@ async fn requests_carry_one_amz_json_content_type() {
         .respond_with(script)
         .mount(&server)
         .await;
-    let p = AwsSmProvider::new(&server.uri(), "nokey").unwrap();
+    let p = provider(&server.uri(), "nokey", None);
     p.delete_raw(None, "API_KEY").await.unwrap();
     assert_eq!(
         types.lock().unwrap()[0],
         ["application/x-amz-json-1.1".to_string()]
     );
+}
+
+/// The fake recomputes the signature from the headers and body that arrived,
+/// so these pass only if what was signed is what was sent.
+#[tokio::test]
+async fn requests_are_signed_with_the_stored_key() {
+    for session_token in [None, Some("fake-session-token")] {
+        let (server, _fake) = support::fake_aws().await;
+        let p = provider(&server.uri(), "nokey", session_token);
+        p.set_raw(None, "API_KEY", b"fake-value", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            p.get_raw(None, "API_KEY").await.unwrap().as_slice(),
+            b"fake-value"
+        );
+
+        for req in server.received_requests().await.unwrap() {
+            let header = |name: &str| req.headers.get(name).and_then(|v| v.to_str().ok());
+            assert_eq!(header("x-amz-security-token"), session_token);
+            let authorization = header("authorization").unwrap();
+            let scope = format!(
+                "Credential={}/{}/us-east-1/secretsmanager/aws4_request",
+                support::AWS_KEY_ID,
+                &header("x-amz-date").unwrap()[..8]
+            );
+            assert!(authorization.contains(&scope), "{authorization}");
+            let signed = match session_token {
+                None => "SignedHeaders=content-type;host;x-amz-date;x-amz-target,",
+                Some(_) => {
+                    "SignedHeaders=content-type;host;x-amz-date;x-amz-security-token;x-amz-target,"
+                }
+            };
+            assert!(authorization.contains(signed), "{authorization}");
+        }
+    }
+}
+
+/// A key the service does not accept: the error names neither the key nor
+/// the signature.
+#[tokio::test]
+async fn a_wrong_key_is_refused_without_showing_it() {
+    use nokey_provider::remote::sigv4::AwsCredentials;
+    use zeroize::Zeroizing;
+
+    let (server, _fake) = support::fake_aws().await;
+    let credentials = AwsCredentials {
+        secret_access_key: Zeroizing::new("fake-wrong-secret-key".to_string()),
+        ..support::aws_credentials(Some("fake-session-token"))
+    };
+    let p = AwsSmProvider::new(&server.uri(), support::AWS_REGION, "nokey", credentials).unwrap();
+    for err in [
+        p.get_raw(None, "API_KEY").await.unwrap_err(),
+        p.set_raw(None, "API_KEY", b"fake-value", None)
+            .await
+            .unwrap_err(),
+        p.list_keys(None).await.unwrap_err(),
+    ] {
+        assert!(matches!(err, ProviderError::AuthExpired(_)), "{err:?}");
+        let shown = format!("{err} {err:?}");
+        for hidden in ["fake-wrong", "fake-session", "Signature=", "fake-value"] {
+            assert!(!shown.contains(hidden), "{shown}");
+        }
+    }
 }

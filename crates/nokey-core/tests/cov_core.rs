@@ -7,7 +7,8 @@ use chrono::{DateTime, Duration, Utc};
 use tempfile::TempDir;
 
 use nokey_core::policy::{
-    self, ApprovalMode, Denial, Policy, PolicyError, PolicyStore, ProxyPolicy, ProxyRule,
+    self, ApprovalMode, Denial, Invocation, Policy, PolicyError, PolicyStore, ProxyPolicy,
+    ProxyRule,
 };
 use nokey_core::token::{MintRequest, Reason, TokenStore};
 use nokey_core::{backup, config};
@@ -28,6 +29,7 @@ fn denial_message_and_hint_name_the_command_and_secret() {
     let d = Denial {
         command: "curl".to_string(),
         secret: "API_KEY".to_string(),
+        scoped: false,
     };
     assert_eq!(
         PolicyError::Denied(d.clone()).to_string(),
@@ -48,17 +50,22 @@ fn denial_message_and_hint_name_the_command_and_secret() {
 #[test]
 fn policy_check_denies_the_first_unmatched_secret() {
     let pol = policy::parse(b"rules:\n  - commands: [gh]\n    secrets: [GH_*]\n").unwrap();
-    pol.check("gh", &strings(&["GH_TOKEN"])).unwrap();
-    pol.check("anything", &[]).unwrap();
-    match pol.check("gh", &strings(&["GH_TOKEN", "AWS_KEY"])) {
+    pol.check(&Invocation::new("gh", &[], ""), &strings(&["GH_TOKEN"]))
+        .unwrap();
+    pol.check(&Invocation::new("anything", &[], ""), &[])
+        .unwrap();
+    match pol.check(
+        &Invocation::new("gh", &[], ""),
+        &strings(&["GH_TOKEN", "AWS_KEY"]),
+    ) {
         Err(PolicyError::Denied(d)) => {
             assert_eq!(d.command, "gh");
             assert_eq!(d.secret, "AWS_KEY");
         }
         other => panic!("expected denial, got {other:?}"),
     }
-    assert!(!pol.requires_token("gh", &[]));
-    assert!(!pol.requires_approval("gh", &[]));
+    assert!(!pol.requires_token(&Invocation::new("gh", &[], ""), &[]));
+    assert!(!pol.requires_approval(&Invocation::new("gh", &[], ""), &[]));
 }
 
 #[test]

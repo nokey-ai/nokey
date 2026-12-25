@@ -68,8 +68,9 @@ fn run_approve(app: &AppContext, deps: &mut RuntimeDeps) -> Result<(), CliError>
     let proposed = ConfigFloor::from_config(&file_cfg);
     let dest = match &file_cfg.remote {
         Some(block) => {
-            check_remote_built().map_err(CliError::Message)?;
-            Some(block.resolve().map_err(CliError::Message)?)
+            let dest = block.resolve().map_err(CliError::Message)?;
+            check_remote_built(dest.kind).map_err(CliError::Message)?;
+            Some(dest)
         }
         None => None,
     };

@@ -822,6 +822,43 @@ fn exec_without_policy_asks_presence_then_confirms() {
 }
 
 #[test]
+fn exec_rule_scoped_to_args_and_dir_denies_and_audits_other_calls() {
+    let mut h = Harness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.set_secret("API_KEY", "v");
+    let cwd = std::env::current_dir().unwrap();
+    let policy = |dir: &std::path::Path| {
+        format!(
+            "rules:\n  - commands: [\"gh\"]\n    args: [[\"pr\", \"list\"]]\n    dirs: [{:?}]\n    secrets: [\"API_KEY\"]\n    approval: never\n",
+            dir.display().to_string()
+        )
+    };
+
+    // The rule covers the directory nokey runs in, so only the arguments decide.
+    h.write_and_approve_policy(&policy(&cwd));
+    let (code, _, err) = h.run(&["exec", "--yes", "--", "gh", "pr", "list", "--limit", "5"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(h.st().exec_calls.len(), 1);
+    for args in [&["pr", "merge", "1"][..], &["pr list"], &[]] {
+        let (code, _, err) = h.run(&[&["exec", "--yes", "--", "gh"], args].concat());
+        assert_eq!(code, 1, "{args:?}");
+        assert!(
+            err.contains("with these arguments in this directory"),
+            "{err}"
+        );
+    }
+
+    // The same arguments are refused when nokey runs outside the rule's directory.
+    let elsewhere = tempfile::TempDir::new().unwrap();
+    h.write_and_approve_policy(&policy(elsewhere.path()));
+    let (code, _, _) = h.run(&["exec", "--yes", "--", "gh", "pr", "list"]);
+    assert_eq!(code, 1);
+
+    assert_eq!(h.st().exec_calls.len(), 1);
+    assert_eq!(h.audit_entries("exec:policy_deny").len(), 4);
+}
+
+#[test]
 fn exec_failures_and_denials_are_audited() {
     let mut h = Harness::new();
     h.write_config("audit:\n  enabled: true\n");

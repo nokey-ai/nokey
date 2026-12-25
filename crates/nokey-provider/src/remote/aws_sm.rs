@@ -1,9 +1,9 @@
-//! Spike: AWS Secrets Manager behind the unchanged `SecretProvider` trait.
+//! AWS Secrets Manager behind the unchanged `SecretProvider` trait.
 //!
 //! Modelled from the public API reference (JSON 1.1 protocol,
 //! `X-Amz-Target: secretsmanager.<Action>`), served by wiremock in tests;
-//! not captured from a live service. Request signing (SigV4) is out of the
-//! spike: it is per-request, so it cannot use the token-shaped
+//! not captured from a live service. Every request is signed on its own
+//! ([`sigv4`](crate::remote::sigv4)), so there is no token to renew and no
 //! [`Authenticator`](crate::remote::auth::Authenticator).
 
 use std::collections::BTreeMap;
@@ -15,15 +15,20 @@ use zeroize::Zeroizing;
 use crate::error::ProviderError;
 use crate::remote::http::{HttpClient, Request};
 use crate::remote::naming::{NameScheme, check_path, check_segment};
+use crate::remote::sigv4::{AwsCredentials, Signer};
 use crate::remote::to_json_zeroizing;
 use crate::traits::{ProviderCapabilities, SecretProvider};
 
 /// `BatchGetSecretValue` takes at most 20 ids.
 const BATCH: usize = 20;
+const CONTENT_TYPE: &str = "application/x-amz-json-1.1";
 
 #[derive(Debug, Clone)]
 pub struct AwsSmProvider {
     http: HttpClient,
+    /// The `Host` header the HTTP client sends, which the signature covers.
+    host: String,
+    signer: Signer,
     prefix: String,
 }
 
@@ -42,10 +47,26 @@ struct SecretValue {
 }
 
 impl AwsSmProvider {
-    pub fn new(endpoint: &str, prefix: &str) -> Result<Self, ProviderError> {
+    pub fn new(
+        endpoint: &str,
+        region: &str,
+        prefix: &str,
+        credentials: AwsCredentials,
+    ) -> Result<Self, ProviderError> {
         check_path("prefix", prefix)?;
+        let url = reqwest::Url::parse(endpoint).ok();
+        let host = url.as_ref().and_then(|url| {
+            let host = url.host_str()?;
+            // `port` is `None` for the scheme's own port, which `Host` omits.
+            Some(match url.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host.to_string(),
+            })
+        });
         Ok(Self {
             http: HttpClient::new(endpoint, std::time::Duration::from_secs(10))?,
+            host: host.ok_or_else(|| ProviderError::Backend("endpoint has no host".into()))?,
+            signer: Signer::new(credentials, region, "secretsmanager"),
             prefix: prefix.to_string(),
         })
     }
@@ -67,15 +88,22 @@ impl AwsSmProvider {
         carried_secret: bool,
     ) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
         let header = format!("secretsmanager.{action}");
-        let reply = self
-            .http
-            .send(
-                Request::new(Method::POST, "/")
-                    .header("x-amz-target", &header)
-                    .header("content-type", "application/x-amz-json-1.1")
-                    .body(body),
-            )
-            .await?;
+        let amz_date = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+        let signed = [
+            ("content-type", CONTENT_TYPE),
+            ("host", self.host.as_str()),
+            ("x-amz-target", header.as_str()),
+        ];
+        let authorization = self.signer.authorization("POST", &amz_date, &signed, &body);
+        let mut request = Request::new(Method::POST, "/")
+            .header("x-amz-target", &header)
+            .header("content-type", CONTENT_TYPE)
+            .header("x-amz-date", &amz_date)
+            .header("authorization", &authorization);
+        if let Some(token) = self.signer.session_token() {
+            request = request.header("x-amz-security-token", token);
+        }
+        let reply = self.http.send(request.body(body)).await?;
         if reply.status.is_success() {
             return Ok(reply.body);
         }
@@ -305,6 +333,39 @@ impl SecretProvider for AwsSmProvider {
 mod tests {
     use super::*;
 
+    fn provider(endpoint: &str, prefix: &str) -> Result<AwsSmProvider, ProviderError> {
+        let secret = |s: &str| Zeroizing::new(s.to_string());
+        let credentials = AwsCredentials {
+            access_key_id: secret("AKIDEXAMPLE"),
+            secret_access_key: secret("fake-secret-access-key"),
+            session_token: Some(secret("fake-session-token")),
+        };
+        AwsSmProvider::new(endpoint, "us-east-1", prefix, credentials)
+    }
+
+    /// The signed `Host` is the one the HTTP client derives from the URL.
+    #[test]
+    fn host_header_drops_only_the_default_port() {
+        for (endpoint, host) in [
+            (
+                "https://secretsmanager.us-east-1.amazonaws.com",
+                "secretsmanager.us-east-1.amazonaws.com",
+            ),
+            ("https://sm.example.com:443", "sm.example.com"),
+            ("https://sm.example.com:8443", "sm.example.com:8443"),
+            ("http://127.0.0.1:4566", "127.0.0.1:4566"),
+            ("http://[::1]:4566", "[::1]:4566"),
+        ] {
+            assert_eq!(provider(endpoint, "nokey").unwrap().host, host);
+        }
+    }
+
+    #[test]
+    fn debug_shows_no_credential() {
+        let shown = format!("{:?}", provider("http://127.0.0.1:1", "nokey").unwrap());
+        assert!(!shown.contains("fake-"), "{shown}");
+    }
+
     fn kind(e: &ProviderError) -> &'static str {
         match e {
             ProviderError::NotFound(_) => "NotFound",
@@ -387,7 +448,7 @@ mod tests {
 
     #[test]
     fn secret_ids_join_prefix_namespace_and_name() {
-        let p = AwsSmProvider::new("http://127.0.0.1:1", "team/nokey").unwrap();
+        let p = provider("http://127.0.0.1:1", "team/nokey").unwrap();
         assert_eq!(p.secret_id(None, "API_KEY").unwrap(), "team/nokey/API_KEY");
         assert_eq!(
             p.secret_id(Some(""), "API_KEY").unwrap(),
@@ -404,14 +465,14 @@ mod tests {
             );
         }
         assert!(matches!(
-            AwsSmProvider::new("http://127.0.0.1:1", "a/../b"),
+            provider("http://127.0.0.1:1", "a/../b"),
             Err(ProviderError::InvalidKey(_))
         ));
     }
 
     #[test]
     fn capabilities_report_a_remote_namespaced_backend() {
-        let c = AwsSmProvider::new("http://127.0.0.1:1", "nokey")
+        let c = provider("http://127.0.0.1:1", "nokey")
             .unwrap()
             .capabilities();
         assert_eq!(c.backend_name, "aws-secrets-manager");

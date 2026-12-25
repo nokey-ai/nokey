@@ -409,6 +409,41 @@ fn aws_err(kind: &str) -> ResponseTemplate {
     ResponseTemplate::new(400).set_body_json(json!({"__type": kind, "message": "fake"}))
 }
 
+pub const AWS_REGION: &str = "us-east-1";
+pub const AWS_KEY_ID: &str = "AKIDEXAMPLE";
+pub const AWS_SECRET_KEY: &str = "fake-secret-access-key";
+
+/// The access key the fake accepts, with any session token.
+#[cfg(feature = "remote-aws-sm")]
+pub fn aws_credentials(
+    session_token: Option<&str>,
+) -> nokey_provider::remote::sigv4::AwsCredentials {
+    let secret = |s: &str| zeroize::Zeroizing::new(s.to_string());
+    nokey_provider::remote::sigv4::AwsCredentials {
+        access_key_id: secret(AWS_KEY_ID),
+        secret_access_key: secret(AWS_SECRET_KEY),
+        session_token: session_token.map(secret),
+    }
+}
+
+/// Whether the request is dated within five minutes and carries the signature
+/// the fake's key gives for the headers and body that arrived.
+#[cfg(feature = "remote-aws-sm")]
+fn signed_by_fake_key(req: &wiremock::Request) -> bool {
+    let header = |name: &str| req.headers.get(name).and_then(|v| v.to_str().ok());
+    let date = header("x-amz-date").unwrap_or_default();
+    let fresh = chrono::NaiveDateTime::parse_from_str(date, "%Y%m%dT%H%M%SZ")
+        .is_ok_and(|at| (chrono::Utc::now().naive_utc() - at).num_seconds().abs() < 300);
+    let signed = ["content-type", "host", "x-amz-target"].map(|n| (n, header(n).unwrap_or("")));
+    let want = nokey_provider::remote::sigv4::Signer::new(
+        aws_credentials(header("x-amz-security-token")),
+        AWS_REGION,
+        "secretsmanager",
+    )
+    .authorization("POST", date, &signed, &req.body);
+    fresh && header("authorization") == Some(want.as_str())
+}
+
 impl Respond for FakeAws {
     fn respond(&self, req: &wiremock::Request) -> ResponseTemplate {
         let action = req
@@ -419,6 +454,10 @@ impl Respond for FakeAws {
             .unwrap_or("")
             .to_string();
         self.log.lock().unwrap().push(action.clone());
+        #[cfg(feature = "remote-aws-sm")]
+        if !signed_by_fake_key(req) {
+            return aws_err("InvalidSignatureException");
+        }
         let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
         let mut db = self.secrets.lock().unwrap();
         let value_of = |name: &str, v: &Value| {
