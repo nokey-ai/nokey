@@ -24,7 +24,7 @@ pub const MCP_INSTRUCTIONS: &str = "nokey runs commands with secrets from the OS
 
 Call list_secrets first to see which secret names exist.
 
-Prefer exec_with_secrets: put ${{NOKEY:NAME}} placeholders in args (for example a header value). Only the referenced secrets are read, and they never enter the environment. Use exec when a program reads its credentials from environment variables; narrow what it receives with only/except.
+Prefer exec_with_secrets: put ${{NOKEY:NAME}} placeholders in args (for example a header value). Only the referenced secrets are read, and they never enter the environment. For a program that reads a secret from standard input, put the placeholder in stdin and set fill_stdin. For one that reads it from a config file, write the file with placeholders and pass ${{NOKEY_FILE:/absolute/path}} in args where the program expects the file's path. Use exec when a program reads its credentials from environment variables; narrow what it receives with only/except.
 
 The user may be asked to approve access through an elicitation prompt. policies.yaml can deny a command or require a token: mint_token creates a short-lived lease (it needs approval once) that you pass as the token parameter.
 
@@ -285,7 +285,7 @@ fn build_tool_router() -> ToolRouter<NokeyMcpServer> {
     router.add_route(build_route(
         Tool::new(
             "exec_with_secrets",
-            "Execute a command with secret values resolved from placeholders. Use ${{NOKEY:SECRET_NAME}} in args to reference secrets by name. Only referenced secrets are fetched. Secrets are never placed in environment variables. Output is automatically redacted.",
+            "Execute a command with secret values resolved from placeholders. Use ${{NOKEY:SECRET_NAME}} in args to reference secrets by name; with fill_stdin also in stdin, and with ${{NOKEY_FILE:PATH}} also in a file. Only referenced secrets are fetched. Secrets are never placed in environment variables. Output is automatically redacted.",
             json_object(json!({
                 "type": "object",
                 "properties": {
@@ -296,7 +296,7 @@ fn build_tool_router() -> ToolRouter<NokeyMcpServer> {
                     "args": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Command arguments. Use ${{NOKEY:SECRET_NAME}} to inject a secret value at that position."
+                        "description": "Command arguments. Use ${{NOKEY:SECRET_NAME}} to inject a secret value at that position. ${{NOKEY_FILE:/absolute/path}} becomes the path of an in-memory copy of that file with its ${{NOKEY:SECRET_NAME}} placeholders filled; the file on disk is not changed. The copy is at most 1 MiB, only the command itself can open it, and on macOS it can be read only once. Not on Windows."
                     },
                     "timeout_seconds": {
                         "type": "number",
@@ -309,6 +309,10 @@ fn build_tool_router() -> ToolRouter<NokeyMcpServer> {
                     "stdin": {
                         "type": "string",
                         "description": "Text written to the command's standard input (default: none)"
+                    },
+                    "fill_stdin": {
+                        "type": "boolean",
+                        "description": "Replace ${{NOKEY:SECRET_NAME}} placeholders in stdin with the secret values (default: false, stdin is passed as written)"
                     },
                     "env": {
                         "type": "object",

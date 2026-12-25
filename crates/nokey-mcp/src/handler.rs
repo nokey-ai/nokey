@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -27,6 +27,7 @@ use crate::approval::{
     self, ApprovalRequester, NoSessionRequester, format_args, format_env, format_stdin, quote,
 };
 use crate::error::McpError;
+use crate::fillfile::{FilledFile, MAX_TEMPLATE_FILES, read_template};
 use crate::proc::{ExecOptions, RunResult, RunSpec, run_redacted_process};
 
 /// Default command timeout in seconds.
@@ -41,7 +42,7 @@ pub const AUTO_MINT_TTL_SECS: i64 = 3600;
 /// Default timeout for an unanswered auto-mint approval prompt (3 minutes).
 pub const DEFAULT_AUTO_MINT_PROMPT_TIMEOUT: Duration = Duration::from_secs(180);
 
-const ERR_NO_SECRETS: &str = "no secrets to inject: exec needs at least one secret (exec_with_secrets: a ${{NOKEY:NAME}} placeholder in args); run commands that need no secrets directly";
+const ERR_NO_SECRETS: &str = "no secrets to inject: exec needs at least one secret (exec_with_secrets: a ${{NOKEY:NAME}} placeholder in args, in stdin with fill_stdin, or in a ${{NOKEY_FILE:PATH}} file); run commands that need no secrets directly";
 
 /// Subset of keyring functionality needed by MCP tool handlers.
 #[async_trait]
@@ -436,6 +437,9 @@ impl Handler {
             Ok(o) => o,
             Err(e) => return text_error(e),
         };
+        if opts.fill_stdin {
+            return text_error("parameter 'fill_stdin' is only for exec_with_secrets");
+        }
         let only = get_string(args_map, "only").unwrap_or("").to_string();
         let except = get_string(args_map, "except").unwrap_or("").to_string();
 
@@ -557,6 +561,7 @@ impl Handler {
             RunSpec {
                 command: command.clone(),
                 args,
+                files: Vec::new(),
                 env: merged_env,
                 secrets: redaction,
                 timeout: Duration::from_secs(timeout_secs),
@@ -602,14 +607,20 @@ impl Handler {
             Ok(a) => a,
             Err(e) => return text_error(e),
         };
-        let opts = match exec_options_param(args_map, &command) {
+        let mut opts = match exec_options_param(args_map, &command) {
             Ok(o) => o,
+            Err(e) => return text_error(e),
+        };
+        // Read once: the names checked below and the content filled later
+        // come from the same bytes, whatever happens to the file in between.
+        let templates = match read_templates(&args) {
+            Ok(t) => t,
             Err(e) => return text_error(e),
         };
 
         let (timeout_secs, clamped) = timeout_param(args_map);
 
-        let secret_names = placeholder::extract(&args);
+        let secret_names = placeholder_names(&args, &opts, &templates);
         if secret_names.is_empty() {
             return text_error(ERR_NO_SECRETS);
         }
@@ -720,13 +731,17 @@ impl Handler {
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str().to_string()))
             .collect();
-        let resolved_res = placeholder::resolve(&args, &plain_secrets);
+        let resolved_res = fill_inputs(&args, &opts, &templates, &plain_secrets);
         clear_btree_map(&mut plain_secrets);
 
-        let mut resolved_args = match resolved_res {
-            Ok(a) => a,
-            Err(e) => {
-                let msg = e.to_string();
+        let (mut resolved_args, files) = match resolved_res {
+            Ok(filled) => {
+                if let Some(stdin) = filled.stdin {
+                    opts.stdin = stdin;
+                }
+                (filled.args, filled.files)
+            }
+            Err(msg) => {
                 self.record_audit(
                     "mcp:exec_with_secrets",
                     &command,
@@ -750,6 +765,7 @@ impl Handler {
             RunSpec {
                 command: command.clone(),
                 args: resolved_args.clone(),
+                files,
                 env: merged_env,
                 secrets: redaction,
                 timeout: Duration::from_secs(timeout_secs),
@@ -1387,6 +1403,86 @@ fn args_param(args_map: &Map<String, Value>) -> Result<Vec<String>, String> {
     }
 }
 
+/// Reads the file of every `${{NOKEY_FILE:PATH}}` placeholder in `args`.
+fn read_templates(args: &[String]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let paths = placeholder::extract_files(args);
+    if !paths.is_empty() && !cfg!(unix) {
+        return Err("${{NOKEY_FILE:PATH}} is not supported on Windows".to_string());
+    }
+    if paths.len() > MAX_TEMPLATE_FILES {
+        return Err(format!(
+            "at most {MAX_TEMPLATE_FILES} ${{{{NOKEY_FILE:PATH}}}} placeholders are allowed"
+        ));
+    }
+    let unique: BTreeSet<String> = paths.into_iter().collect();
+    unique
+        .into_iter()
+        .map(|path| match read_template(&path) {
+            Ok(data) => Ok((path, data)),
+            Err(e) => Err(format!("cannot use ${{{{NOKEY_FILE:{path}}}}}: {e}")),
+        })
+        .collect()
+}
+
+/// Names of every secret the call asks for: placeholders in `args`, in the
+/// template files, and in `stdin` when `fill_stdin` is set. Policy, approval
+/// and the audit log all see this one list.
+fn placeholder_names(
+    args: &[String],
+    opts: &ExecOptions,
+    templates: &BTreeMap<String, Vec<u8>>,
+) -> Vec<String> {
+    let mut names: BTreeSet<String> = placeholder::extract(args).into_iter().collect();
+    if opts.fill_stdin {
+        names.extend(placeholder::extract(std::slice::from_ref(&opts.stdin)));
+    }
+    for data in templates.values() {
+        names.extend(placeholder::extract_bytes(data));
+    }
+    names.into_iter().collect()
+}
+
+/// What a command receives once its placeholders are filled.
+struct FilledInputs {
+    args: Vec<String>,
+    /// Set when `fill_stdin` asked for it.
+    stdin: Option<String>,
+    files: Vec<FilledFile>,
+}
+
+/// Fills the placeholders in `args`, the template files and, when asked, `stdin`.
+/// The error text names secrets and paths, never content.
+fn fill_inputs(
+    args: &[String],
+    opts: &ExecOptions,
+    templates: &BTreeMap<String, Vec<u8>>,
+    secrets: &BTreeMap<String, String>,
+) -> Result<FilledInputs, String> {
+    let stdin = if opts.fill_stdin {
+        placeholder::resolve(std::slice::from_ref(&opts.stdin), secrets)
+            .map_err(|e| e.to_string())?
+            .pop()
+    } else {
+        None
+    };
+    // File placeholders first, so a secret value that looks like one stays text.
+    // Each gets its own copy, because a pipe can be read only once.
+    let mut files = Vec::new();
+    let args = placeholder::resolve_files(args, |path| {
+        let data = templates
+            .get(path)
+            .ok_or_else(|| format!("file not found: {path}"))?;
+        let content = placeholder::resolve_bytes(data, secrets).map_err(|e| e.to_string())?;
+        let file = FilledFile::new(Zeroizing::new(content))
+            .map_err(|e| format!("cannot pass the filled file to the command: {e}"))?;
+        let fd_path = file.path();
+        files.push(file);
+        Ok::<_, String>(fd_path)
+    })?;
+    let args = placeholder::resolve(&args, secrets).map_err(|e| e.to_string())?;
+    Ok(FilledInputs { args, stdin, files })
+}
+
 fn timeout_param(args_map: &Map<String, Value>) -> (u64, bool) {
     let secs = get_int(args_map, "timeout_seconds").unwrap_or(DEFAULT_TIMEOUT_SECS as i64);
     let secs = if secs <= 0 {
@@ -1407,6 +1503,7 @@ fn exec_options_param(args_map: &Map<String, Value>, command: &str) -> Result<Ex
         stdin: get_string(args_map, "stdin").unwrap_or("").to_string(),
         env: BTreeMap::new(),
         separate_stderr: get_bool(args_map, "separate_stderr").unwrap_or(false),
+        fill_stdin: get_bool(args_map, "fill_stdin").unwrap_or(false),
     };
 
     if !opts.dir.is_empty() {
@@ -1484,6 +1581,11 @@ fn exec_detail(args: &[String], opts: &ExecOptions) -> String {
     let s = format_stdin(&opts.stdin);
     if !s.is_empty() {
         lines.push(s);
+    }
+    if opts.fill_stdin {
+        lines.push(
+            "stdin: its ${{NOKEY:NAME}} placeholders are filled with the secrets".to_string(),
+        );
     }
     lines.join("\n")
 }

@@ -2,6 +2,7 @@
 
 pub mod approval;
 pub mod error;
+pub mod fillfile;
 pub mod handler;
 pub mod proc;
 pub mod server;
@@ -12,6 +13,7 @@ pub use approval::{
     request_rememberable, request_with_detail,
 };
 pub use error::McpError;
+pub use fillfile::{FilledFile, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES};
 pub use handler::{
     AUTO_MINT_TTL_SECS, ApprovalFn, AuditFn, BoxFuture, ConfigDirProvider,
     DEFAULT_AUTO_MINT_PROMPT_TIMEOUT, DEFAULT_TIMEOUT_SECS, Deps, ExecOutput, Handler,

@@ -10,6 +10,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
+use crate::fillfile::FilledFile;
+
 /// Maximum total output returned by `exec` / `exec_with_secrets` (1 MiB).
 pub const MAX_OUTPUT_BYTES: usize = 1 << 20;
 
@@ -26,13 +28,17 @@ pub struct ExecOptions {
     pub stdin: String,
     pub env: BTreeMap<String, String>,
     pub separate_stderr: bool,
+    /// Fill `${{NOKEY:NAME}}` placeholders in `stdin` (`exec_with_secrets` only).
+    pub fill_stdin: bool,
 }
 
 /// Process execution specification for [`run_redacted_process`].
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RunSpec {
     pub command: String,
     pub args: Vec<String>,
+    /// Filled templates the command inherits; `args` name them by [`FilledFile::path`].
+    pub files: Vec<FilledFile>,
     pub env: Vec<String>,
     pub secrets: BTreeMap<String, Zeroizing<String>>,
     pub timeout: Duration,
@@ -228,7 +234,15 @@ pub async fn run_redacted_process(ctx: CancellationToken, mut spec: RunSpec) -> 
     #[cfg(unix)]
     cmd.process_group(0);
 
-    let mut child = match cmd.spawn() {
+    for file in &spec.files {
+        file.inherit(&mut cmd);
+    }
+    let spawned = cmd.spawn();
+    // The child has its own copies now. Keeping ours would hold the content
+    // in memory, and keep a pipe's writer waiting, after the command exits.
+    spec.files.clear();
+
+    let mut child = match spawned {
         Ok(child) => child,
         Err(err) => {
             return RunResult {
@@ -241,7 +255,7 @@ pub async fn run_redacted_process(ctx: CancellationToken, mut spec: RunSpec) -> 
     let child_pid = child.id();
 
     let stdin_task = if let Some(mut stdin_pipe) = child.stdin.take() {
-        let stdin_data = std::mem::take(&mut spec.opts.stdin);
+        let stdin_data = Zeroizing::new(std::mem::take(&mut spec.opts.stdin));
         Some(tokio::spawn(async move {
             let _ = stdin_pipe.write_all(stdin_data.as_bytes()).await;
             let _ = stdin_pipe.shutdown().await;

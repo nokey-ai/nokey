@@ -909,6 +909,7 @@ async fn env_entries_without_a_value_are_set_empty() {
                 "-c".into(),
                 "printf '[%s|%s]' \"${BARE+set}\" \"$BARE\"".into(),
             ],
+            files: Vec::new(),
             env: vec![format!("PATH={path}"), "BARE".into(), String::new()],
             secrets: BTreeMap::new(),
             timeout: Duration::from_secs(10),
