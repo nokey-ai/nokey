@@ -32,7 +32,7 @@ pub struct ProxyArgs {
 pub enum ProxyCommands {
     /// Start the proxy server (foreground)
     #[command(
-        long_about = "Start the local HTTP/HTTPS proxy server. The proxy injects secrets into\nrequest headers based on proxy rules defined in ~/.config/nokey/policies.yaml.\n\nSecrets are fetched once at startup and held in memory. The proxy listens on\nlocalhost only.\n\nExample policies.yaml proxy section:\n  proxy:\n    rules:\n      - hosts: [\"api.openai.com\"]\n        headers:\n          Authorization: \"Bearer $OPENAI_API_KEY\"\n      - hosts: [\"*.example.com\"]\n        headers:\n          x-api-key: \"$EXAMPLE_API_KEY\"\n        approval: never"
+        long_about = "Start the local HTTP/HTTPS proxy server. The proxy injects secrets into\nrequest headers based on proxy rules defined in ~/.config/nokey/policies.yaml.\n\nSecrets are fetched once at startup and held in memory. The proxy listens on\nlocalhost only.\n\nExample policies.yaml proxy section:\n  proxy:\n    rules:\n      - hosts: [\"api.openai.com\"]\n        headers:\n          Authorization: \"Bearer $OPENAI_API_KEY\"\n      - hosts: [\"*.example.com\"]\n        headers:\n          x-api-key: \"$EXAMPLE_API_KEY\"\n        approval: never\n      - hosts: [\"api.github.com\"]\n        headers:\n          Authorization: \"token $GITHUB_TOKEN\"\n        methods: [GET]\n        paths: [\"/repos/**\"]\n\nA rule with methods or paths injects only for those requests. Any other\nrequest to its hosts is refused."
     )]
     Start(ProxyStartArgs),
 
