@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any `--operation` filter that looked for denials there.
 - When you refuse the prompt of `nokey set`, `delete`, `rename` or `import`,
   the audit log records `set:approval_denied` and so on, instead of `set`.
+- The audit log records refusals that used to leave no entry: a refused prompt
+  of `nokey export`, `proxy start`, `policy approve`, `config approve`,
+  `remote login`, `remote logout`, `keychain backup` or `auth setup`, answering
+  no to `nokey exec`, and a missing or wrong PIN for `exec`, `export`,
+  `keychain backup`, `audit clear`, `auth change` or `auth disable`. They are
+  named after the command, such as `export:approval_denied`.
 
 ## [0.14.0] - 2026-12-23
 
