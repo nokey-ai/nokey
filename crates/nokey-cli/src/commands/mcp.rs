@@ -124,12 +124,12 @@ pub fn make_mcp_audit_fn(
     if !cfg.audit.enabled {
         return None;
     }
-    let max_entries = cfg.audit.max_entries;
-    let retention_days = cfg.audit.retention_days;
+    let audit = cfg.audit.clone();
     Some(Arc::new(move |op, cmd, target, success, err_msg| {
         let config_dir = config_dir.clone();
         let audit_ctx = Arc::clone(&audit_ctx);
         let opener = Arc::clone(&opener);
+        let audit = audit.clone();
         Box::pin(async move {
             let _ = tokio::task::spawn_blocking(move || {
                 let Ok(store) = opener() else {
@@ -141,8 +141,7 @@ pub fn make_mcp_audit_fn(
                     vec![target]
                 };
                 let entry = AuditEntry::new(op, cmd, "keyring_acl", secret_names, success, err_msg);
-                let _ =
-                    audit_ctx.record_in(&store, &config_dir, &entry, max_entries, retention_days);
+                let _ = audit_ctx.record_with(&store, &config_dir, &entry, &audit);
             })
             .await;
         })

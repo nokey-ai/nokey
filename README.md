@@ -392,6 +392,33 @@ nokey flags the entries for requests it refused:
 
 A command that ran and failed is not flagged. `--flagged` works with `audit list` and `audit export`, the flag is in the JSON and CSV output, and `nokey status` counts the flagged entries of the last 7 days.
 
+### A second copy in the system log
+
+`audit.log` is in nokey's config directory, so any program running as you can delete it. nokey notices a log that was cut or edited, but not one that was removed together with its `chain_head.json`. To keep a record such a program can't remove, send a copy of each entry to the system log:
+
+```yaml
+audit:
+  enabled: true
+  copy: syslog
+```
+
+Then run `nokey config approve` in a terminal. The copy works without it, but until you approve it an edit to `config.yaml` can turn it off again, and `nokey status` warns about that. Once approved, only another approval turns it off, and that approval is itself the last entry copied.
+
+nokey writes each copy to the local syslog socket (`/dev/log` on Linux, `/var/run/syslog` on macOS) under the name `nokey` and the facility `authpriv`. On Linux, read them with `journalctl -t nokey`, or in `/var/log/auth.log` or `/var/log/secure` if a syslog daemon writes those. On macOS, `syslogd` writes them to `/var/log/system.log` by default. Windows has no syslog, so `nokey config validate` and `nokey config approve` reject the setting there.
+
+```
+Dec 25 10:30:15 host nokey[4242]: {"seq":17,"hmac":"9f2c…","timestamp":"2026-12-25T10:30:15.123456789Z","operation":"exec","success":true,"auth_method":"pin","user":"alice","secret_names":["OPENAI_API_KEY"]}
+```
+
+The system log is plain text that administrators can read, so a copy holds less than the entry: the timestamp, operation, flag, success, authentication method, user and secret names. The command line and the error message stay in the encrypted log. `seq` is the entry's position in `audit.log` when it was written and `hmac` is its chain hash; for the newest entry they equal `count` and `hmac` in `chain_head.json`. An entry in the system log that `nokey audit list` doesn't show, and that is newer than `retention_days` and within `max_entries`, was removed from `audit.log`.
+
+What the copy does and doesn't protect against:
+
+- A program running as you can't delete or change what journald or syslogd has stored, because root owns it.
+- It can write its own lines to the system log under the name `nokey`. journald records which program sent each line (`journalctl -t nokey -o verbose` shows `_EXE` and `_PID`); a plain syslog file doesn't.
+- It can run nokey where the socket can't be reached, for example in a sandbox. nokey then still runs the command and writes `audit.log`, and prints a warning that the copy failed, which only that program sees. `nokey status` checks that the socket is reachable for you.
+- If the logger is down or not reading, nokey waits at most a quarter of a second, warns, and carries on. `nokey audit clear` is the exception: it copies the clearing first and refuses to clear if that fails.
+
 ### Example audit output
 
 ```
@@ -433,7 +460,7 @@ Config file location:
 
 Any program running as you can edit `config.yaml`, so an edit can only
 tighten its security settings: `audit.enabled`, `audit.max_entries`,
-`audit.retention_days`, `auth.session_ttl`, `auth.auto_mint_token`,
+`audit.retention_days`, `audit.copy`, `auth.session_ttl`, `auth.auto_mint_token`,
 `redact_by_default` and `require_auth`. nokey ignores a looser value, warns
 about it, and keeps the approved one until you approve the change in a
 terminal:
@@ -467,6 +494,9 @@ audit:
   enabled: true
   max_entries: 1000
   retention_days: 90
+  # Send a copy of each entry to the system log: syslog or none.
+  # See "A second copy in the system log".
+  copy: none
 
 # Authentication configuration
 auth:
@@ -931,6 +961,19 @@ Headers are injected only into HTTPS requests, which the proxy decrypts with its
 A limited rule also refuses requests the server might read differently from the proxy: paths with `.`, `..` or empty segments (`//`), an encoded slash or percent sign (`%2F`, `%25`), a backslash or malformed encoding, and requests with a method override header such as `X-HTTP-Method-Override`. The proxy can't see a method or path override inside the query string or body, so check that the API has none before relying on a limit. Versions before these keys existed ignore them and inject for every request to the host.
 
 Proxy rules never prompt. `approval: always` is rejected when the policy loads, both on the `proxy:` section and on its rules, and the top-level `approval` setting does not apply to proxy rules. Blocked and forwarded requests are recorded in the audit log.
+
+### Changing rules and secrets while the proxy runs
+
+`nokey proxy start` keeps running when you change its rules or secrets:
+
+- **Rules.** Edit `policies.yaml` and run `nokey policy approve`. The proxy notices within a few seconds, prints `Reloaded policies.yaml`, and uses the new rules for every later request, also on connections that are already open. No connection is closed. A rule you removed stops injecting at once.
+- **Secrets.** The proxy reads the secrets its rules name again every minute, and whenever it reloads the rules, so a value changed with `nokey set` is picked up without a restart. A secret you deleted is dropped, and requests that need it get `502` instead of the old value.
+
+The proxy never applies a `policies.yaml` that is not approved or can't be read. It keeps the last approved rules, prints a warning and records `proxy:reload:blocked` in the audit log, where it is flagged like a blocked request. The same happens when the keyring can't be read. Approving the policy already asks for Touch ID, the login password or your PIN, so the proxy does not ask again when a reload adds a secret.
+
+If the new rules name a host the proxy CA can't sign for, nokey makes a new CA, as it does at startup. Programs that are already running keep the old certificate and fail the TLS handshake until you restart them.
+
+`nokey exec --isolate` reads the rules once, for the one command it runs.
 
 ### Using the proxy
 

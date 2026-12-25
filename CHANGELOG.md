@@ -39,12 +39,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   client's prompt, a pinentry dialog shows the request and asks for your nokey
   PIN. It needs a graphical session, a PIN and a graphical pinentry; without
   them nokey refuses as before. Windows still refuses.
+- `audit.copy: syslog` sends a copy of each audit entry to the system log
+  (journald or syslogd), which a program running as you can't delete. The copy
+  has the timestamp, operation, flag and secret names, and leaves out the
+  command line and error message. Turning it off needs `nokey config approve`,
+  `nokey audit clear` is copied before it clears, and `nokey status` warns when
+  the copy isn't approved or the logger can't be reached. Not available on
+  Windows.
 - Proxy rules can be limited to part of a host's API with `methods` and
   `paths`, for example `methods: [GET]` and `paths: ["/v1/models/**"]`. The
   proxy answers any other request to that host with `403` and doesn't send it,
   and the audit log flags it as blocked by the proxy. Rules without these keys
   work as before. Older versions of nokey ignore the keys, so they inject for
   every request to the host.
+- `nokey proxy start` keeps running when its rules or secrets change. It
+  applies a newly approved `policies.yaml` within a few seconds and reads its
+  secrets again every minute, without closing connections. A removed rule or a
+  deleted secret stops being injected. A `policies.yaml` that is not approved
+  or can't be read changes nothing: the proxy keeps the last approved rules,
+  warns, and logs `proxy:reload:blocked`.
 - The `remote` block takes `ca_cert`, the path of a PEM file with the
   certificate of a private CA, for a Vault or OpenBao server whose certificate
   does not chain to a public one. nokey then trusts only that CA. `nokey config

@@ -3,8 +3,8 @@ use std::io::Write as _;
 
 use clap::error::ErrorKind;
 use clap::{Command, CommandFactory, Parser, Subcommand};
-use nokey_core::audit::AuditEntry;
-use nokey_core::config::{self, Config};
+use nokey_core::audit::{AuditEntry, AuditError};
+use nokey_core::config::{self, AuditConfig, Config};
 use nokey_core::floor::{self, ConfigFloor};
 use nokey_core::trust::InternalKvStore;
 use nokey_provider::store::KeyringStore;
@@ -209,7 +209,18 @@ impl AppContext {
         if floor::secure(&mut cfg, store).is_err() {
             ConfigFloor::unapproved(true).apply(&mut cfg);
         }
-        if !cfg.audit.enabled {
+        self.record_audit_under(&cfg.audit, store, event, deps);
+    }
+
+    /// Records an audit entry under `audit` instead of the settings in force.
+    pub fn record_audit_under(
+        &self,
+        audit: &AuditConfig,
+        store: &KeyringStore,
+        event: AuditEvent<'_>,
+        deps: &mut RuntimeDeps,
+    ) {
+        if !audit.enabled {
             return;
         }
         let dir = match deps.resolve_config_dir() {
@@ -227,14 +238,17 @@ impl AppContext {
             event.success,
             event.err_msg,
         );
-        if let Err(err) = deps.audit_ctx.record_in(
-            store,
-            &dir,
-            &entry,
-            cfg.audit.max_entries,
-            cfg.audit.retention_days,
-        ) {
-            let _ = writeln!(deps.stderr, "Warning: failed to record audit entry: {err}");
+        match deps.audit_ctx.record_with(store, &dir, &entry, audit) {
+            Ok(()) => {}
+            Err(err @ AuditError::Copy { .. }) => {
+                let _ = writeln!(
+                    deps.stderr,
+                    "Warning: audit entry recorded without its copy: {err}"
+                );
+            }
+            Err(err) => {
+                let _ = writeln!(deps.stderr, "Warning: failed to record audit entry: {err}");
+            }
         }
     }
 }
