@@ -186,6 +186,10 @@ impl AsRef<[u8]> for ZeroizingOwner {
     }
 }
 
+/// Most bytes to allocate on the word of a `Content-Length` header. A longer
+/// body still arrives whole.
+const MAX_PREALLOC: usize = 64 * 1024;
+
 /// Copies the response into a zeroizing buffer, chunk by chunk. The buffer
 /// never reallocates without wiping the old allocation.
 ///
@@ -194,7 +198,7 @@ impl AsRef<[u8]> for ZeroizingOwner {
 /// chunks are not wiped here: only nokey's own copy is.
 async fn read_body(mut resp: reqwest::Response) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
     let hint = usize::try_from(resp.content_length().unwrap_or(0)).unwrap_or(0);
-    let mut out = Zeroizing::new(Vec::with_capacity(hint.max(256)));
+    let mut out = Zeroizing::new(Vec::with_capacity(hint.clamp(256, MAX_PREALLOC)));
     loop {
         let chunk = resp.chunk().await.map_err(|e| {
             ProviderError::Unavailable(format!("reading response: {}", e.without_url()))
