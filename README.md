@@ -666,8 +666,9 @@ not read `AWS_ACCESS_KEY_ID`, `~/.aws` or an instance role, and does not renew a
 temporary key: when it expires, log in again. Set `address` for a region whose
 endpoint is not under `amazonaws.com` (China, for example) or for a VPC
 endpoint. The key needs the `secretsmanager` actions `GetSecretValue`,
-`BatchGetSecretValue`, `ListSecrets`, `PutSecretValue`, `CreateSecret` and
-`DeleteSecret`. `nokey delete` deletes at once, without the recovery window.
+`BatchGetSecretValue`, `ListSecrets`, `PutSecretValue`, `CreateSecret`,
+`DescribeSecret` and `DeleteSecret`. `nokey delete` deletes at once, without
+the recovery window.
 
 **Address.** It must be `https://host[:port]`, without a path, a user name or a
 password. For a server on this machine you can use `http` with an IP address:
