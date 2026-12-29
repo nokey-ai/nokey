@@ -90,8 +90,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no to `nokey exec`, and a missing or wrong PIN for `exec`, `export`,
   `keychain backup`, `audit clear`, `auth change` or `auth disable`. They are
   named after the command, such as `export:approval_denied`.
+- Linux and Windows: `nokey update` needs the GitHub CLI (`gh`) on your PATH,
+  signed in to github.com, to check where the release was built (see
+  Security). Without it the update stops and the installed binary stays in
+  place, also with `--force`. `nokey update --check` doesn't need it.
+- For requests it adds a secret to, the proxy asks the server for an
+  uncompressed response. It answers `502` if the response is compressed anyway,
+  because it can't check that for the secret.
 
 ### Security
+- Linux and Windows: `nokey update` checks the archive's GitHub build
+  provenance before unpacking it, so an archive that nokey's release workflow
+  didn't build for that version is refused even if `checksums.txt` matches it.
+- The proxy stops a response that contains a secret it added to the request,
+  in the headers or the body. Only the exact value is recognized, not an
+  encoded or changed one. A secret found in the headers gets a `502` and is
+  logged as blocked by the proxy; one found in the body cuts the response off.
+- `exec_with_secrets` can no longer hang on a `${{NOKEY_FILE:...}}` file that
+  is swapped for a pipe while it is being opened, and reading these files
+  counts toward the call's timeout.
 - Linux: updated `zbus`, which nokey uses to reach the system keyring, to
   5.19.2. In earlier versions a malformed D-Bus message could cut nokey off
   from the keyring (RUSTSEC-2026-0724).
