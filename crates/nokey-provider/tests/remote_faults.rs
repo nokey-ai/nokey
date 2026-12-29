@@ -450,3 +450,58 @@ async fn audit_log_shows_only_referenced_paths() {
         assert_eq!(reads, 5, "{bin}");
     }
 }
+
+/// Bodies copied verbatim from OpenBao 2.7.4 and Vault 2.2.2. Only
+/// `{"errors":[]}` means "nothing stored here yet"; the others mean nokey
+/// asked in the wrong place, and "no secrets" would hide that.
+#[tokio::test]
+async fn a_404_that_is_not_an_empty_folder_fails_the_listing() {
+    let (server, fake, root) = support::fake_vault().await;
+    let p = provider(&server.uri(), token(&root), |_| {});
+    let answer = |body: &str| {
+        fake.state.lock().unwrap().fault = Fault::Status(404, body.to_string());
+    };
+    answer(r#"{"errors":[]}"#);
+    assert!(p.list_keys(None).await.unwrap().is_empty());
+    for (label, body) in [
+        (
+            "no such mount (both)",
+            r#"{"errors":["no handler for route \"nomount/metadata/nokey/\". route entry not found."]}"#,
+        ),
+        (
+            "namespace header refused (OpenBao)",
+            r#"{"errors":["namespace not found"]}"#,
+        ),
+        (
+            "KV v1 path on a v2 mount (Vault)",
+            r#"{"request_id":"r","data":null,"warnings":["Invalid path for a versioned K/V secrets engine."],"auth":null}"#,
+        ),
+        ("not a Vault server", "<html>404</html>"),
+    ] {
+        answer(body);
+        let listed = p.list_keys(None).await;
+        assert!(
+            matches!(listed, Err(ProviderError::Backend(_))),
+            "{label}: {listed:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_mount_namespace_or_kv_version_fails_the_listing_on_live_servers() {
+    for bin in ["bao", "vault"] {
+        let Some(server) = support::dev_server(bin, false) else {
+            continue;
+        };
+        let wrong: [(&str, fn(&mut VaultKvConfig)); 3] = [
+            ("mount", |c| c.mount = "nomount".into()),
+            ("namespace", |c| c.server_namespace = Some("ghost".into())),
+            ("kv version", |c| c.kv = KvVersion::V1),
+        ];
+        for (what, change) in wrong {
+            let p = provider(&server.addr, token("root"), change);
+            let listed = p.list_keys(None).await;
+            assert!(listed.is_err(), "{bin}, wrong {what}: {listed:?}");
+        }
+    }
+}
