@@ -489,11 +489,12 @@ async fn a_404_that_is_not_an_empty_folder_fails_the_listing() {
 
 #[tokio::test]
 async fn a_wrong_mount_namespace_or_kv_version_fails_the_listing_on_live_servers() {
+    type Change = fn(&mut VaultKvConfig);
     for bin in ["bao", "vault"] {
         let Some(server) = support::dev_server(bin, false) else {
             continue;
         };
-        let wrong: [(&str, fn(&mut VaultKvConfig)); 3] = [
+        let wrong: [(&str, Change); 3] = [
             ("mount", |c| c.mount = "nomount".into()),
             ("namespace", |c| c.server_namespace = Some("ghost".into())),
             ("kv version", |c| c.kv = KvVersion::V1),
