@@ -91,6 +91,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `keychain backup`, `audit clear`, `auth change` or `auth disable`. They are
   named after the command, such as `export:approval_denied`.
 
+### Security
+- Linux: updated `zbus`, which nokey uses to reach the system keyring, to
+  5.19.2. In earlier versions a malformed D-Bus message could cut nokey off
+  from the keyring (RUSTSEC-2026-0724).
+
 ## [0.14.0] - 2026-12-23
 
 ### Breaking Changes
