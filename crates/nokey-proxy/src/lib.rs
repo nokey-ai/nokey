@@ -2,6 +2,7 @@
 
 pub mod ca;
 pub mod error;
+mod response;
 pub mod rules;
 pub mod server;
 

@@ -35,6 +35,10 @@ pub enum UpdateError {
     #[error("{0}")]
     Replace(String),
 
+    /// GitHub build provenance could not be verified for the archive.
+    #[error("could not verify release build provenance: {0}")]
+    Provenance(String),
+
     /// The downloaded binary's code signature does not meet the requirement.
     #[error("downloaded binary is not signed by nokey's release identity: {0}")]
     Signature(String),

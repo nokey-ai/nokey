@@ -611,14 +611,20 @@ impl Handler {
             Ok(o) => o,
             Err(e) => return text_error(e),
         };
+        let (timeout_secs, clamped) = timeout_param(args_map);
         // Read once: the names checked below and the content filled later
         // come from the same bytes, whatever happens to the file in between.
-        let templates = match read_templates(&args) {
-            Ok(t) => t,
-            Err(e) => return text_error(e),
+        let templates = tokio::select! {
+            biased;
+            _ = ctx.cancelled() => return text_error("request cancelled"),
+            result = tokio::time::timeout(Duration::from_secs(timeout_secs), read_templates(&args)) => {
+                match result {
+                    Ok(Ok(templates)) => templates,
+                    Ok(Err(err)) => return text_error(err),
+                    Err(_) => return text_error("timed out reading template files"),
+                }
+            }
         };
-
-        let (timeout_secs, clamped) = timeout_param(args_map);
 
         let secret_names = placeholder_names(&args, &opts, &templates);
         if secret_names.is_empty() {
@@ -1404,9 +1410,12 @@ fn args_param(args_map: &Map<String, Value>) -> Result<Vec<String>, String> {
 }
 
 /// Reads the file of every `${{NOKEY_FILE:PATH}}` placeholder in `args`.
-fn read_templates(args: &[String]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+async fn read_templates(args: &[String]) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let paths = placeholder::extract_files(args);
-    if !paths.is_empty() && !cfg!(unix) {
+    if paths.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    if !cfg!(unix) {
         return Err("${{NOKEY_FILE:PATH}} is not supported on Windows".to_string());
     }
     if paths.len() > MAX_TEMPLATE_FILES {
@@ -1415,13 +1424,17 @@ fn read_templates(args: &[String]) -> Result<BTreeMap<String, Vec<u8>>, String> 
         ));
     }
     let unique: BTreeSet<String> = paths.into_iter().collect();
-    unique
-        .into_iter()
-        .map(|path| match read_template(&path) {
-            Ok(data) => Ok((path, data)),
-            Err(e) => Err(format!("cannot use ${{{{NOKEY_FILE:{path}}}}}: {e}")),
-        })
-        .collect()
+    tokio::task::spawn_blocking(move || {
+        unique
+            .into_iter()
+            .map(|path| match read_template(&path) {
+                Ok(data) => Ok((path, data)),
+                Err(e) => Err(format!("cannot use ${{{{NOKEY_FILE:{path}}}}}: {e}")),
+            })
+            .collect()
+    })
+    .await
+    .map_err(|err| format!("failed to read template files: {err}"))?
 }
 
 /// Names of every secret the call asks for: placeholders in `args`, in the

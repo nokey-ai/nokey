@@ -15,7 +15,7 @@ const UPDATE_TIMEOUT: Duration = Duration::from_secs(300);
 #[derive(Debug, Args)]
 #[command(
     about = "Update nokey to the latest release",
-    long_about = "Download the latest nokey release from GitHub, verify it against the\nrelease's checksums.txt and, on macOS, check that it is signed with nokey's\nDeveloper ID, then replace the running binary.\n\nA Homebrew install is upgraded with 'brew upgrade --cask nokey-ai/tap/nokey'\ninstead, so brew keeps track of the installed version. Development builds\nare not replaced unless --force is given."
+    long_about = "Download the latest nokey release from GitHub, verify it against the\nrelease's checksums.txt, then verify the publisher before replacing the\nrunning binary. On macOS this checks nokey's Developer ID signature. On Linux\nand Windows this checks the archive's build provenance using the GitHub CLI\n(gh), which must be installed and authenticated with github.com.\n\nA Homebrew install is upgraded with 'brew upgrade --cask nokey-ai/tap/nokey'\ninstead, so brew keeps track of the installed version. Development builds\nare not replaced unless --force is given."
 )]
 pub struct UpdateArgs {
     /// Only report whether a newer release exists
@@ -65,7 +65,7 @@ impl UpdateHooks {
 }
 
 /// On macOS, requires a darwin binary to be signed with nokey's Developer ID.
-/// Other platforms have no OS signature to check and rely on `checksums.txt`.
+/// The update client checks Linux and Windows build provenance before extraction.
 fn verify_release_signature(bin: &[u8], os: &str) -> Result<(), UpdateError> {
     #[cfg(target_os = "macos")]
     if os == "darwin" {

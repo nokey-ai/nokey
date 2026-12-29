@@ -1,13 +1,15 @@
 //! Self-updater for `nokey`.
 //!
 //! Fetches the latest GitHub release, verifies the platform archive against
-//! `checksums.txt` (SHA-256), extracts the `nokey` binary with bounded
-//! decompression, and atomically replaces the running executable.
+//! `checksums.txt` (SHA-256) and, on Linux and Windows, GitHub build
+//! provenance. Extracts the `nokey` binary with bounded decompression and
+//! atomically replaces the running executable.
 
 mod error;
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use reqwest::header::{ACCEPT, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -56,15 +58,19 @@ pub struct Asset {
 pub struct UpdateClient {
     http: reqwest::Client,
     base_url: String,
+    verify_provenance: bool,
 }
 
 impl UpdateClient {
-    /// Creates a new client targeting [`DEFAULT_BASE_URL`] using pure-Rust TLS.
+    /// Creates a GitHub release client that requires build provenance for
+    /// Linux and Windows archives.
     pub fn new() -> Result<Self, UpdateError> {
-        Self::with_base_url(DEFAULT_BASE_URL)
+        let mut client = Self::with_base_url(DEFAULT_BASE_URL)?;
+        client.verify_provenance = true;
+        Ok(client)
     }
 
-    /// Creates a new client targeting `base_url` using pure-Rust TLS.
+    /// Creates a client for a custom server using pure-Rust TLS and checksum verification.
     pub fn with_base_url(base_url: impl Into<String>) -> Result<Self, UpdateError> {
         let http = reqwest::Client::builder()
             .use_rustls_tls()
@@ -74,15 +80,17 @@ impl UpdateClient {
         Ok(Self {
             http,
             base_url: base_url.into(),
+            verify_provenance: false,
         })
     }
 
-    /// Creates a new client wrapping a caller-supplied `reqwest::Client`.
+    /// Creates a client using the supplied HTTP transport and checksum verification.
     #[must_use]
     pub fn with_client(http: reqwest::Client, base_url: impl Into<String>) -> Self {
         Self {
             http,
             base_url: base_url.into(),
+            verify_provenance: false,
         }
     }
 
@@ -118,7 +126,8 @@ impl UpdateClient {
     }
 
     /// Downloads the archive for `os`/`arch` from `rel`, verifies it against
-    /// `checksums.txt`, and returns the extracted `nokey` binary bytes.
+    /// `checksums.txt` and any required build provenance, then returns the
+    /// extracted `nokey` binary bytes.
     pub async fn download(
         &self,
         rel: &Release,
@@ -159,6 +168,10 @@ impl UpdateClient {
         let got = hex::encode(Sha256::digest(&archive));
         if got != want {
             return Err(UpdateError::ChecksumMismatch(name));
+        }
+
+        if self.verify_provenance && matches!(os, "linux" | "windows") {
+            verify_release_provenance(&archive, &rel.tag_name).await?;
         }
 
         if os == "windows" {
@@ -205,6 +218,51 @@ impl UpdateClient {
         }
         Ok(body)
     }
+}
+
+/// Checks the exact archive bytes before passing them to the archive parser.
+async fn verify_release_provenance(archive: &[u8], tag: &str) -> Result<(), UpdateError> {
+    if !tag.starts_with('v') || !is_release(tag) {
+        return Err(UpdateError::InvalidVersion(tag.to_string()));
+    }
+
+    let mut file = tempfile::NamedTempFile::new()
+        .map_err(|e| UpdateError::Provenance(format!("create temporary archive: {e}")))?;
+    file.write_all(archive)
+        .map_err(|e| UpdateError::Provenance(format!("write temporary archive: {e}")))?;
+
+    let status = tokio::process::Command::new("gh")
+        .args([
+            "attestation",
+            "verify",
+            "--hostname=github.com",
+            "--repo",
+            REPO,
+            "--signer-workflow",
+            "nokey-ai/nokey/.github/workflows/release.yml",
+            "--source-ref",
+        ])
+        .arg(format!("refs/tags/{tag}"))
+        .arg("--")
+        .arg(file.path())
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .kill_on_drop(true)
+        .status()
+        .await
+        .map_err(|e| {
+            UpdateError::Provenance(format!(
+                "run GitHub CLI (install gh and make it available on PATH): {e}"
+            ))
+        })?;
+
+    if !status.success() {
+        return Err(UpdateError::Provenance(format!(
+            "GitHub CLI exited with {status}; ensure gh supports attestation verification and is authenticated with github.com"
+        )));
+    }
+    Ok(())
 }
 
 /// Returns the GoReleaser archive filename for a version and target platform.

@@ -94,6 +94,23 @@ fn client_constructors_and_base_url_accessors() {
 }
 
 #[tokio::test]
+async fn production_client_requires_a_release_tag_for_linux_and_windows_archives() {
+    for os in ["linux", "windows"] {
+        let tag = "main";
+        let name = archive_name(tag, os, "amd64");
+        let base = raw_server(signed_routes(&name, b"invalid archive bytes")).await;
+        let mut rel = release(&base, &name, true);
+        rel.tag_name = tag.to_string();
+
+        let client = UpdateClient::new().unwrap();
+        assert!(matches!(
+            client.download(&rel, os, "amd64").await,
+            Err(UpdateError::InvalidVersion(invalid_tag)) if invalid_tag == tag
+        ));
+    }
+}
+
+#[tokio::test]
 async fn latest_rejects_malformed_json() {
     let routes = BTreeMap::from([(
         "/repos/nokey-ai/nokey/releases/latest".to_string(),
