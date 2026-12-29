@@ -145,6 +145,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the `remote-vault` feature, a request to an `http://` server no longer
   goes through the proxy in `HTTP_PROXY` or `ALL_PROXY`, which would have seen
   the token in cleartext.
+- With a `remote:` block, listing secrets fails when the server has no such
+  mount or namespace, or when `kv_version: 1` is set for a KV v2 mount. It used
+  to report that no secrets are stored.
 
 ### Security
 - On macOS, nokey now checks that it wrote the policy approval, the PIN, the

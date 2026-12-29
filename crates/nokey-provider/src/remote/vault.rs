@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use nokey_core::remote::{DEFAULT_MOUNT, DEFAULT_PREFIX};
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use tokio::sync::{Mutex, Semaphore};
 use zeroize::Zeroizing;
 
@@ -267,9 +267,25 @@ impl VaultKvProvider {
         )
     }
 
-    /// Sends one request with the current token; on an expired token, logs
-    /// in again and retries once.
+    /// [`Self::call_or_404`] for requests where a 404 means `target` is not
+    /// there.
     async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Zeroizing<Vec<u8>>>,
+        target: &str,
+    ) -> Result<Reply, ProviderError> {
+        let reply = self.call_or_404(method, path, body, target).await?;
+        if reply.status == StatusCode::NOT_FOUND {
+            return Err(ProviderError::NotFound(target.to_string()));
+        }
+        Ok(reply)
+    }
+
+    /// Sends one request with the current token; on an expired token, logs
+    /// in again and retries once. Returns a success or a 404.
+    async fn call_or_404(
         &self,
         method: Method,
         path: &str,
@@ -284,7 +300,7 @@ impl VaultKvProvider {
                 req = req.body(b.clone());
             }
             let reply = self.inner.http.send(req).await?;
-            if reply.status.is_success() {
+            if reply.status.is_success() || reply.status == StatusCode::NOT_FOUND {
                 return Ok(reply);
             }
             let op = Op {
@@ -392,10 +408,12 @@ impl VaultKvProvider {
                     path.push_str(&format!("&after={a}"));
                 }
             }
-            let keys = match self.call(Method::GET, &path, None, folder).await {
-                Ok(reply) => parse_list(&reply.body)?,
-                Err(ProviderError::NotFound(_)) => Vec::new(),
-                Err(e) => return Err(e),
+            let reply = self.call_or_404(Method::GET, &path, None, folder).await?;
+            let keys = if reply.status == StatusCode::NOT_FOUND {
+                check_empty_folder(&reply.body, folder)?;
+                Vec::new()
+            } else {
+                parse_list(&reply.body)?
             };
             let n = keys.len();
             if let (Some(prev), Some(first)) = (&after, keys.first())
@@ -497,6 +515,24 @@ fn parse_list(body: &[u8]) -> Result<Vec<String>, ProviderError> {
     env.data
         .and_then(|d| d.keys)
         .ok_or_else(|| ProviderError::Backend("malformed list response".into()))
+}
+
+/// A folder with nothing in it is a 404 with the body `{"errors":[]}`. Every
+/// other 404 (no such mount or namespace, a KV v1 path on a v2 mount) means
+/// the listing never reached the folder.
+fn check_empty_folder(body: &[u8], folder: &str) -> Result<(), ProviderError> {
+    #[derive(serde::Deserialize)]
+    struct Env {
+        errors: Vec<String>,
+    }
+    let detail = match serde_json::from_slice::<Env>(body) {
+        Ok(env) if env.errors.is_empty() => return Ok(()),
+        Ok(env) => format!(": {}", env.errors.join("; ").replace('\n', " ")),
+        Err(_) => String::new(),
+    };
+    Err(ProviderError::Backend(format!(
+        "list {folder}: HTTP 404{detail} (check the mount, namespace and KV version)"
+    )))
 }
 
 #[async_trait]
