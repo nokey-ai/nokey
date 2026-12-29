@@ -450,3 +450,113 @@ async fn audit_log_shows_only_referenced_paths() {
         assert_eq!(reads, 5, "{bin}");
     }
 }
+
+/// Bodies copied verbatim from OpenBao 2.7.4 and Vault 2.2.2. Only
+/// `{"errors":[]}` means "nothing stored here yet"; the others mean nokey
+/// asked in the wrong place, and "no secrets" would hide that.
+#[tokio::test]
+async fn a_404_that_is_not_an_empty_folder_fails_the_listing() {
+    let (server, fake, root) = support::fake_vault().await;
+    let p = provider(&server.uri(), token(&root), |_| {});
+    let answer = |body: &str| {
+        fake.state.lock().unwrap().fault = Fault::Status(404, body.to_string());
+    };
+    answer(r#"{"errors":[]}"#);
+    assert!(p.list_keys(None).await.unwrap().is_empty());
+    for (label, body) in [
+        (
+            "no such mount (both)",
+            r#"{"errors":["no handler for route \"nomount/metadata/nokey/\". route entry not found."]}"#,
+        ),
+        (
+            "namespace header refused (OpenBao)",
+            r#"{"errors":["namespace not found"]}"#,
+        ),
+        (
+            "KV v1 path on a v2 mount (Vault)",
+            r#"{"request_id":"r","data":null,"warnings":["Invalid path for a versioned K/V secrets engine."],"auth":null}"#,
+        ),
+        ("not a Vault server", "<html>404</html>"),
+    ] {
+        answer(body);
+        let listed = p.list_keys(None).await;
+        assert!(
+            matches!(listed, Err(ProviderError::Backend(_))),
+            "{label}: {listed:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_mount_namespace_or_kv_version_fails_the_listing_on_live_servers() {
+    type Change = fn(&mut VaultKvConfig);
+    for bin in ["bao", "vault"] {
+        let Some(server) = support::dev_server(bin, false) else {
+            continue;
+        };
+        let wrong: [(&str, Change); 3] = [
+            ("mount", |c| c.mount = "nomount".into()),
+            ("namespace", |c| c.server_namespace = Some("ghost".into())),
+            ("kv version", |c| c.kv = KvVersion::V1),
+        ];
+        for (what, change) in wrong {
+            let p = provider(&server.addr, token("root"), change);
+            let listed = p.list_keys(None).await;
+            assert!(listed.is_err(), "{bin}, wrong {what}: {listed:?}");
+        }
+    }
+}
+
+/// Another tool can store an entry in the folder whose name nokey would not
+/// accept. When one ends a page, its name is the cursor for the next page.
+/// The page sizes put every entry at a page end, and end the listing both on a
+/// full page and on a short one.
+#[tokio::test]
+async fn paged_listing_survives_entries_nokey_cannot_name() {
+    let Some(server) = support::dev_server("bao", false) else {
+        return;
+    };
+    let names = ["A", "B", "a-b", "a.b", "b"];
+    // `x+y`, `x&y`, `x#y`, `x%y` and `x y`, plus a folder.
+    let foreign = ["x+y", "x&y", "x%23y", "x%25y", "x%20y", "a/NESTED"];
+    for entry in names.iter().chain(&foreign) {
+        let path = format!("/v1/secret/data/nokey/{entry}");
+        let (status, body) = server.root("POST", &path, Some(r#"{"data":{"value":"v"}}"#));
+        assert_eq!(status, 200, "{entry}: {body}");
+    }
+    for size in 1..=12 {
+        let p = provider(&server.addr, token("root"), |c| c.list_page_size = size);
+        let listed = p.list_keys(None).await;
+        assert!(
+            matches!(&listed, Ok(l) if *l == names),
+            "page size {size}: {listed:?}"
+        );
+    }
+}
+
+/// Every request carries the token, also the ones without a body. A server or
+/// proxy that repeats the request in its error must not put the token there.
+#[tokio::test]
+async fn an_echoed_token_never_reaches_an_error() {
+    let (server, fake, root) = support::fake_vault().await;
+    let p = provider(&server.uri(), token(&root), |_| {});
+    p.set_raw(None, "API_KEY", b"v", None).await.unwrap();
+    let keys = ["API_KEY".to_string(), "OTHER".to_string()];
+    for status in [400, 403, 404, 405, 429, 500, 503] {
+        let echo = format!(r#"{{"errors":["bad request: X-Vault-Token: {root}, sealed"]}}"#);
+        fake.state.lock().unwrap().fault = Fault::Status(status, echo);
+        for (operation, err) in [
+            ("get", p.get_raw(None, "API_KEY").await.unwrap_err()),
+            ("get_many", p.get_many_raw(None, &keys).await.unwrap_err()),
+            ("list", p.list_keys(None).await.unwrap_err()),
+            (
+                "set",
+                p.set_raw(None, "API_KEY", b"v", None).await.unwrap_err(),
+            ),
+            ("delete", p.delete_raw(None, "API_KEY").await.unwrap_err()),
+        ] {
+            let shown = format!("{err} {err:?}");
+            assert!(!shown.contains(&root), "{status} on {operation}: {shown}");
+        }
+    }
+}

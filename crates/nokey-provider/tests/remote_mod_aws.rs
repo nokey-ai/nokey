@@ -217,8 +217,17 @@ async fn delete_forces_deletion_without_recovery() {
     let (_s, p, log) = scripted(|_, _| ResponseTemplate::new(200).set_body_json(json!({}))).await;
     p.delete_raw(None, "API_KEY").await.unwrap();
     assert_eq!(
-        log.lock().unwrap()[0].1,
-        json!({"SecretId": "nokey/API_KEY", "ForceDeleteWithoutRecovery": true})
+        *log.lock().unwrap(),
+        [
+            (
+                "DescribeSecret".to_string(),
+                json!({"SecretId": "nokey/API_KEY"})
+            ),
+            (
+                "DeleteSecret".to_string(),
+                json!({"SecretId": "nokey/API_KEY", "ForceDeleteWithoutRecovery": true})
+            ),
+        ]
     );
 }
 

@@ -236,6 +236,49 @@ async fn concurrent_expiry_logs_in_once() {
     );
 }
 
+/// One failed read fails the whole call, and the error is the first one in
+/// the order asked, not the first to arrive. Otherwise the same command could
+/// name a different secret on each run.
+#[tokio::test]
+async fn get_many_reports_the_first_failure_in_the_order_asked() {
+    let server = MockServer::start().await;
+    mount_login(&server, 3600).await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/v1/secret/data/nokey/"))
+        .respond_with(|req: &Request| match req.url.path().rsplit('/').next() {
+            Some("GONE") => ResponseTemplate::new(404)
+                .set_body_string(r#"{"errors":[]}"#)
+                .set_delay(Duration::from_millis(200)),
+            Some("LIMITED") => ResponseTemplate::new(429)
+                .set_body_string(r#"{"errors":["rate limit quota exceeded"]}"#),
+            _ => kv_value("v"),
+        })
+        .mount(&server)
+        .await;
+    let names = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    for concurrency in [1, 2, 8] {
+        let p = provider(&server, Flavour::Vault, approle(), |c| {
+            c.concurrency = concurrency;
+        });
+        let err = p
+            .get_many_raw(None, &names(&["A", "GONE", "LIMITED", "B"]))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, ProviderError::NotFound(n) if n == "GONE"),
+            "{concurrency} at a time: {err:?}"
+        );
+        let err = p
+            .get_many_raw(None, &names(&["A", "LIMITED", "GONE", "B"]))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ProviderError::Unavailable(_)),
+            "{concurrency} at a time: {err:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn path_field_scheme_refuses_writes_before_any_request() {
     let server = MockServer::start().await;
@@ -343,6 +386,43 @@ async fn openbao_list_follows_the_after_cursor() {
         [None, Some("k2".into()), Some("k4".into())],
         "one page per request, stopping at the short page"
     );
+}
+
+/// The cursor is an entry name another tool may have chosen, so it must reach
+/// the server as one query value.
+#[tokio::test]
+async fn openbao_list_cursor_is_one_query_value() {
+    for last in ["x+y", "x&limit=9", "x#y", "x%25y", "x y", "é"] {
+        let server = MockServer::start().await;
+        mount_login(&server, 3600).await;
+        Mock::given(method("GET"))
+            .and(path(LIST))
+            .respond_with(move |req: &Request| {
+                let first = !req.url.query_pairs().any(|(k, _)| k == "after");
+                let keys = if first { vec!["A", last] } else { vec![] };
+                ResponseTemplate::new(200).set_body_json(json!({"data": {"keys": keys}}))
+            })
+            .mount(&server)
+            .await;
+        let p = provider(&server, Flavour::OpenBao, approle(), |c| {
+            c.list_page_size = 2
+        });
+        assert_eq!(p.list_keys(None).await.unwrap(), ["A"]);
+        let second: Vec<(String, String)> = requests_to(&server, LIST).await[1]
+            .url
+            .query_pairs()
+            .into_owned()
+            .collect();
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(
+            second,
+            [
+                pair("list", "true"),
+                pair("limit", "2"),
+                pair("after", last)
+            ]
+        );
+    }
 }
 
 #[tokio::test]
