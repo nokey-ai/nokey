@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 
 use crate::error::ProviderError;
 use crate::remote::auth::{Authenticator, Login, parse_auth_block};
-use crate::remote::http::{HttpClient, Op, Reply, Request, classify, vault_errors};
+use crate::remote::http::{HttpClient, Op, Reply, Request, classify, one_line, vault_errors};
 use crate::remote::naming::{Location, NameScheme, check_path, check_segment};
 use crate::remote::{
     ENCODING_FIELD, FieldValue, VersionedSecrets, decode_field, encode_value, to_json_zeroizing,
@@ -539,7 +539,7 @@ fn check_empty_folder(body: &[u8], folder: &str) -> Result<(), ProviderError> {
     }
     let detail = match serde_json::from_slice::<Env>(body) {
         Ok(env) if env.errors.is_empty() => return Ok(()),
-        Ok(env) => format!(": {}", env.errors.join("; ").replace('\n', " ")),
+        Ok(env) => format!(": {}", one_line(&env.errors)),
         Err(_) => String::new(),
     };
     Err(ProviderError::Backend(format!(
