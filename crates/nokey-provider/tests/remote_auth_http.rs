@@ -359,6 +359,18 @@ async fn send_reads_chunked_body_larger_than_initial_buffer() {
     assert_eq!(&reply.body[..], &expected[..]);
 }
 
+/// The header is the server's claim, not a size to allocate.
+#[tokio::test]
+async fn send_survives_an_absurd_content_length() {
+    let resp = b"HTTP/1.1 200 OK\r\ncontent-length: 9999999999999999999\r\n\r\nshort".to_vec();
+    let base = raw_server(resp).await;
+    let err = client(&base)
+        .send(Request::new(Method::GET, "/v1/x"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ProviderError::Unavailable(_)), "{err:?}");
+}
+
 #[tokio::test]
 async fn send_reports_truncated_body_as_unavailable() {
     let resp =
