@@ -405,7 +405,7 @@ impl VaultKvProvider {
             if paginate {
                 path.push_str(&format!("&limit={page}"));
                 if let Some(a) = &after {
-                    path.push_str(&format!("&after={a}"));
+                    path.push_str(&format!("&after={}", query_value(a)));
                 }
             }
             let reply = self.call_or_404(Method::GET, &path, None, folder).await?;
@@ -515,6 +515,18 @@ fn parse_list(body: &[u8]) -> Result<Vec<String>, ProviderError> {
     env.data
         .and_then(|d| d.keys)
         .ok_or_else(|| ProviderError::Backend("malformed list response".into()))
+}
+
+/// Percent-encodes `s` for use as one query value.
+fn query_value(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 /// A folder with nothing in it is a 404 with the body `{"errors":[]}`. Every
