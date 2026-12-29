@@ -345,6 +345,43 @@ async fn openbao_list_follows_the_after_cursor() {
     );
 }
 
+/// The cursor is an entry name another tool may have chosen, so it must reach
+/// the server as one query value.
+#[tokio::test]
+async fn openbao_list_cursor_is_one_query_value() {
+    for last in ["x+y", "x&limit=9", "x#y", "x%25y", "x y", "é"] {
+        let server = MockServer::start().await;
+        mount_login(&server, 3600).await;
+        Mock::given(method("GET"))
+            .and(path(LIST))
+            .respond_with(move |req: &Request| {
+                let first = !req.url.query_pairs().any(|(k, _)| k == "after");
+                let keys = if first { vec!["A", last] } else { vec![] };
+                ResponseTemplate::new(200).set_body_json(json!({"data": {"keys": keys}}))
+            })
+            .mount(&server)
+            .await;
+        let p = provider(&server, Flavour::OpenBao, approle(), |c| {
+            c.list_page_size = 2
+        });
+        assert_eq!(p.list_keys(None).await.unwrap(), ["A"]);
+        let second: Vec<(String, String)> = requests_to(&server, LIST).await[1]
+            .url
+            .query_pairs()
+            .into_owned()
+            .collect();
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(
+            second,
+            [
+                pair("list", "true"),
+                pair("limit", "2"),
+                pair("after", last)
+            ]
+        );
+    }
+}
+
 #[tokio::test]
 async fn openbao_list_that_restarts_its_pages_fails_closed() {
     let server = MockServer::start().await;

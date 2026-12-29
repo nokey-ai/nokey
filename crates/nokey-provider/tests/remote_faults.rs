@@ -505,3 +505,30 @@ async fn a_wrong_mount_namespace_or_kv_version_fails_the_listing_on_live_servers
         }
     }
 }
+
+/// Another tool can store an entry in the folder whose name nokey would not
+/// accept. When one ends a page, its name is the cursor for the next page.
+/// The page sizes put every entry at a page end, and end the listing both on a
+/// full page and on a short one.
+#[tokio::test]
+async fn paged_listing_survives_entries_nokey_cannot_name() {
+    let Some(server) = support::dev_server("bao", false) else {
+        return;
+    };
+    let names = ["A", "B", "a-b", "a.b", "b"];
+    // `x+y`, `x&y`, `x#y`, `x%y` and `x y`, plus a folder.
+    let foreign = ["x+y", "x&y", "x%23y", "x%25y", "x%20y", "a/NESTED"];
+    for entry in names.iter().chain(&foreign) {
+        let path = format!("/v1/secret/data/nokey/{entry}");
+        let (status, body) = server.root("POST", &path, Some(r#"{"data":{"value":"v"}}"#));
+        assert_eq!(status, 200, "{entry}: {body}");
+    }
+    for size in 1..=12 {
+        let p = provider(&server.addr, token("root"), |c| c.list_page_size = size);
+        let listed = p.list_keys(None).await;
+        assert!(
+            matches!(&listed, Ok(l) if *l == names),
+            "page size {size}: {listed:?}"
+        );
+    }
+}
