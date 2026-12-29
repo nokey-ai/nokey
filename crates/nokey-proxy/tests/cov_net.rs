@@ -88,6 +88,18 @@ impl UpstreamTransport for FailingTransport {
     }
 }
 
+/// Upstream transport that returns the request's headers in its response.
+struct EchoHeadersTransport;
+
+#[async_trait]
+impl UpstreamTransport for EchoHeadersTransport {
+    async fn send(&self, req: Request<BoxBody>) -> Result<Response<BoxBody>, BoxError> {
+        let mut resp = Response::new(empty_body());
+        *resp.headers_mut() = req.headers().clone();
+        Ok(resp)
+    }
+}
+
 async fn raw_exchange(addr: SocketAddr, raw: &str) -> String {
     let mut s = TcpStream::connect(addr).await.unwrap();
     s.write_all(raw.as_bytes()).await.unwrap();
@@ -476,6 +488,33 @@ async fn mitm_upstream_failure_is_502_after_injection() {
         (last.0.as_str(), last.2.as_str(), last.3, last.4.as_str()),
         ("proxy:https", "K", false, "boom upstream")
     );
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn mitm_blocks_and_audits_a_response_that_reflects_the_secret() {
+    let ca = new_test_ca();
+    let der = ca.cert_der().to_vec();
+    let (audit_fn, audits) = record_audits();
+    let mut srv = ProxyServer::new(
+        ca,
+        loopback_rule(&[("X-Key", "Bearer $K")], &["K"]),
+        BTreeMap::from([("K".to_string(), Zeroizing::new("s3cr3t".to_string()))]),
+        Some(audit_fn),
+    );
+    srv.set_transport(Arc::new(EchoHeadersTransport));
+    let addr = srv.start("127.0.0.1:0").await.unwrap();
+
+    let resp = mitm_request(&srv, &der, addr).await;
+    assert!(resp.starts_with("HTTP/1.1 502"), "{resp}");
+    assert!(resp.contains("contains an injected credential"), "{resp}");
+    assert!(!resp.contains("s3cr3t"), "{resp}");
+    let last = audits.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        (last.0.as_str(), last.2.as_str(), last.3),
+        ("proxy:https:blocked", "K", false)
+    );
+    assert!(!last.4.contains("s3cr3t"), "{}", last.4);
     srv.stop().await;
 }
 
