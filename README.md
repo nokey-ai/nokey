@@ -74,11 +74,14 @@ nokey update --check  # only report whether one is available
 ```
 
 `nokey update` downloads the release archive for your platform from GitHub and
-checks it against the release's `checksums.txt`. On macOS it also checks that
-the binary is signed with nokey's Developer ID. It then replaces the running
-binary. A Homebrew install is upgraded with `brew upgrade --cask
-nokey-ai/tap/nokey` instead. Development builds (`cargo install`, `make build`)
-are left alone unless you pass `--force`.
+checks it against the release's `checksums.txt`. On macOS it verifies the
+binary's Developer ID signature. On Linux and Windows it verifies GitHub
+build provenance before extracting the binary. For those platforms, install
+a trusted GitHub CLI (`gh`) on your PATH and authenticate with `gh auth login
+--hostname github.com` before running the update. The binary is replaced
+only after verification succeeds. A Homebrew install is upgraded with
+`brew upgrade --cask nokey-ai/tap/nokey`. Development builds (`cargo install`,
+`make build`) are left alone unless you pass `--force`.
 
 ---
 
@@ -980,6 +983,8 @@ proxy:
 
 Headers are injected only into HTTPS requests, which the proxy decrypts with its local CA, and only on port 443 unless the rule lists `ports`. HTTPS to a host with no rule is passed through undecrypted, so the client sees the host's real certificate. A plain `http://` request to a host that has a rule is refused rather than sent without its header, because a secret sent over plain HTTP can be read by anyone on the path. The proxy ignores `HTTP(S)_PROXY` in its own environment and connects to the host directly, so injected headers go only to the host the rule names.
 
+Use injection rules with upstream endpoints you trust with the credential. The proxy requests identity encoding and checks response headers, trailers, and streamed body bytes for exact matches of the injected secret values. It rejects encoded responses and closes the response stream if it finds a match in the body or trailers. An upstream can still return a transformed or partial credential.
+
 `methods` and `paths` limit a rule to part of a host's API, so a read-only rule can't be used to delete or to reach another endpoint. A rule that sets neither covers every request, as before. In `paths`, `*` matches within one path segment and a final `/**` matches that path and everything below it. Paths are case-sensitive and the query string is ignored. A request to the host that no rule allows gets `403` from the proxy and is not sent, not even without the header, and the audit log records it as `proxy:https:blocked` with the method and path.
 
 A limited rule also refuses requests the server might read differently from the proxy: paths with `.`, `..` or empty segments (`//`), an encoded slash or percent sign (`%2F`, `%25`), a backslash or malformed encoding, and requests with a method override header such as `X-HTTP-Method-Override`. The proxy can't see a method or path override inside the query string or body, so check that the API has none before relying on a limit. Versions before these keys existed ignore them and inject for every request to the host.
@@ -1286,7 +1291,7 @@ always checked and reported as `{"config": {...}, "policy": {...}}`, each with
 - Redaction matches each secret's exact value and a fixed set of transforms: reversed, base64 (standard and URL alphabets, padded or not, and embedded in a longer base64 value for secrets of 8 bytes or more), URL and JSON escaping, and hex
 - The MCP server redacts every secret value it has read during the session, not only the current call's, and refuses to inject values under 4 bytes, which can't be redacted reliably
 - Anything else gets through: other encodings, compression, encryption, a value split across lines or printed a character at a time
-- A command that can read a secret can reveal it, so don't rely on redaction alone. Prefer `exec_with_secrets`, which keeps secrets out of the environment, and proxy mode, where the command never sees them
+- A command that can read a secret can reveal it, so don't rely on redaction alone. Prefer `exec_with_secrets`, which keeps secrets out of the environment, and proxy mode, which sends credentials to the configured upstream as headers
 
 #### OS-level attacks
 - If your OS account is compromised, attackers can read the keyring.

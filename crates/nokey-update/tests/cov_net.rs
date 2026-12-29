@@ -94,6 +94,107 @@ fn client_constructors_and_base_url_accessors() {
 }
 
 #[tokio::test]
+async fn production_client_requires_a_release_tag_for_linux_and_windows_archives() {
+    for os in ["linux", "windows"] {
+        let tag = "main";
+        let name = archive_name(tag, os, "amd64");
+        let base = raw_server(signed_routes(&name, b"invalid archive bytes")).await;
+        let mut rel = release(&base, &name, true);
+        rel.tag_name = tag.to_string();
+
+        let client = UpdateClient::new().unwrap();
+        assert!(matches!(
+            client.download(&rel, os, "amd64").await,
+            Err(UpdateError::InvalidVersion(invalid_tag)) if invalid_tag == tag
+        ));
+    }
+}
+
+/// Runs in a child process, because the client finds `gh` through the
+/// process-wide `PATH`, which must hold only a fake one.
+#[cfg(unix)]
+#[tokio::test]
+async fn production_client_installs_only_what_gh_accepts() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    const DIR: &str = "NOKEY_TEST_FAKE_GH_DIR";
+    let Some(dir) = std::env::var_os(DIR).map(std::path::PathBuf::from) else {
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "production_client_installs_only_what_gh_accepts"])
+            .env(DIR, dir.path())
+            .env("PATH", dir.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    };
+
+    // Records its arguments and the file it was asked to verify.
+    let install_gh = |exit_code: u8| {
+        let gh = dir.join("gh");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >'{0}/args'\nfor file; do :; done\n\
+             /bin/cat \"$file\" >'{0}/archive'\nexit {exit_code}\n",
+            dir.display()
+        );
+        std::fs::write(&gh, script).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let client = UpdateClient::new().unwrap();
+
+    // Not an archive, so an Archive error would mean it was parsed unverified.
+    let name = archive_name("1.2.3", "linux", "amd64");
+    let base = raw_server(signed_routes(&name, b"not an archive")).await;
+    let rel = release(&base, &name, true);
+
+    let err = client.download(&rel, "linux", "amd64").await.unwrap_err();
+    assert!(matches!(err, UpdateError::Provenance(_)), "{err:?}");
+    assert!(err.to_string().contains("install gh"), "{err}");
+
+    install_gh(1);
+    let err = client.download(&rel, "linux", "amd64").await.unwrap_err();
+    assert!(matches!(err, UpdateError::Provenance(_)), "{err:?}");
+    assert!(err.to_string().contains("GitHub CLI exited with"), "{err}");
+
+    install_gh(0);
+    let mut tw = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+    let mut hdr = tar::Header::new_gnu();
+    hdr.set_size(7);
+    hdr.set_mode(0o755);
+    tw.append_data(&mut hdr, "nokey", &b"new-bin"[..]).unwrap();
+    let archive = tw.into_inner().unwrap().finish().unwrap();
+    let base = raw_server(signed_routes(&name, &archive)).await;
+    let rel = release(&base, &name, true);
+
+    let bin = client.download(&rel, "linux", "amd64").await.unwrap();
+    assert_eq!(bin, b"new-bin");
+    assert_eq!(std::fs::read(dir.join("archive")).unwrap(), archive);
+    let args = std::fs::read_to_string(dir.join("args")).unwrap();
+    let args: Vec<&str> = args.lines().collect();
+    assert_eq!(
+        args[..args.len() - 1],
+        [
+            "attestation",
+            "verify",
+            "--hostname=github.com",
+            "--repo",
+            "nokey-ai/nokey",
+            "--signer-workflow",
+            "nokey-ai/nokey/.github/workflows/release.yml",
+            "--source-ref",
+            "refs/tags/v1.2.3",
+            "--",
+        ]
+    );
+}
+
+#[tokio::test]
 async fn latest_rejects_malformed_json() {
     let routes = BTreeMap::from([(
         "/repos/nokey-ai/nokey/releases/latest".to_string(),

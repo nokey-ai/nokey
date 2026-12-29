@@ -127,12 +127,8 @@ values. To run the checks above on a cask install, point them at
 `nokey update` checks the downloaded archive against the release's
 `checksums.txt`. On macOS it also refuses the new binary unless
 `codesign --verify --strict` accepts it against the Developer ID requirement
-above, which a swapped release asset cannot meet. It does not check build
-provenance.
-
-### Not yet covered
-
-The Linux and Windows archives have checksums and build provenance only:
-the binaries are not code-signed, and `nokey update` on those platforms
-checks only `checksums.txt`. Signing `checksums.txt` with minisign is planned
-but not done.
+above. On Linux and Windows it requires a GitHub build provenance attestation
+for the exact archive from this repository's release workflow and release tag.
+It uses the GitHub CLI (`gh`), which must be installed on a trusted PATH and
+authenticated with github.com. If the check fails or the verifier is unavailable,
+the binary is left in place. `--force` still requires verification.

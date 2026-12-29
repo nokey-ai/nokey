@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use base64::Engine as _;
 use bytes::Bytes;
-use http::header::{CONTENT_TYPE, HOST, PROXY_AUTHENTICATE, PROXY_AUTHORIZATION};
+use http::header::{ACCEPT_ENCODING, CONTENT_TYPE, HOST, PROXY_AUTHENTICATE, PROXY_AUTHORIZATION};
 use http::{Method, Request, Response, StatusCode, Uri};
 use http_body_util::combinators::BoxBody as HttpBoxBody;
 use http_body_util::{BodyExt, Empty, Full};
@@ -35,7 +35,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::ca::{LeafCert, ProxyCa};
 use crate::error::ProxyError;
-use crate::rules::{collect_secret_names, match_rules, resolve_headers, scope_rules};
+use crate::rules::{collect_secret_names, match_rules, resolve_headers_with, scope_rules};
 
 /// Bounds how long a `CONNECT` client may take to complete the TLS handshake
 /// (or upstream dial) after the tunnel is requested.
@@ -1230,11 +1230,16 @@ async fn handle_mitm_request(
 
     let secret_names = collect_secret_names(&matched);
 
+    let mut credential_values = Vec::new();
     let resolved_headers = {
         let mut pairs = Vec::new();
         let mut err_msg = None;
         for rule in &matched {
-            match resolve_headers(rule, &ruleset.secrets) {
+            match resolve_headers_with(rule, &ruleset.secrets, |secret| {
+                if !secret.is_empty() && !credential_values.contains(&secret) {
+                    credential_values.push(secret);
+                }
+            }) {
                 Ok(map) => pairs.extend(map),
                 Err(e) => {
                     err_msg = Some(e.to_string());
@@ -1258,6 +1263,10 @@ async fn handle_mitm_request(
         }
     };
 
+    if !credential_values.is_empty() {
+        req.headers_mut()
+            .insert(ACCEPT_ENCODING, http::HeaderValue::from_static("identity"));
+    }
     for (k, v) in pairs {
         let Ok(name) = http::header::HeaderName::from_bytes(k.as_bytes()) else {
             let msg = format!("invalid header name {k:?}");
@@ -1288,6 +1297,19 @@ async fn handle_mitm_request(
 
     match res {
         Ok(resp) => {
+            let credentials = credential_values
+                .into_iter()
+                .map(|value| Zeroizing::new(value.to_owned()))
+                .collect();
+            let resp = match crate::response::guard(resp, credentials) {
+                Ok(resp) => resp,
+                Err(msg) => {
+                    inner
+                        .audit("proxy:https:blocked", host, &secret_names, false, msg)
+                        .await;
+                    return text_response(StatusCode::BAD_GATEWAY, msg);
+                }
+            };
             inner
                 .audit("proxy:https", host, &secret_names, true, "")
                 .await;

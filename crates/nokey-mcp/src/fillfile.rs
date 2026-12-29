@@ -21,12 +21,27 @@ pub fn read_template(path: &str) -> Result<Vec<u8>, String> {
     if path.replace('\\', "/").split('/').any(|s| s == "..") {
         return Err("the path must not contain '..' (path traversal)".to_string());
     }
-    // Checked before opening, because opening a FIFO would block.
+    // Reject special files before opening them. The path can change between
+    // this check and open, so use nonblocking open and check the descriptor too.
     let is_file = |m: std::fs::Metadata| m.is_file();
     if !std::fs::metadata(path).map(is_file).unwrap_or(false) {
         return Err("it is not an existing regular file".to_string());
     }
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let opened = {
+        use rustix::fs::{Mode, OFlags, open};
+
+        open(
+            path,
+            OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map(std::fs::File::from)
+        .map_err(std::io::Error::from)
+    };
+    #[cfg(not(unix))]
+    let opened = std::fs::File::open(path);
+    let file = opened.map_err(|e| e.to_string())?;
     if !file.metadata().map(is_file).unwrap_or(false) {
         return Err("it is not an existing regular file".to_string());
     }

@@ -88,9 +88,17 @@ pub fn resolve_headers(
     rule: &ProxyRule,
     secrets: &BTreeMap<String, Zeroizing<String>>,
 ) -> Result<BTreeMap<String, Zeroizing<String>>, ProxyError> {
+    resolve_headers_with(rule, secrets, |_| {})
+}
+
+pub(crate) fn resolve_headers_with<'a>(
+    rule: &ProxyRule,
+    secrets: &'a BTreeMap<String, Zeroizing<String>>,
+    mut on_secret: impl FnMut(&'a str),
+) -> Result<BTreeMap<String, Zeroizing<String>>, ProxyError> {
     let mut resolved = BTreeMap::new();
     for (name, tmpl) in &rule.headers {
-        let val = resolve_template(tmpl, secrets)
+        let val = resolve_template_with(tmpl, secrets, &mut on_secret)
             .map_err(|e| ProxyError::Rules(format!("header {name:?}: {e}")))?;
         resolved.insert(name.clone(), val);
     }
@@ -106,6 +114,14 @@ pub fn resolve_headers(
 pub fn resolve_template(
     tmpl: &str,
     secrets: &BTreeMap<String, Zeroizing<String>>,
+) -> Result<Zeroizing<String>, ProxyError> {
+    resolve_template_with(tmpl, secrets, &mut |_| {})
+}
+
+fn resolve_template_with<'a>(
+    tmpl: &str,
+    secrets: &'a BTreeMap<String, Zeroizing<String>>,
+    on_secret: &mut impl FnMut(&'a str),
 ) -> Result<Zeroizing<String>, ProxyError> {
     let bytes = tmpl.as_bytes();
     let mut out = Zeroizing::new(String::with_capacity(tmpl.len()));
@@ -138,6 +154,7 @@ pub fn resolve_template(
             let val = secrets
                 .get(name)
                 .ok_or_else(|| ProxyError::Rules(format!("secret {name:?} not found")))?;
+            on_secret(val.as_str());
             out.push_str(val.as_str());
             i = j;
         } else {
