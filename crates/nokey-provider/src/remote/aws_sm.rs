@@ -272,9 +272,13 @@ impl SecretProvider for AwsSmProvider {
     }
 
     /// Without `ForceDeleteWithoutRecovery` AWS keeps the name reserved for
-    /// 7 to 30 days, so a later `set` of the same name would fail.
+    /// 7 to 30 days, so a later `set` of the same name would fail. A forced
+    /// delete succeeds for a secret that does not exist, so the provider asks
+    /// first to keep the `NotFound` contract.
     async fn delete_raw(&self, namespace: Option<&str>, key: &str) -> Result<(), ProviderError> {
         let id = self.secret_id(namespace, key)?;
+        let body = to_json_zeroizing(&serde_json::json!({ "SecretId": id }))?;
+        self.call("DescribeSecret", body, key, false).await?;
         let body = to_json_zeroizing(
             &serde_json::json!({ "SecretId": id, "ForceDeleteWithoutRecovery": true }),
         )?;

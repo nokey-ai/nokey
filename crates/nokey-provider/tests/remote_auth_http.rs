@@ -112,6 +112,21 @@ fn classify_includes_server_messages_joined_and_flattened() {
     assert!(!m.contains('\n'));
 }
 
+/// Errors are printed on a terminal, where an escape sequence could rewrite
+/// what nokey shows.
+#[test]
+fn classify_removes_control_characters_from_server_messages() {
+    let err = classify(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        &errs(&["a\u{1b}[2Jb\rc\u{9b}d\te"]),
+        op(false),
+    );
+    let ProviderError::Unavailable(m) = err else {
+        panic!("unexpected {err:?}")
+    };
+    assert_eq!(m, "GET app/db: HTTP 500: a [2Jb c d e");
+}
+
 #[test]
 fn classify_without_messages_reports_only_status() {
     let err = classify(StatusCode::INTERNAL_SERVER_ERROR, &[], op(false));
@@ -222,6 +237,28 @@ async fn send_returns_error_statuses_unclassified() {
 }
 
 #[tokio::test]
+async fn send_blanks_an_echoed_credential_in_an_error_body_only() {
+    let server = MockServer::start().await;
+    for (route, status) in [("/v1/bad", 400), ("/v1/ok", 200)] {
+        Mock::given(path(route))
+            .respond_with(ResponseTemplate::new(status).set_body_string(format!("<{SECRET}>")))
+            .mount(&server)
+            .await;
+    }
+    let body = async |route| {
+        let request = Request::new(Method::GET, route).header("x-vault-token", SECRET);
+        let reply = client(&server.uri()).send(request).await.unwrap();
+        String::from_utf8(reply.body.to_vec()).unwrap()
+    };
+    assert_eq!(
+        body("/v1/bad").await,
+        format!("<{}>", "*".repeat(SECRET.len()))
+    );
+    // A renewal answers with the same token, which the caller needs.
+    assert_eq!(body("/v1/ok").await, format!("<{SECRET}>"));
+}
+
+#[tokio::test]
 async fn send_rejects_header_values_that_are_not_valid_http() {
     // No server needed: the header is refused before any connection.
     let err = client("http://127.0.0.1:9")
@@ -320,6 +357,18 @@ async fn send_reads_chunked_body_larger_than_initial_buffer() {
         .unwrap();
     assert_eq!(reply.status, StatusCode::OK);
     assert_eq!(&reply.body[..], &expected[..]);
+}
+
+/// The header is the server's claim, not a size to allocate.
+#[tokio::test]
+async fn send_survives_an_absurd_content_length() {
+    let resp = b"HTTP/1.1 200 OK\r\ncontent-length: 9999999999999999999\r\n\r\nshort".to_vec();
+    let base = raw_server(resp).await;
+    let err = client(&base)
+        .send(Request::new(Method::GET, "/v1/x"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ProviderError::Unavailable(_)), "{err:?}");
 }
 
 #[tokio::test]

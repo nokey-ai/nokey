@@ -518,7 +518,18 @@ impl Respond for FakeAws {
             }
             "DeleteSecret" => {
                 let id = body["SecretId"].as_str().unwrap_or("");
+                // From the API reference: "If you forcibly delete an already
+                // deleted or nonexistent secret, the operation does not
+                // return ResourceNotFoundException."
+                let forced = body["ForceDeleteWithoutRecovery"] == true;
                 match db.remove(id) {
+                    None if !forced => aws_err("ResourceNotFoundException"),
+                    _ => ResponseTemplate::new(200).set_body_json(json!({"Name": id})),
+                }
+            }
+            "DescribeSecret" => {
+                let id = body["SecretId"].as_str().unwrap_or("");
+                match db.get(id) {
                     Some(_) => ResponseTemplate::new(200).set_body_json(json!({"Name": id})),
                     None => aws_err("ResourceNotFoundException"),
                 }

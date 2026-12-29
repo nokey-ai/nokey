@@ -110,6 +110,34 @@ pub async fn suite(p: &dyn SecretProvider) {
     let err = p.delete_raw(None, "EMPTY_ONE").await.unwrap_err();
     assert!(err.is_not_found(), "{tag}: delete missing -> {err:?}");
 
+    // A deleted name is free again at once.
+    p.set_raw(None, "EMPTY_ONE", b"again", None).await.unwrap();
+    assert_eq!(
+        p.get_raw(None, "EMPTY_ONE").await.unwrap().as_slice(),
+        b"again",
+        "{tag}"
+    );
+    p.delete_raw(None, "EMPTY_ONE").await.unwrap();
+
+    // A value longer than one read, with spaces at the ends that must survive.
+    let long = format!("  {}\n ", "x".repeat(32 * 1024));
+    p.set_raw(None, "LONG", long.as_bytes(), None)
+        .await
+        .unwrap();
+    assert!(
+        p.get_raw(None, "LONG").await.unwrap().as_slice() == long.as_bytes(),
+        "{tag}: long value changed"
+    );
+    p.delete_raw(None, "LONG").await.unwrap();
+
+    // No names is no secrets, and an empty namespace is the default one.
+    assert!(p.get_many_raw(None, &[]).await.unwrap().is_empty(), "{tag}");
+    assert_eq!(
+        p.get_raw(Some(""), "API_KEY").await.unwrap().as_slice(),
+        b"second",
+        "{tag}"
+    );
+
     // Namespaces isolate both values and listings.
     if caps.supports_namespaces {
         p.set_raw(Some(NS), "API_KEY", b"in-ns", None)

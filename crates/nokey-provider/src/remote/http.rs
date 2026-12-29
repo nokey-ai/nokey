@@ -1,11 +1,12 @@
 //! Thin HTTP layer shared by remote providers.
 //!
-//! Five rules live here so that no provider can forget them:
+//! Six rules live here so that no provider can forget them:
 //! - redirects are never followed (a standby or a hostile proxy must not
 //!   receive the token on another host);
 //! - a cleartext request never goes through a proxy;
 //! - a client given a certificate authority trusts no other;
 //! - request and response bodies stay in zeroizing buffers;
+//! - an error body never repeats the credential the request carried;
 //! - an HTTP status becomes a [`ProviderError`] in exactly one place.
 
 use std::time::Duration;
@@ -65,7 +66,8 @@ impl std::fmt::Debug for Reply {
     }
 }
 
-/// Header names whose values must never appear in `Debug` output.
+/// Header names whose values must never appear in `Debug` output or in an
+/// error.
 const SENSITIVE_HEADERS: &[&str] = &["x-vault-token", "authorization", "x-amz-security-token"];
 
 #[derive(Debug, Clone)]
@@ -163,7 +165,14 @@ impl HttpClient {
                 req.method, req.path
             )));
         }
-        let body = read_body(resp).await?;
+        let mut body = read_body(resp).await?;
+        if !status.is_success() {
+            for (name, value) in &req.headers {
+                if SENSITIVE_HEADERS.contains(name) {
+                    blank(&mut body, value.as_bytes());
+                }
+            }
+        }
         Ok(Reply { status, body })
     }
 }
@@ -177,6 +186,10 @@ impl AsRef<[u8]> for ZeroizingOwner {
     }
 }
 
+/// Most bytes to allocate on the word of a `Content-Length` header. A longer
+/// body still arrives whole.
+const MAX_PREALLOC: usize = 64 * 1024;
+
 /// Copies the response into a zeroizing buffer, chunk by chunk. The buffer
 /// never reallocates without wiping the old allocation.
 ///
@@ -185,7 +198,7 @@ impl AsRef<[u8]> for ZeroizingOwner {
 /// chunks are not wiped here: only nokey's own copy is.
 async fn read_body(mut resp: reqwest::Response) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
     let hint = usize::try_from(resp.content_length().unwrap_or(0)).unwrap_or(0);
-    let mut out = Zeroizing::new(Vec::with_capacity(hint.max(256)));
+    let mut out = Zeroizing::new(Vec::with_capacity(hint.clamp(256, MAX_PREALLOC)));
     loop {
         let chunk = resp.chunk().await.map_err(|e| {
             ProviderError::Unavailable(format!("reading response: {}", e.without_url()))
@@ -202,6 +215,30 @@ async fn read_body(mut resp: reqwest::Response) -> Result<Zeroizing<Vec<u8>>, Pr
         }
     }
     Ok(out)
+}
+
+/// Overwrites every occurrence of `secret` in `body` with `*`.
+fn blank(body: &mut [u8], secret: &[u8]) {
+    if secret.is_empty() {
+        return;
+    }
+    let mut at = 0;
+    while let Some(found) = body.get_mut(at..at + secret.len()) {
+        if found == secret {
+            found.fill(b'*');
+        }
+        at += 1;
+    }
+}
+
+/// The server's messages as text for an error: one line, and no control
+/// character, which a terminal could act on.
+pub(crate) fn one_line(errors: &[String]) -> String {
+    errors
+        .join("; ")
+        .replace(char::is_control, " ")
+        .trim()
+        .to_string()
 }
 
 /// What a request did, for error messages. Never includes values.
@@ -226,7 +263,7 @@ pub fn classify(status: StatusCode, errors: &[String], op: Op<'_>) -> ProviderEr
             op.method,
             op.target,
             status.as_u16(),
-            errors.join("; ").replace('\n', " ").trim()
+            one_line(errors)
         )
     };
     let says = |needle: &str| errors.iter().any(|e| e.contains(needle));

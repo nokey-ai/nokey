@@ -167,6 +167,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the `remote-vault` feature, a request to an `http://` server no longer
   goes through the proxy in `HTTP_PROXY` or `ALL_PROXY`, which would have seen
   the token in cleartext.
+- With a `remote:` block, nokey removes the server token and control characters
+  from the server's message before it shows an error. A server or proxy that
+  repeats the request in its answer could put the token on your terminal.
+- With a `remote:` block, listing secrets fails when the server has no such
+  mount or namespace, or when `kv_version: 1` is set for a KV v2 mount. It used
+  to report that no secrets are stored.
+- Listing secrets on an OpenBao server no longer fails when another tool stored
+  an entry with a character such as `+` or `&` in its name at the end of a page.
 
 ### Security
 - On macOS, nokey now checks that it wrote the policy approval, the PIN, the
