@@ -532,3 +532,30 @@ async fn paged_listing_survives_entries_nokey_cannot_name() {
         );
     }
 }
+
+/// Every request carries the token, also the ones without a body. A server or
+/// proxy that repeats the request in its error must not put the token there.
+#[tokio::test]
+async fn an_echoed_token_never_reaches_an_error() {
+    let (server, fake, root) = support::fake_vault().await;
+    let p = provider(&server.uri(), token(&root), |_| {});
+    p.set_raw(None, "API_KEY", b"v", None).await.unwrap();
+    let keys = ["API_KEY".to_string(), "OTHER".to_string()];
+    for status in [400, 403, 404, 405, 429, 500, 503] {
+        let echo = format!(r#"{{"errors":["bad request: X-Vault-Token: {root}, sealed"]}}"#);
+        fake.state.lock().unwrap().fault = Fault::Status(status, echo);
+        for (operation, err) in [
+            ("get", p.get_raw(None, "API_KEY").await.unwrap_err()),
+            ("get_many", p.get_many_raw(None, &keys).await.unwrap_err()),
+            ("list", p.list_keys(None).await.unwrap_err()),
+            (
+                "set",
+                p.set_raw(None, "API_KEY", b"v", None).await.unwrap_err(),
+            ),
+            ("delete", p.delete_raw(None, "API_KEY").await.unwrap_err()),
+        ] {
+            let shown = format!("{err} {err:?}");
+            assert!(!shown.contains(&root), "{status} on {operation}: {shown}");
+        }
+    }
+}
