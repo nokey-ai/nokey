@@ -202,6 +202,22 @@ impl MacOsProvider {
         Arc::new(move || provider.unlock_if_needed_for_read())
     }
 
+    /// Reports whether the keychain nokey reads exists and is locked. Never
+    /// prompts. A keychain whose state can't be read counts as not locked, so
+    /// that a read still reports the error.
+    #[must_use]
+    pub fn is_locked(&self) -> bool {
+        let path = match &self.keychain_path {
+            Some(path) => path.clone(),
+            None => match login_keychain_path() {
+                Some(path) => PathBuf::from(path),
+                None => return false,
+            },
+        };
+        let status = settings::keychain_status_info(&path);
+        status.exists && !status.unlocked
+    }
+
     /// Builds a one-time trust-build + Developer ID handover hook suitable for
     /// `KeyringStore::with_trust_build_hook`. Returns `None` for login-keychain
     /// providers.

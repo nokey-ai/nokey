@@ -20,6 +20,7 @@ pub const MIGRATED_TO_DEDICATED_KEY: &str = "__nokey_migrated_to_dedicated__";
 
 type TrustBuildHook = Arc<dyn Fn() + Send + Sync>;
 type UnlockHook = Arc<dyn Fn() -> Result<(), ProviderError> + Send + Sync>;
+type LockCheck = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// High-level secret and trust-anchor store coordinating a [`SecretProvider`]
 /// (user-facing secrets) and a [`LocalTrustStore`] (strictly local `__nokey_*`
@@ -39,6 +40,7 @@ pub struct KeyringStore {
     namespace: Option<String>,
     cache: RwLock<BTreeMap<String, Zeroizing<Vec<u8>>>>,
     unlock_hook: Option<UnlockHook>,
+    lock_check: Option<LockCheck>,
     trust_build_hook: Option<TrustBuildHook>,
     trust_build_once: Once,
 }
@@ -64,6 +66,7 @@ impl KeyringStore {
             namespace: None,
             cache: RwLock::new(BTreeMap::new()),
             unlock_hook: None,
+            lock_check: None,
             trust_build_hook: None,
             trust_build_once: Once::new(),
         }
@@ -95,6 +98,7 @@ impl KeyringStore {
         let mut local = Self::new(self.replaced.clone()?, self.trust.clone());
         local.namespace.clone_from(&self.namespace);
         local.unlock_hook.clone_from(&self.unlock_hook);
+        local.lock_check.clone_from(&self.lock_check);
         local.trust_build_hook.clone_from(&self.trust_build_hook);
         Some(local)
     }
@@ -122,6 +126,21 @@ impl KeyringStore {
     pub fn with_unlock_hook(mut self, hook: UnlockHook) -> Self {
         self.unlock_hook = Some(hook);
         self
+    }
+
+    /// Attaches the check behind [`Self::is_locked`]. It must never prompt.
+    #[must_use]
+    pub fn with_lock_check(mut self, check: LockCheck) -> Self {
+        self.lock_check = Some(check);
+        self
+    }
+
+    /// Reports whether the local backend is locked, so that reading from it
+    /// would ask the person at the machine. Never prompts. Always `false` for
+    /// a backend that can't tell.
+    #[must_use]
+    pub fn is_locked(&self) -> bool {
+        self.lock_check.as_ref().is_some_and(|check| check())
     }
 
     /// Returns capabilities of the underlying user-secret provider.
