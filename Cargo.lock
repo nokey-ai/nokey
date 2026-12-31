@@ -1709,7 +1709,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-cli"
-version = "0.15.0-rc2"
+version = "0.15.0-rc3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1742,7 +1742,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-core"
-version = "0.15.0-rc2"
+version = "0.15.0-rc3"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -1768,7 +1768,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-exec"
-version = "0.15.0-rc2"
+version = "0.15.0-rc3"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -1784,14 +1784,14 @@ dependencies = [
 
 [[package]]
 name = "nokey-macos-sys"
-version = "0.15.0-rc2"
+version = "0.15.0-rc3"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "nokey-mcp"
-version = "0.15.0-rc2"
+version = "0.15.0-rc3"
 dependencies = [
  "async-trait",
  "hex",
@@ -1812,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-provider"
-version = "0.15.0-rc2"
+version = "0.15.0-rc3"
 dependencies = [
  "aes-gcm",
  "aes-kw",
@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-proxy"
-version = "0.15.0-rc2"
+version = "0.15.0-rc3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1876,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "nokey-update"
-version = "0.15.0-rc2"
+version = "0.15.0-rc3"
 dependencies = [
  "flate2",
  "hex",
