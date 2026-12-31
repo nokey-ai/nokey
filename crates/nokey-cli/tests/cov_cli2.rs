@@ -202,6 +202,9 @@ struct State {
     orphan_err: Option<String>,
     orphan_deletes: usize,
     existing_files: Vec<PathBuf>,
+    /// The keyring is locked, so reading it prompts.
+    locked: bool,
+    unlock_prompts: usize,
 }
 
 struct Harness {
@@ -372,6 +375,17 @@ impl Harness {
             } else {
                 KeyringStore::with_shared(login.clone())
             };
+            let (check, unlock) = (s.clone(), s.clone());
+            let store = store
+                .with_lock_check(Arc::new(move || check.lock().unwrap().locked))
+                .with_unlock_hook(Arc::new(move || {
+                    let mut g = unlock.lock().unwrap();
+                    if g.locked {
+                        g.unlock_prompts += 1;
+                        return Err(ProviderError::Cancelled("user cancel".to_string()));
+                    }
+                    Ok(())
+                }));
             Ok((store, handle))
         });
 
@@ -2275,6 +2289,64 @@ fn running_proxy_reloads_only_an_approved_readable_policy() {
     let blocked = count("proxy:reload:blocked", false);
     assert!((2..=3).contains(&blocked), "{ops:?}");
     assert_eq!(count("proxy:reload", true), 1, "{ops:?}");
+}
+
+/// A background reload never asks anyone to unlock the keyring. It warns once,
+/// keeps what it has, and catches up after the keyring is unlocked.
+#[test]
+fn running_proxy_does_not_prompt_while_the_keyring_is_locked() {
+    use std::time::{Duration, Instant};
+
+    use nokey_cli::commands::proxy::{ProxyStartArgs, ReloadEvery, run_start_reloading};
+
+    let h = Harness::new();
+    h.write_config("audit:\n  enabled: true\n");
+    h.write_and_approve_policy(PROXY_POLICY);
+    h.set_secret("API_KEY", "secret-val");
+
+    let mut deps = h.deps();
+    let app = h.app(&mut deps);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let srv = std::thread::spawn(move || {
+        let args = ProxyStartArgs {
+            addr: "127.0.0.1:0".to_string(),
+        };
+        let every = ReloadEvery {
+            policy: Duration::from_millis(20),
+            secrets: Duration::from_millis(60),
+        };
+        run_start_reloading(&app, &args, &mut deps, Some(rx), every)
+    });
+    let wait_for = |what: &str, buf: &SharedBuf, needle: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !buf.text().contains(needle) {
+            assert!(Instant::now() < deadline, "{what}: {}", buf.text());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait_for("proxy did not start", &h.stdout, "Press Ctrl+C to stop");
+
+    // Both reasons to reload: the secrets are due, and the policy changes.
+    h.st().locked = true;
+    h.rt.block_on(h.store().delete("API_KEY")).unwrap();
+    h.write_and_approve_policy(&format!("{PROXY_POLICY}# edited\n"));
+    wait_for(
+        "no warning",
+        &h.stderr,
+        "still using the last approved rules",
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(h.st().unlock_prompts, 0, "{}", h.stderr.text());
+    assert_eq!(h.stderr.text().matches("Warning:").count(), 1);
+    assert!(!h.stdout.text().contains("Reloaded policies.yaml"));
+
+    h.st().locked = false;
+    wait_for("not reloaded", &h.stdout, "Reloaded policies.yaml");
+    wait_for("no warning", &h.stderr, "secret(s) API_KEY not found");
+
+    tx.send(()).unwrap();
+    srv.join().unwrap().unwrap();
+    assert_eq!(h.st().unlock_prompts, 0);
 }
 
 /// `to-dedicated` and `from-dedicated` re-read each written secret from the

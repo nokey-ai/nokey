@@ -386,7 +386,9 @@ fn open_macos(
             password_prompt: Some(Arc::new(MacOsPassphrasePrompt)),
         })?);
 
-        let mut store = KeyringStore::with_shared(provider.clone());
+        let lock_check = provider.clone();
+        let mut store = KeyringStore::with_shared(provider.clone())
+            .with_lock_check(Arc::new(move || lock_check.is_locked()));
         if dedicated && let Some(hook) = provider.trust_build_hook() {
             store = store
                 .with_unlock_hook(provider.unlock_hook())
