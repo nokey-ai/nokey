@@ -65,7 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   secrets again every minute, without closing connections. A removed rule or a
   deleted secret stops being injected. A `policies.yaml` that is not approved
   or can't be read changes nothing: the proxy keeps the last approved rules,
-  warns, and logs `proxy:reload:blocked`.
+  warns, and logs `proxy:reload:blocked`. While the macOS keychain is locked,
+  the proxy keeps what it has instead of asking you to unlock it.
 - The `remote` block takes `ca_cert`, the path of a PEM file with the
   certificate of a private CA, for a Vault or OpenBao server whose certificate
   does not chain to a public one. nokey then trusts only that CA. `nokey config

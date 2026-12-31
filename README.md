@@ -999,7 +999,11 @@ Proxy rules never prompt. `approval: always` is rejected when the policy loads, 
 - **Rules.** Edit `policies.yaml` and run `nokey policy approve`. The proxy notices within a few seconds, prints `Reloaded policies.yaml`, and uses the new rules for every later request, also on connections that are already open. No connection is closed. A rule you removed stops injecting at once.
 - **Secrets.** The proxy reads the secrets its rules name again every minute, and whenever it reloads the rules, so a value changed with `nokey set` is picked up without a restart. A secret you deleted is dropped, and requests that need it get `502` instead of the old value.
 
-The proxy never applies a `policies.yaml` that is not approved or can't be read. It keeps the last approved rules, prints a warning and records `proxy:reload:blocked` in the audit log, where it is flagged like a blocked request. The same happens when the keyring can't be read. Approving the policy already asks for Touch ID, the login password or your PIN, so the proxy does not ask again when a reload adds a secret.
+The proxy never applies a `policies.yaml` that is not approved or can't be read. It keeps the last approved rules, prints a warning and records `proxy:reload:blocked` in the audit log, where it is flagged like a blocked request. The same happens when the keyring can't be read.
+
+While the macOS keychain is locked, for example after the Mac slept, the proxy doesn't ask you to unlock it. It warns once and keeps the rules and secrets it has, so a secret you delete or change in that time stays in use until the keychain is unlocked. It then catches up within a few seconds. To stop using a secret at once, stop the proxy.
+
+Approving the policy already asks for Touch ID, the login password or your PIN, so the proxy does not ask again when a reload adds a secret.
 
 If the new rules name a host the proxy CA can't sign for, nokey makes a new CA, as it does at startup. Programs that are already running keep the old certificate and fail the TLS handshake until you restart them.
 

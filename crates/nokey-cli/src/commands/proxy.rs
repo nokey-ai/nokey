@@ -33,7 +33,7 @@ pub struct ProxyArgs {
 pub enum ProxyCommands {
     /// Start the proxy server (foreground)
     #[command(
-        long_about = "Start the local HTTP/HTTPS proxy server. The proxy injects secrets into\nrequest headers based on proxy rules defined in ~/.config/nokey/policies.yaml.\n\nSecrets are held in memory. While it runs, the proxy picks up a newly approved\npolicies.yaml within seconds and reads the secrets again every minute. A\npolicies.yaml that is not approved or cannot be read changes nothing. The\nproxy listens on localhost only.\n\nExample policies.yaml proxy section:\n  proxy:\n    rules:\n      - hosts: [\"api.openai.com\"]\n        headers:\n          Authorization: \"Bearer $OPENAI_API_KEY\"\n      - hosts: [\"*.example.com\"]\n        headers:\n          x-api-key: \"$EXAMPLE_API_KEY\"\n        approval: never\n      - hosts: [\"api.github.com\"]\n        headers:\n          Authorization: \"token $GITHUB_TOKEN\"\n        methods: [GET]\n        paths: [\"/repos/**\"]\n\nA rule with methods or paths injects only for those requests. Any other\nrequest to its hosts is refused."
+        long_about = "Start the local HTTP/HTTPS proxy server. The proxy injects secrets into\nrequest headers based on proxy rules defined in ~/.config/nokey/policies.yaml.\n\nSecrets are held in memory. While it runs, the proxy picks up a newly approved\npolicies.yaml within seconds and reads the secrets again every minute. A\npolicies.yaml that is not approved or cannot be read changes nothing. While\nthe keyring is locked, the proxy keeps what it has and does not prompt. It\nlistens on localhost only.\n\nExample policies.yaml proxy section:\n  proxy:\n    rules:\n      - hosts: [\"api.openai.com\"]\n        headers:\n          Authorization: \"Bearer $OPENAI_API_KEY\"\n      - hosts: [\"*.example.com\"]\n        headers:\n          x-api-key: \"$EXAMPLE_API_KEY\"\n        approval: never\n      - hosts: [\"api.github.com\"]\n        headers:\n          Authorization: \"token $GITHUB_TOKEN\"\n        methods: [GET]\n        paths: [\"/repos/**\"]\n\nA rule with methods or paths injects only for those requests. Any other\nrequest to its hosts is refused."
     )]
     Start(ProxyStartArgs),
 
@@ -83,6 +83,9 @@ impl Default for ReloadEvery {
         }
     }
 }
+
+/// Warning of a running proxy whose keyring got locked.
+const KEYRING_LOCKED: &str = "the keyring is locked; still using the last approved rules and the secrets read before, until it is unlocked";
 
 /// Adapts [`KeyringStore`] internal entries for [`CaKeyStore`], keeping the proxy
 /// CA private key in `__nokey_proxy_ca_key__` (invisible to `nokey list`).
@@ -369,6 +372,22 @@ pub fn run_start_reloading(
             }
             let mut policy_changed = policy_digest(&config_dir) != active_digest;
             if !policy_changed && Instant::now() < secrets_due {
+                continue;
+            }
+            // Nobody asked for this read, so it must not prompt. The reload
+            // stays due and runs soon after the keyring is unlocked.
+            let locked = {
+                let store = Arc::clone(&store);
+                tokio::task::spawn_blocking(move || store.is_locked())
+                    .await
+                    .unwrap_or(false)
+            };
+            if locked {
+                secrets_due = Instant::now();
+                if last_warning != KEYRING_LOCKED {
+                    let _ = writeln!(deps.stderr, "Warning: proxy: {KEYRING_LOCKED}");
+                    last_warning = KEYRING_LOCKED.to_string();
+                }
                 continue;
             }
             secrets_due = Instant::now() + every.secrets;
