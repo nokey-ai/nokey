@@ -542,13 +542,15 @@ impl AuditContext {
         match copy {
             AuditCopy::None => Ok(()),
             AuditCopy::Syslog => {
-                let line = syslog::line(entry, head).map_err(|e| AuditError::Json {
+                let message = syslog::message(entry, head).map_err(|e| AuditError::Json {
                     context: "failed to serialize audit copy",
                     source: e,
                 })?;
-                syslog::send(self.syslog_socket.as_deref(), &line).map_err(|e| AuditError::Copy {
-                    destination: copy.as_str(),
-                    source: e,
+                syslog::send(self.syslog_socket.as_deref(), &message).map_err(|e| {
+                    AuditError::Copy {
+                        destination: copy.as_str(),
+                        source: e,
+                    }
                 })
             }
         }
@@ -2532,6 +2534,68 @@ mod tests {
             assert!(sock.recv(&mut [0u8; 16]).is_err());
             assert!(ctx.check_copy(AuditCopy::None).is_ok());
             assert!(ctx.check_copy(AuditCopy::Syslog).is_ok());
+        }
+
+        /// Reads the copies back from the real log: macOS accepts messages on
+        /// its syslog socket and drops them, so a send that works proves nothing.
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn copies_reach_the_macos_system_log_whole() {
+            let marker = format!(
+                "NOKEY_TEST_{}_{}",
+                std::process::id(),
+                Utc::now().timestamp_micros()
+            );
+            let mut short = entry_at("x", Utc::now());
+            short.secret_names = vec![format!("{marker}_SHORT")];
+            // Exactly as long as a message gets.
+            let mut long = entry_at("x", Utc::now());
+            long.secret_names = vec![format!("{marker}_LONG_")];
+            let sent = syslog::message(&long, &ChainHead::default()).unwrap();
+            let room = syslog::MAX_MESSAGE_BYTES - sent.json.len();
+            long.secret_names[0].push_str(&"x".repeat(room));
+
+            let ctx = AuditContext::default();
+            for entry in [&short, &long] {
+                ctx.send_copy(AuditCopy::Syslog, entry, &ChainHead::default())
+                    .unwrap();
+            }
+
+            // `log` logs its own arguments, so look only at this process.
+            let predicate = format!(
+                "processIdentifier == {} AND eventMessage CONTAINS \"{marker}\"",
+                std::process::id()
+            );
+            let end = Instant::now() + Duration::from_secs(60);
+            let found = loop {
+                let out = std::process::Command::new("/usr/bin/log")
+                    .args(["show", "--last", "2m", "--style", "ndjson"])
+                    .args(["--predicate", &predicate])
+                    .output()
+                    .unwrap();
+                assert!(out.status.success(), "log show: {out:?}");
+                let found: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                    .filter_map(|event| {
+                        event["eventMessage"]
+                            .as_str()
+                            .map(|msg| serde_json::from_str(msg).expect(msg))
+                    })
+                    .collect();
+                if found.len() >= 2 || Instant::now() > end {
+                    break found;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            };
+            let names: Vec<_> = found.iter().map(|copy| &copy["secret_names"]).collect();
+            assert_eq!(
+                names,
+                [
+                    &serde_json::json!(short.secret_names),
+                    &serde_json::json!(long.secret_names)
+                ]
+            );
         }
 
         /// A logger that has stopped reading must not hold the command up.

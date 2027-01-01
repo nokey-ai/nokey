@@ -407,20 +407,31 @@ audit:
 
 Then run `nokey config approve` in a terminal. The copy works without it, but until you approve it an edit to `config.yaml` can turn it off again, and `nokey status` warns about that. Once approved, only another approval turns it off, and that approval is itself the last entry copied.
 
-nokey writes each copy to the local syslog socket (`/dev/log` on Linux, `/var/run/syslog` on macOS) under the name `nokey` and the facility `authpriv`. On Linux, read them with `journalctl -t nokey`, or in `/var/log/auth.log` or `/var/log/secure` if a syslog daemon writes those. On macOS, `syslogd` writes them to `/var/log/system.log` by default. Windows has no syslog, so `nokey config validate` and `nokey config approve` reject the setting there.
+On Linux, nokey writes each copy to the local syslog socket (`/dev/log`) under the name `nokey` and the facility `authpriv`. Read them with `journalctl -t nokey`, or in `/var/log/auth.log` or `/var/log/secure` if a syslog daemon writes those. Windows has no syslog, so `nokey config validate` and `nokey config approve` reject the setting there.
+
+On macOS, the copies go to the unified log. They are not in `/var/log/system.log`. Read them as an administrator:
+
+```bash
+log show --last 1d --style compact --predicate 'process BEGINSWITH "nokey" AND eventMessage CONTAINS "\"hmac\":"'
+```
+
+macOS deletes old entries to make room for new ones, so it may keep the copies for a shorter time than `retention_days`.
+
+On Linux, a copy looks like this. On macOS, the part before the `{` is different.
 
 ```
 Dec 25 10:30:15 host nokey[4242]: {"seq":17,"hmac":"9f2c…","timestamp":"2026-12-25T10:30:15.123456789Z","operation":"exec","success":true,"auth_method":"pin","user":"alice","secret_names":["OPENAI_API_KEY"]}
 ```
 
-The system log is plain text that administrators can read, so a copy holds less than the entry: the timestamp, operation, flag, success, authentication method, user and secret names. The command line and the error message stay in the encrypted log. `seq` is the entry's position in `audit.log` when it was written and `hmac` is its chain hash; for the newest entry they equal `count` and `hmac` in `chain_head.json`. An entry in the system log that `nokey audit list` doesn't show, and that is newer than `retention_days` and within `max_entries`, was removed from `audit.log`.
+The system log is plain text that administrators can read, so a copy holds less than the entry: the timestamp, operation, flag, success, authentication method, user and secret names. The command line and the error message stay in the encrypted log. If the secret names don't fit in one message (about 1,000 bytes on macOS, 2,000 on Linux), the copy gives their number instead. `seq` is the entry's position in `audit.log` when it was written and `hmac` is its chain hash; for the newest entry they equal `count` and `hmac` in `chain_head.json`. An entry in the system log that `nokey audit list` doesn't show, and that is newer than `retention_days` and within `max_entries`, was removed from `audit.log`.
 
 What the copy does and doesn't protect against:
 
-- A program running as you can't delete or change what journald or syslogd has stored, because root owns it.
-- It can write its own lines to the system log under the name `nokey`. journald records which program sent each line (`journalctl -t nokey -o verbose` shows `_EXE` and `_PID`); a plain syslog file doesn't.
+- A program running as you can't delete or change what the system's logger has stored, because root owns it.
+- It can write its own lines to the system log under the name `nokey`. journald records which program sent each line (`journalctl -t nokey -o verbose` shows `_EXE` and `_PID`); a plain syslog file doesn't. macOS records the name and process ID of the program.
 - It can run nokey where the socket can't be reached, for example in a sandbox. nokey then still runs the command and writes `audit.log`, and prints a warning that the copy failed, which only that program sees. `nokey status` checks that the socket is reachable for you.
 - If the logger is down or not reading, nokey waits at most a quarter of a second, warns, and carries on. `nokey audit clear` is the exception: it copies the clearing first and refuses to clear if that fails.
+- macOS doesn't report whether an entry was stored. There, nokey can't warn about a failed copy, and `nokey status` can't check for one. After turning the setting on, run the `log show` command above once to see that copies arrive.
 
 ### Example audit output
 

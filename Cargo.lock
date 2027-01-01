@@ -1750,6 +1750,7 @@ dependencies = [
  "crypto_secretbox",
  "hex",
  "hmac 0.13.0",
+ "nokey-macos-sys",
  "proptest",
  "rand 0.10.5",
  "regex",

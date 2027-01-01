@@ -1,7 +1,7 @@
-//! The copy of each audit entry that goes to the local syslog socket.
+//! The copy of each audit entry that goes to the system log.
 //!
 //! `audit.log` is in a directory any program running as the user can write
-//! to, so such a program can delete it. What journald or syslogd has received
+//! to, so such a program can delete it. What the system's logger has received
 //! is owned by root and it cannot. The copy is plain text that administrators
 //! can read, so it holds the names of secrets and no free text: the command
 //! line and the error message stay in the encrypted log.
@@ -9,14 +9,15 @@
 use std::io;
 use std::path::Path;
 
-use chrono::{DateTime, Local, Utc};
+#[cfg(unix)]
+use chrono::Local;
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::{AuditEntry, AuditFlag, ChainHead};
 
-/// Where the system logger listens.
-#[cfg(target_os = "macos")]
-const SOCKET: &str = "/var/run/syslog";
+/// Where the system logger listens. macOS has no usable socket: it accepts what
+/// is sent to `/var/run/syslog` and drops it, so there nokey calls syslog(3).
 #[cfg(all(unix, not(target_os = "macos")))]
 const SOCKET: &str = "/dev/log";
 
@@ -29,8 +30,13 @@ const FACILITY: u8 = 10;
 const SEVERITY_WARNING: u8 = 4;
 const SEVERITY_NOTICE: u8 = 5;
 
-/// Longest message sent. Loggers cut or drop longer ones.
-const MAX_MESSAGE_BYTES: usize = 2048;
+/// Longest message sent. Loggers cut or drop longer ones; macOS cuts after
+/// about 1020 bytes.
+pub(super) const MAX_MESSAGE_BYTES: usize = if cfg!(target_os = "macos") {
+    1000
+} else {
+    2048
+};
 
 /// The fields of an entry that are copied. A field added to [`AuditEntry`]
 /// is not sent until it is listed here.
@@ -50,9 +56,32 @@ struct Copy<'a> {
     secret_names: &'a [String],
 }
 
-/// Formats `entry` as one RFC 3164 line. The fields that show an entry is
-/// missing from `audit.log` come first, so they survive a logger's cut.
-pub(super) fn line(entry: &AuditEntry, head: &ChainHead) -> Result<String, serde_json::Error> {
+/// A copy ready to send.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(super) struct Message {
+    /// Syslog facility and severity.
+    priority: u8,
+    pid: i64,
+    pub(super) json: String,
+}
+
+#[cfg(unix)]
+impl Message {
+    /// The message as one RFC 3164 line.
+    fn line(&self) -> String {
+        format!(
+            "<{}>{} nokey[{}]: {}",
+            self.priority,
+            Local::now().format("%b %e %H:%M:%S"),
+            self.pid,
+            self.json
+        )
+    }
+}
+
+/// Builds the copy of `entry`. The fields that show an entry is missing from
+/// `audit.log` come first, so they survive a logger's cut.
+pub(super) fn message(entry: &AuditEntry, head: &ChainHead) -> Result<Message, serde_json::Error> {
     let flag = entry.flag();
     let mut copy = Copy {
         seq: head.count,
@@ -77,37 +106,48 @@ pub(super) fn line(entry: &AuditEntry, head: &ChainHead) -> Result<String, serde
     } else {
         SEVERITY_NOTICE
     };
-    Ok(format!(
-        "<{}>{} nokey[{}]: {json}",
-        FACILITY * 8 + severity,
-        Local::now().format("%b %e %H:%M:%S"),
-        entry.pid
-    ))
+    Ok(Message {
+        priority: FACILITY * 8 + severity,
+        pid: entry.pid,
+        json,
+    })
 }
 
-/// Sends `line` to the logger at `socket`, or at the system's own socket.
+/// Sends `message` to the logger at `socket`, or to the system's own.
 #[cfg(unix)]
-pub(super) fn send(socket: Option<&Path>, line: &str) -> io::Result<()> {
+pub(super) fn send(socket: Option<&Path>, message: &Message) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if socket.is_none() {
+        return nokey_macos_sys::system_log(message.priority.into(), &message.json)
+            .map_err(io::Error::from);
+    }
     let sock = connect(socket)?;
     sock.set_write_timeout(Some(SEND_TIMEOUT))?;
-    sock.send(line.as_bytes()).map(drop)
+    sock.send(message.line().as_bytes()).map(drop)
 }
 
-/// Checks that a logger is listening, without sending anything.
+/// Checks that a logger is listening, without sending anything. macOS gives no
+/// way to tell, so there its own logger always passes.
 #[cfg(unix)]
 pub(super) fn probe(socket: Option<&Path>) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if socket.is_none() {
+        return Ok(());
+    }
     connect(socket).map(drop)
 }
 
 #[cfg(unix)]
 fn connect(socket: Option<&Path>) -> io::Result<std::os::unix::net::UnixDatagram> {
     let sock = std::os::unix::net::UnixDatagram::unbound()?;
-    sock.connect(socket.unwrap_or_else(|| Path::new(SOCKET)))?;
+    #[cfg(not(target_os = "macos"))]
+    let socket = socket.or(Some(Path::new(SOCKET)));
+    sock.connect(socket.ok_or(io::ErrorKind::NotFound)?)?;
     Ok(sock)
 }
 
 #[cfg(not(unix))]
-pub(super) fn send(_socket: Option<&Path>, _line: &str) -> io::Result<()> {
+pub(super) fn send(_socket: Option<&Path>, _message: &Message) -> io::Result<()> {
     probe(None)
 }
 

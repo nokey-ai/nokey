@@ -30,5 +30,8 @@ tempfile = "3"
 thiserror = "2"
 zeroize = { version = "1", features = ["derive"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+nokey-macos-sys = { path = "../nokey-macos-sys" }
+
 [dev-dependencies]
 proptest = "1"
