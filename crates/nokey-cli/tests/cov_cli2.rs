@@ -205,6 +205,9 @@ struct State {
     /// The keyring is locked, so reading it prompts.
     locked: bool,
     unlock_prompts: usize,
+    /// Locks the keyring when the proxy next asks whether it is locked, which
+    /// is never in the middle of a reload.
+    lock_at_next_check: bool,
 }
 
 struct Harness {
@@ -377,7 +380,13 @@ impl Harness {
             };
             let (check, unlock) = (s.clone(), s.clone());
             let store = store
-                .with_lock_check(Arc::new(move || check.lock().unwrap().locked))
+                .with_lock_check(Arc::new(move || {
+                    let mut g = check.lock().unwrap();
+                    if std::mem::take(&mut g.lock_at_next_check) {
+                        g.locked = true;
+                    }
+                    g.locked
+                }))
                 .with_unlock_hook(Arc::new(move || {
                     let mut g = unlock.lock().unwrap();
                     if g.locked {
@@ -2326,8 +2335,13 @@ fn running_proxy_does_not_prompt_while_the_keyring_is_locked() {
     };
     wait_for("proxy did not start", &h.stdout, "Press Ctrl+C to stop");
 
+    h.st().lock_at_next_check = true;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !h.st().locked {
+        assert!(Instant::now() < deadline, "the proxy never checked");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     // Both reasons to reload: the secrets are due, and the policy changes.
-    h.st().locked = true;
     h.rt.block_on(h.store().delete("API_KEY")).unwrap();
     h.write_and_approve_policy(&format!("{PROXY_POLICY}# edited\n"));
     wait_for(
