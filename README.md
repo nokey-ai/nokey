@@ -423,7 +423,7 @@ On Linux, a copy looks like this. On macOS, the part before the `{` is different
 Dec 25 10:30:15 host nokey[4242]: {"seq":17,"hmac":"9f2c…","timestamp":"2026-12-25T10:30:15.123456789Z","operation":"exec","success":true,"auth_method":"pin","user":"alice","secret_names":["OPENAI_API_KEY"]}
 ```
 
-The system log is plain text that administrators can read, so a copy holds less than the entry: the timestamp, operation, flag, success, authentication method, user and secret names. The command line and the error message stay in the encrypted log. `seq` is the entry's position in `audit.log` when it was written and `hmac` is its chain hash; for the newest entry they equal `count` and `hmac` in `chain_head.json`. An entry in the system log that `nokey audit list` doesn't show, and that is newer than `retention_days` and within `max_entries`, was removed from `audit.log`.
+The system log is plain text that administrators can read, so a copy holds less than the entry: the timestamp, operation, flag, success, authentication method, user and secret names. The command line and the error message stay in the encrypted log. If the secret names don't fit in one message (about 1,000 bytes on macOS, 2,000 on Linux), the copy gives their number instead. `seq` is the entry's position in `audit.log` when it was written and `hmac` is its chain hash; for the newest entry they equal `count` and `hmac` in `chain_head.json`. An entry in the system log that `nokey audit list` doesn't show, and that is newer than `retention_days` and within `max_entries`, was removed from `audit.log`.
 
 What the copy does and doesn't protect against:
 

@@ -2548,9 +2548,12 @@ mod tests {
             );
             let mut short = entry_at("x", Utc::now());
             short.secret_names = vec![format!("{marker}_SHORT")];
-            // Close to the longest message sent.
+            // Exactly as long as a message gets.
             let mut long = entry_at("x", Utc::now());
-            long.secret_names = vec![format!("{marker}_LONG_{}", "x".repeat(1700))];
+            long.secret_names = vec![format!("{marker}_LONG_")];
+            let sent = syslog::message(&long, &ChainHead::default()).unwrap();
+            let room = syslog::MAX_MESSAGE_BYTES - sent.json.len();
+            long.secret_names[0].push_str(&"x".repeat(room));
 
             let ctx = AuditContext::default();
             for entry in [&short, &long] {

@@ -30,8 +30,13 @@ const FACILITY: u8 = 10;
 const SEVERITY_WARNING: u8 = 4;
 const SEVERITY_NOTICE: u8 = 5;
 
-/// Longest message sent. Loggers cut or drop longer ones.
-const MAX_MESSAGE_BYTES: usize = 2048;
+/// Longest message sent. Loggers cut or drop longer ones; macOS cuts after
+/// about 1020 bytes.
+pub(super) const MAX_MESSAGE_BYTES: usize = if cfg!(target_os = "macos") {
+    1000
+} else {
+    2048
+};
 
 /// The fields of an entry that are copied. A field added to [`AuditEntry`]
 /// is not sent until it is listed here.
@@ -57,7 +62,7 @@ pub(super) struct Message {
     /// Syslog facility and severity.
     priority: u8,
     pid: i64,
-    json: String,
+    pub(super) json: String,
 }
 
 #[cfg(unix)]
