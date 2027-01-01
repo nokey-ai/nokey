@@ -50,8 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PIN. It needs a graphical session, a PIN and a graphical pinentry; without
   them nokey refuses as before. Windows still refuses.
 - `audit.copy: syslog` sends a copy of each audit entry to the system log
-  (journald or syslogd), which a program running as you can't delete. The copy
-  has the timestamp, operation, flag and secret names, and leaves out the
+  (journald or syslogd, or the unified log on macOS), which a program running
+  as you can't delete. The copy has the timestamp, operation, flag and secret names, and leaves out the
   command line and error message. Turning it off needs `nokey config approve`,
   `nokey audit clear` is copied before it clears, and `nokey status` warns when
   the copy isn't approved or the logger can't be reached. Not available on

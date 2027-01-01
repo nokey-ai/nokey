@@ -77,7 +77,7 @@ pub enum AuditCopy {
     /// No second copy.
     #[default]
     None,
-    /// The local syslog socket, which journald or syslogd reads.
+    /// The system log: journald or syslogd, or the unified log on macOS.
     Syslog,
 }
 

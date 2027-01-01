@@ -79,6 +79,8 @@ pub mod ffi {
     }
 
     unsafe extern "C" {
+        pub fn syslog(priority: c_int, format: *const c_char, ...);
+
         pub fn nk_zero_mem(ptr: *mut c_void, len: usize);
         pub fn nk_free_bytes(ptr: *mut c_void, len: usize);
         pub fn nk_free_keychain_content(data: *mut c_void, len: UInt32);
@@ -680,6 +682,17 @@ pub fn read_if_created_by(
     }
     check_status(s)?;
     Ok((trusted != 0).then_some(out))
+}
+
+/// Writes `message` to the system log with syslog(3). `priority` is the
+/// facility and severity. syslog(3) does not report whether it was logged; the
+/// only error is a `message` that contains a NUL byte.
+pub fn system_log(priority: i32, message: &str) -> Result<(), std::ffi::NulError> {
+    let message = CString::new(message)?;
+    // SAFETY: both strings are NUL-terminated and outlive the call, and the
+    // constant format takes exactly the one string argument.
+    unsafe { ffi::syslog(priority, c"%s".as_ptr(), message.as_ptr()) };
+    Ok(())
 }
 
 /// Returns the login keychain's path from the account database, not `$HOME`.

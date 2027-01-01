@@ -542,13 +542,15 @@ impl AuditContext {
         match copy {
             AuditCopy::None => Ok(()),
             AuditCopy::Syslog => {
-                let line = syslog::line(entry, head).map_err(|e| AuditError::Json {
+                let message = syslog::message(entry, head).map_err(|e| AuditError::Json {
                     context: "failed to serialize audit copy",
                     source: e,
                 })?;
-                syslog::send(self.syslog_socket.as_deref(), &line).map_err(|e| AuditError::Copy {
-                    destination: copy.as_str(),
-                    source: e,
+                syslog::send(self.syslog_socket.as_deref(), &message).map_err(|e| {
+                    AuditError::Copy {
+                        destination: copy.as_str(),
+                        source: e,
+                    }
                 })
             }
         }
