@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2027-01-01
+
 ### Added
 - Release builds can keep secrets on a HashiCorp Vault or OpenBao server (the
   `remote:` block in `config.yaml`), on every platform. Until now this needed
@@ -121,8 +123,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is swapped for a pipe while it is being opened, and reading these files
   counts toward the call's timeout.
 - Linux: updated `zbus`, which nokey uses to reach the system keyring, to
-  5.19.2. In earlier versions a malformed D-Bus message could cut nokey off
-  from the keyring (RUSTSEC-2026-0724).
+  5.19.3. In versions before 5.19.2 a malformed D-Bus message could cut nokey
+  off from the keyring (RUSTSEC-2026-0724). 5.19.3 fixes a deadlock in D-Bus
+  services (RUSTSEC-2026-0752), which doesn't affect nokey.
 
 ## [0.14.0] - 2026-12-23
 
