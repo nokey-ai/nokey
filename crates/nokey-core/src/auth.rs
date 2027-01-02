@@ -425,6 +425,7 @@ pub fn setup_pin_with(
     writeln!(out)?;
 
     let pin1 = prompter.read_pin("Enter new PIN: ", out)?;
+    crate::typed::check_new(&pin1).map_err(|e| AuthError::ReadPin(e.to_string()))?;
     if pin1.len() < MIN_PIN_LEN {
         return Err(AuthError::PinTooShort);
     }
@@ -650,6 +651,26 @@ mod tests {
         let upgraded = change_pin_with(&legacy, &mut p, None, Utc::now(), &mut sink).unwrap();
         assert!(!is_legacy_hash(&upgraded));
         assert!(verify_pin("upgraded99", &upgraded).unwrap());
+    }
+
+    #[test]
+    fn undecodable_new_pin_is_refused_but_an_old_one_still_works() {
+        let mut sink = Vec::new();
+
+        // Two different PINs typed in a Latin-1 terminal arrive as this.
+        let garbled = "\u{FFFD}\u{FFFD}";
+        let mut p = MockPrompter::tty(&[garbled, garbled]);
+        let err = setup_pin_with(&mut p, &mut sink).unwrap_err();
+        assert!(err.to_string().contains("UTF-8"), "{err}");
+        assert_eq!(p.pins.len(), 1, "asked to confirm a PIN it can't accept");
+
+        // A PIN stored that way before must not lock its owner out.
+        let old = cheap_hash(garbled);
+        let mut p = MockPrompter::tty(&[garbled]);
+        authenticate_with(&old, &mut p, None, Utc::now(), &mut sink).unwrap();
+        let mut p = MockPrompter::tty(&[garbled, "readable1", "readable1"]);
+        let new = change_pin_with(&old, &mut p, None, Utc::now(), &mut sink).unwrap();
+        assert!(verify_pin("readable1", &new).unwrap());
     }
 
     #[test]

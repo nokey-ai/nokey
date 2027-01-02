@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Input typed at a hidden prompt in a terminal that doesn't use UTF-8 is
+  refused when it would be stored: secret values, remote credentials, a new
+  PIN, a new backup password and the passphrase of a new keychain or file
+  keyring. nokey used to replace the characters it couldn't read and store the
+  result without a message. If a secret you typed doesn't work, store it
+  again. A PIN or passphrase set that way still works; change such a PIN with
+  `nokey auth change`.
+
 ## [0.15.1] - 2027-01-01
 
 ### Changed

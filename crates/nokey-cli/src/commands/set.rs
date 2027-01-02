@@ -28,7 +28,8 @@ pub fn run(app: &AppContext, args: &SetArgs, deps: &mut RuntimeDeps) -> Result<(
         deps.stderr.flush()?;
 
         let raw = if (deps.is_stdin_tty)() {
-            let pw = (deps.prompt_secret)(&format!("Enter value for {}: ", args.key))
+            let pw = deps
+                .prompt_new_secret(&format!("Enter value for {}: ", args.key))
                 .map_err(|e| CliError::context("failed to read password", e))?;
             writeln!(deps.stderr)?;
             pw

@@ -551,6 +551,37 @@ fn backup_password_sources_are_validated() {
 }
 
 #[test]
+fn undecodable_typed_input_is_not_stored() {
+    let h = Harness::new();
+    h.set_secret("API_KEY", "v1");
+    let out_path = h.dir.path().join("snap.enc");
+    let out = out_path.to_str().unwrap();
+    h.st().is_tty = true;
+
+    for args in [
+        &["set", "NEW_KEY"][..],
+        &["keychain", "backup", "--out", out],
+    ] {
+        h.st().prompt_secrets.push_back("caf\u{FFFD}".to_string());
+        let (code, _, err) = h.run(args);
+        assert_eq!(code, 1, "{args:?}: {err}");
+        assert!(err.contains("UTF-8"), "{args:?}: {err}");
+    }
+    assert!(!out_path.exists());
+    let (_, listed, _) = h.run(&["list"]);
+    assert!(!listed.contains("NEW_KEY"), "{listed}");
+
+    // A backup made before with such a password can still be restored: the
+    // prompt passes it on, and only the password itself is wrong here.
+    let (code, _, err) = h.run(&["keychain", "backup", "--out", out]);
+    assert_eq!(code, 0, "{err}");
+    h.st().prompt_secrets.push_back("caf\u{FFFD}".to_string());
+    let (code, _, err) = h.run(&["keychain", "restore", "--in", out]);
+    assert_eq!(code, 1);
+    assert!(!err.contains("UTF-8"), "{err}");
+}
+
+#[test]
 fn backup_write_failure_is_audited_as_failed() {
     let h = Harness::new();
     h.write_config("audit:\n  enabled: true\n");

@@ -76,7 +76,8 @@ fn prompt_optional(label: &str, deps: &mut RuntimeDeps) -> Result<Zeroizing<Stri
     let prompt = format!("{label}: ");
     write!(deps.stderr, "{prompt}")?;
     deps.stderr.flush()?;
-    let raw = (deps.prompt_secret)(&prompt)
+    let raw = deps
+        .prompt_new_secret(&prompt)
         .map_err(|e| CliError::context("failed to read the credential", e))?;
     writeln!(deps.stderr)?;
     Ok(Zeroizing::new(raw.trim().to_string()))
