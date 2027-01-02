@@ -510,6 +510,23 @@ fn aws_secrets_manager_needs_approval_and_a_key_that_signs() {
 
 #[cfg(feature = "remote-vault")]
 #[test]
+fn login_refuses_an_undecodable_credential() {
+    let h = Harness::new();
+    let fake = Fake::start();
+    h.config(&fake.block());
+    h.ok(&["config", "approve"]);
+    *h.typed.lock().unwrap() = VecDeque::from(["caf\u{FFFD}".to_string()]);
+    let err = h.fails(&["remote", "login"]);
+    assert!(err.contains("UTF-8"), "{err}");
+    assert!(
+        !h.trust
+            .has_item(nokey_core::remote::CREDENTIAL_KEY)
+            .unwrap()
+    );
+}
+
+#[cfg(feature = "remote-vault")]
+#[test]
 fn unapproved_then_approved_then_changed() {
     let h = Harness::new();
     let fake = Fake::start();

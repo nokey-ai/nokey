@@ -192,6 +192,12 @@ impl FileProvider {
         Ok(pw)
     }
 
+    fn forget_password(&self) {
+        if let Ok(mut guard) = self.cached_password.lock() {
+            *guard = None;
+        }
+    }
+
     fn entry_path(&self, key: &str) -> Result<PathBuf, ProviderError> {
         if key.is_empty() {
             return Err(ProviderError::InvalidKey("key cannot be empty".to_string()));
@@ -242,6 +248,14 @@ impl FileProvider {
         };
         let json = item.to_json_bytes()?;
         let password = self.unlock_password()?;
+        // The first entry decides the passphrase. Later ones must keep to it,
+        // even if it was mistyped this way before nokey refused it.
+        if let Err(e) = nokey_core::typed::check_new(&password)
+            && self.list_sync()?.is_empty()
+        {
+            self.forget_password();
+            return Err(ProviderError::Backend(e.to_string()));
+        }
         let compact = jwe::encrypt_jwe(&json, &password)?;
 
         let mut tmp = Builder::new()
@@ -387,6 +401,33 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn undecodable_passphrase_cannot_start_a_keyring_but_still_opens_one() {
+        let dir = TempDir::new().unwrap();
+        let prompt = Arc::new(StaticPasswordPrompt::new("caf\u{FFFD}"));
+
+        let fp = FileProvider::new(dir.path(), prompt.clone());
+        let err = fp.set_sync("API_KEY", b"v", None).unwrap_err();
+        assert!(err.to_string().contains("UTF-8"), "{err}");
+        assert!(fp.list_sync().unwrap().is_empty());
+
+        // A keyring that was already encrypted with such a passphrase.
+        let item = jwe::KeyringItem {
+            key: "OLD".to_string(),
+            data: Zeroizing::new(b"old".to_vec()),
+            label: String::new(),
+            description: String::new(),
+            keychain_not_trust_application: false,
+            keychain_not_synchronizable: false,
+        };
+        let sealed = jwe::encrypt_jwe(&item.to_json_bytes().unwrap(), "caf\u{FFFD}").unwrap();
+        fs::write(dir.path().join("OLD"), sealed).unwrap();
+        let fp = FileProvider::new(dir.path(), prompt);
+        assert_eq!(fp.get_sync("OLD").unwrap().as_slice(), b"old");
+        fp.set_sync("NEW", b"new", None).unwrap();
+        assert_eq!(fp.get_sync("NEW").unwrap().as_slice(), b"new");
+    }
 
     #[tokio::test]
     async fn file_provider_crud_permissions_prompt_caching_and_binary_internal() {

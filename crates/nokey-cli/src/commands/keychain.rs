@@ -189,7 +189,15 @@ fn load_all_secrets(
     Ok(app.runtime.block_on(store.get_all())?)
 }
 
+/// Whether a backup password is being chosen or has to match an old backup.
+#[derive(Clone, Copy)]
+enum BackupPassword {
+    New,
+    Existing,
+}
+
 fn resolve_backup_password(
+    purpose: BackupPassword,
     password_stdin: bool,
     prompt_text: &str,
     deps: &mut RuntimeDeps,
@@ -213,7 +221,10 @@ fn resolve_backup_password(
                 "cannot read password: stdin is not a terminal".to_string(),
             ));
         }
-        let pw = (deps.prompt_secret)(prompt_text)?;
+        let pw = match purpose {
+            BackupPassword::New => deps.prompt_new_secret(prompt_text)?,
+            BackupPassword::Existing => (deps.prompt_secret)(prompt_text)?,
+        };
         writeln!(deps.stderr)?;
         pw
     };
@@ -356,7 +367,12 @@ fn run_backup(app: &AppContext, args: &BackupArgs, deps: &mut RuntimeDeps) -> Re
     let filtered = strip_internal_secrets(&secrets);
     drop(secrets);
 
-    let pw = resolve_backup_password(args.password_stdin, "Backup password: ", deps)?;
+    let pw = resolve_backup_password(
+        BackupPassword::New,
+        args.password_stdin,
+        "Backup password: ",
+        deps,
+    )?;
     let names: Vec<String> = filtered.keys().cloned().collect();
     let count = filtered.len();
 
@@ -406,7 +422,12 @@ fn run_restore(
     let (store, _) = (deps.open_keyring)(&app.config, None)?;
 
     let blob = backup::read(&args.in_file)?;
-    let pw = resolve_backup_password(args.password_stdin, "Restore password: ", deps)?;
+    let pw = resolve_backup_password(
+        BackupPassword::Existing,
+        args.password_stdin,
+        "Restore password: ",
+        deps,
+    )?;
     let payload = backup::decrypt(&blob, &pw)?;
     drop(pw);
 
@@ -543,7 +564,7 @@ fn run_to_dedicated(
     let backup_path = if args.no_backup {
         "skipped".to_string()
     } else {
-        let pw = resolve_backup_password(false, "Backup password: ", deps)?;
+        let pw = resolve_backup_password(BackupPassword::New, false, "Backup password: ", deps)?;
         let config_dir = deps
             .resolve_config_dir()
             .map_err(|e| CliError::context("resolve config dir", e))?;

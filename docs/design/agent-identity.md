@@ -684,6 +684,12 @@ Where each audit finding stands:
 
 ## 15. What the implementation does differently
 
+Sections 4 to 7 describe nokey as of 0.13. Since then proxy rules can be
+limited to methods and paths, the proxy blocks responses that reflect a
+credential, and MCP requests on Linux are approved in a PIN dialog. None of
+this changes the design: the broker has its own, stricter checks, and starting
+it still takes the PIN at a terminal.
+
 | Subject | Revision 6 | As built |
 |---|---|---|
 | Name in the audit log | `principal`, form not given | `spiffe://<install ID>.nokey.internal/agent/<agent ID>`. It is a name only; nokey issues no SVID. The install ID is random and is kept in `agent-state/install.id`. |

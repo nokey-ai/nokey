@@ -175,6 +175,14 @@ pub struct RuntimeDeps {
 }
 
 impl RuntimeDeps {
+    /// Reads a value that will be stored from a hidden prompt, and refuses one
+    /// that could not be decoded.
+    pub fn prompt_new_secret(&mut self, prompt: &str) -> Result<Zeroizing<String>, CliError> {
+        let typed = (self.prompt_secret)(prompt)?;
+        nokey_core::typed::check_new(&typed).map_err(|e| CliError::Message(e.to_string()))?;
+        Ok(typed)
+    }
+
     /// Constructs production dependencies wired to real OS stdio, keyring,
     /// presence, auth, and subprocess execution.
     #[must_use]
