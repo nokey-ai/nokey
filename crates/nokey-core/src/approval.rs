@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::agent::Agent;
 use crate::error::StoreError;
-use crate::policy;
+use crate::policy::{self, PolicyError};
 use crate::trust::InternalKvStore;
 
 /// Reserved keyring key holding the [`ApprovalRecord`].
@@ -172,6 +173,22 @@ pub fn load_copy(config_dir: &Path, approval: &Approval) -> Option<String> {
         return None;
     }
     String::from_utf8(data).ok()
+}
+
+/// Returns the agents of the last approved policy, which `policies.yaml` may
+/// have moved on from. Empty if no approved text is at hand.
+pub fn agents(config_dir: &Path, approval: &Approval) -> Result<Vec<Agent>, PolicyError> {
+    let Approval::Approved(rec) = approval else {
+        return Ok(Vec::new());
+    };
+    let text = match std::fs::read(policy::path(config_dir)) {
+        Ok(data) if policy::digest(&data) == rec.digest => data,
+        _ => match load_copy(config_dir, approval) {
+            Some(text) => text.into_bytes(),
+            None => return Ok(Vec::new()),
+        },
+    };
+    policy::parse(&text)?.agents()
 }
 
 #[cfg(test)]

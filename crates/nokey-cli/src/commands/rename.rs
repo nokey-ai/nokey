@@ -1,9 +1,11 @@
 use clap::Args;
+use nokey_core::agent;
+use nokey_core::approval;
 use nokey_core::trust::validate_secret_name;
 use nokey_provider::store::KeyringStore;
 
 use crate::app::{AppContext, AuditEvent};
-use crate::gate::{confirm_human, go_quote, quote, stored_among};
+use crate::gate::{change_secrets, confirm_human, go_quote, quote, stored_among};
 use crate::{CliError, RuntimeDeps};
 
 #[derive(Debug, Args)]
@@ -36,7 +38,15 @@ fn confirm_rename(
     if existing.len() != 1 || existing[0] != old_key {
         return Ok(());
     }
-    let reason = format!("rename the secret {} to {}", quote(old_key), quote(new_key));
+    let mut reason = format!("rename the secret {} to {}", quote(old_key), quote(new_key));
+    let agents = approval::agents(&deps.resolve_config_dir()?, &approval::load(store)?)?;
+    let users = agent::using(&agents, &names[1..]);
+    if !users.is_empty() {
+        reason.push_str(&format!(
+            ", which the agents {} may then use without asking",
+            users.join(", ")
+        ));
+    }
     confirm_human(store, &reason, false, deps).inspect_err(|_| *op = "rename:approval_denied")
 }
 
@@ -47,10 +57,12 @@ pub fn run(app: &AppContext, args: &RenameArgs, deps: &mut RuntimeDeps) -> Resul
     let mut op = "rename";
     let mut op_res = confirm_rename(app, &store, &args.old_key, &args.new_key, &mut op, deps);
     if op_res.is_ok() {
-        op_res = app
-            .runtime
-            .block_on(store.rename(&args.old_key, &args.new_key))
-            .map_err(CliError::from);
+        let names = [args.old_key.clone(), args.new_key.clone()];
+        op_res = change_secrets(&deps.resolve_config_dir()?, &names, || {
+            Ok(app
+                .runtime
+                .block_on(store.rename(&args.old_key, &args.new_key))?)
+        });
     }
 
     let err_msg = match &op_res {

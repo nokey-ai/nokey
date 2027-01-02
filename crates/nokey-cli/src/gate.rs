@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
+use nokey_core::agent::{self, deny};
 use nokey_core::approval;
 use nokey_core::config::Config;
 use nokey_core::policy::{self, Policy};
@@ -84,6 +85,52 @@ pub fn confirm_secret_change(
     }
     let reason = format!("{action} {}", quote(&existing.join(", ")));
     confirm_human(store, &reason, false, deps)
+}
+
+/// Asks before storing secrets that do not exist yet but that an approved agent
+/// may use, because the agent would get to use them unattended.
+pub fn confirm_agent_secrets(
+    rt: &Runtime,
+    store: &KeyringStore,
+    config_dir: &Path,
+    names: &[String],
+    deps: &mut RuntimeDeps,
+) -> Result<(), CliError> {
+    let agents = approval::agents(config_dir, &approval::load(store)?)?;
+    let existing = stored_among(rt, store, names)?;
+    let new: Vec<String> = names
+        .iter()
+        .filter(|name| !existing.contains(name))
+        .filter(|name| !agent::using(&agents, &[(*name).clone()]).is_empty())
+        .cloned()
+        .collect();
+    if new.is_empty() {
+        return Ok(());
+    }
+    let reason = format!(
+        "store {}, which the agents {} may then use without asking",
+        quote(&new.join(", ")),
+        agent::using(&agents, &new).join(", ")
+    );
+    confirm_human(store, &reason, false, deps)
+}
+
+/// Runs `change`, which changes the secrets `names`, and tells a running broker
+/// to stop serving the agents that use them.
+pub fn change_secrets<T>(
+    config_dir: &Path,
+    names: &[String],
+    change: impl FnOnce() -> Result<T, CliError>,
+) -> Result<T, CliError> {
+    deny::mark_stale(config_dir, names).map_err(|e| {
+        CliError::context("nothing was changed, because the broker can't be told", e)
+    })?;
+    let changed = change();
+    // Again, for a broker that read the old value during the change, which may
+    // have been made in part even if it failed.
+    let marked = deny::mark_stale(config_dir, names)
+        .map_err(|e| CliError::context("changed, but restart 'nokey broker' if it runs", e));
+    changed.and_then(|changed| marked.map(|()| changed))
 }
 
 /// Renders a string using Go `strconv.Quote` rules.

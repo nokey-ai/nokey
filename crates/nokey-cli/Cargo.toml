@@ -46,6 +46,9 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "signal", "sync", 
 tokio-util = "0.7"
 zeroize = { version = "1", features = ["derive"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nokey-agent = { path = "../nokey-agent" }
+
 [dev-dependencies]
 base64 = "0.23"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

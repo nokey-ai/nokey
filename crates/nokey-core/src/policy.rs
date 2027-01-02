@@ -9,6 +9,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
+use crate::agent::{self, Agent};
+
 /// Characters that a terminal does not show, or that change how the text around
 /// them is shown. Emoji variation selectors (U+FE00 to U+FE0F) are harmless.
 static HIDDEN_CHAR_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -379,6 +381,14 @@ pub struct Policy {
     pub rules: Vec<Rule>,
     #[serde(default)]
     pub proxy: Option<ProxyPolicy>,
+    /// The `agents:` section as written. Only [`Policy::agents`] gives it a
+    /// meaning, so a section this version can't read stops agents and nothing else.
+    #[serde(
+        default,
+        rename = "agents",
+        skip_serializing_if = "serde_yaml_ng::Value::is_null"
+    )]
+    pub agents_section: serde_yaml_ng::Value,
 }
 
 impl Policy {
@@ -431,6 +441,12 @@ impl Policy {
             }
         }
         Ok(())
+    }
+
+    /// Returns the enrolled agents. No other rule applies to them, and their
+    /// grants apply to nobody else.
+    pub fn agents(&self) -> Result<Vec<Agent>, PolicyError> {
+        agent::parse_agents(&self.agents_section)
     }
 
     /// Returns the proxy rules slice if configured.
@@ -522,6 +538,15 @@ pub fn load_strict(config_dir: &Path) -> Result<Option<Policy>, PolicyError> {
         Err(e) => return Err(PolicyError::Io(e)),
     };
     parse_strict(&data).map(Some)
+}
+
+/// Returns `text` with the characters escaped that a terminal would hide or
+/// obey.
+#[must_use]
+pub fn printable(text: &str) -> std::borrow::Cow<'_, str> {
+    HIDDEN_CHAR_RE.replace_all(text, |found: &regex::Captures<'_>| {
+        found[0].escape_default().to_string()
+    })
 }
 
 /// Rejects text that would not look the way it is applied.
@@ -617,7 +642,18 @@ pub fn parse_strict(data: &[u8]) -> Result<Policy, PolicyError> {
     }
 
     validate_policy(&mut pol)?;
+    pol.agents()?;
     Ok(pol)
+}
+
+/// Returns the names of the secrets a header value refers to as `$NAME`.
+/// `$$` stands for a plain dollar sign.
+pub(crate) fn secret_refs(value: &str) -> Vec<String> {
+    SECRET_REF_RE
+        .captures_iter(value)
+        .filter_map(|caps| caps.get(1))
+        .map(|name| name.as_str().to_string())
+        .collect()
 }
 
 fn validate_policy(pol: &mut Policy) -> Result<(), PolicyError> {

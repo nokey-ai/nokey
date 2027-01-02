@@ -8,9 +8,9 @@ together.
 
 ## Agent identity tied to secrets
 
-**Planned.** Approve an agent once, and say which secrets it may use, on which hosts and until when. It proves who it is on every connection, then works without prompts, and the audit log shows which agent did what. Linux comes first.
+**Linux is built, and not yet released.** Approve an agent once, and say which secrets it may use, on which hosts and until when. It proves who it is on every connection, then works without prompts, and the audit log shows which agent did what.
 
-The [design](../docs/design/agent-identity.md) is a proposal; none of it is built.
+Still to come: agents in CI that sign in to Vault or AWS with the platform's own token, and macOS and Windows. The [design](../docs/design/agent-identity.md) says what each waits for, and the [plan](../docs/design/agent-identity-plan.md) why it works this way.
 Tracked in [#185](https://github.com/nokey-ai/nokey/issues/185).
 
 ## Password managers and AWS Secrets Manager

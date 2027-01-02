@@ -369,7 +369,7 @@ impl Handler {
         }
 
         let detail = format!(
-            "rename {} to {}. Policy rules match secret names, so this can change which commands may read it.",
+            "rename {} to {}. Policy rules match secret names, so this can change which commands may read it, and an enrolled agent may use it unattended if it was granted the new name.",
             quote(&old_name),
             quote(&new_name)
         );

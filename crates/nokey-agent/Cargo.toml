@@ -1,0 +1,46 @@
+[package]
+name = "nokey-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# The broker and the shim run on Linux only; elsewhere this crate is empty.
+[target.'cfg(target_os = "linux")'.dependencies]
+nokey-core = { path = "../nokey-core" }
+nokey-exec = { path = "../nokey-exec" }
+nokey-proxy = { path = "../nokey-proxy" }
+base64 = "0.23"
+bytes = "1"
+chrono = "0.4"
+hex = "0.4"
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rand = "0.10"
+ring = "0.17"
+rustix = { version = "1", features = ["process", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+rustls-pki-types = "1"
+sha2 = "0.11"
+subtle = "2"
+thiserror = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "macros", "signal"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = "0.7"
+webpki-roots = "1"
+zeroize = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+proptest = "1"
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+serde_yaml_ng = "0.10"
+tokio = { version = "1", features = ["full"] }

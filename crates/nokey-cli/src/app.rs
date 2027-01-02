@@ -91,6 +91,14 @@ pub enum Commands {
     /// HTTP/HTTPS intercept proxy for secret injection into API requests
     Proxy(commands::proxy::ProxyArgs),
 
+    /// Enrol agents that use secrets unattended, and stop them
+    #[cfg(target_os = "linux")]
+    Agent(commands::agent::AgentArgs),
+
+    /// Serve enrolled agents, which use secrets without seeing them
+    #[cfg(target_os = "linux")]
+    Broker(commands::broker::BrokerArgs),
+
     /// Model Context Protocol (MCP) server for AI tool integration
     Mcp(commands::mcp::McpArgs),
 
@@ -331,6 +339,10 @@ pub fn run_cli(args: impl IntoIterator<Item = OsString>, deps: &mut RuntimeDeps)
         Commands::Completion(args) => commands::completion::run(&args, deps).map(|()| 0),
         Commands::Exec(args) => commands::exec::run(&app, &args, deps),
         Commands::Proxy(args) => commands::proxy::run(&app, &args, deps).map(|()| 0),
+        #[cfg(target_os = "linux")]
+        Commands::Agent(args) => commands::agent::run(&app, &args, deps),
+        #[cfg(target_os = "linux")]
+        Commands::Broker(args) => commands::broker::run(&app, &args, deps).map(|()| 0),
         Commands::Mcp(args) => commands::mcp::run(&app, &args, deps).map(|()| 0),
         Commands::Update(args) => commands::update::run(&app, &args, deps).map(|()| 0),
     };

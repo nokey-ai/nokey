@@ -6,6 +6,7 @@ members = [
     "crates/nokey-provider",
     "crates/nokey-exec",
     "crates/nokey-proxy",
+    "crates/nokey-agent",
     "crates/nokey-mcp",
     "crates/nokey-update",
     "crates/nokey-cli",

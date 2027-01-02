@@ -24,7 +24,10 @@ use crate::trust::InternalKvStore;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 
+mod agent_log;
 mod syslog;
+
+pub use agent_log::{AgentLog, MAX_AGENT_ENTRIES, agent_log_dir};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -82,6 +85,10 @@ pub enum AuditError {
     #[error("{0}")]
     Crypto(String),
 
+    /// An agent's log has reached its cap.
+    #[error("the log is full; archive it with 'nokey agent archive-log'")]
+    Full,
+
     /// The second copy was not sent. A recorded entry is in `audit.log`.
     #[error("failed to send to {destination}: {source}")]
     Copy {
@@ -121,6 +128,27 @@ pub struct AuditEntry {
     pub error_message: String,
     #[serde(default)]
     pub operation: String,
+    /// Set for what an enrolled agent did or tried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentAccess>,
+}
+
+/// Which agent asked for what, and on whose authority.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentAccess {
+    /// SPIFFE ID of the agent.
+    pub principal: String,
+    /// How it proved that: `key:<alg>:<thumbprint>` or `unix:<uid>`.
+    pub attestation: String,
+    /// The sponsor, and the digest of the policy that enrols the agent.
+    pub delegated_by: String,
+    pub host: String,
+    pub method: String,
+    /// The path of the grant that matched, or the path that was refused.
+    pub path: String,
+    /// Identifies the request; also sent to the agent in the response.
+    pub request_id: String,
 }
 
 impl AuditEntry {
@@ -145,6 +173,7 @@ impl AuditEntry {
             pid: i64::from(std::process::id()),
             error_message: error_msg.into(),
             operation: operation.into(),
+            agent: None,
         }
     }
 }
@@ -158,6 +187,8 @@ pub enum AuditFlag {
     PolicyDenied,
     /// The proxy refused the request.
     ProxyBlocked,
+    /// The broker refused an agent.
+    AgentDenied,
     /// Approval was needed and was not given.
     ApprovalRefused,
 }
@@ -169,6 +200,7 @@ impl AuditFlag {
         match self {
             Self::PolicyDenied => "policy_denied",
             Self::ProxyBlocked => "proxy_blocked",
+            Self::AgentDenied => "agent_denied",
             Self::ApprovalRefused => "approval_refused",
         }
     }
@@ -179,6 +211,7 @@ impl AuditFlag {
         match self {
             Self::PolicyDenied => "denied by policy",
             Self::ProxyBlocked => "blocked by the proxy",
+            Self::AgentDenied => "agent denied",
             Self::ApprovalRefused => "approval refused",
         }
     }
@@ -198,6 +231,7 @@ impl AuditEntry {
         match self.operation.rsplit_once(':')?.1 {
             "policy_deny" => Some(AuditFlag::PolicyDenied),
             "blocked" => Some(AuditFlag::ProxyBlocked),
+            "agent_denied" => Some(AuditFlag::AgentDenied),
             "approval" | "approval_denied" => Some(AuditFlag::ApprovalRefused),
             _ => None,
         }
@@ -384,7 +418,7 @@ impl AuditLog {
         use std::fmt::Write as _;
 
         let mut out = String::from(
-            "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag\n",
+            "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag,Agent,Request\n",
         );
 
         for entry in entries {
@@ -402,7 +436,7 @@ impl AuditLog {
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
             let _ = writeln!(
                 out,
-                "{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 ts,
                 entry.operation,
                 csv_escape(&entry.command),
@@ -414,6 +448,8 @@ impl AuditLog {
                 entry.pid,
                 csv_escape(&entry.error_message),
                 entry.flag().map_or("", AuditFlag::as_str),
+                entry.agent.as_ref().map_or("", |a| &a.principal),
+                entry.agent.as_ref().map_or("", |a| &a.request_id),
             );
         }
 
@@ -1458,7 +1494,7 @@ mod tests {
 
         let csv = String::from_utf8(log.export_csv(&log.entries).unwrap()).unwrap();
         assert!(csv.starts_with(
-            "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag\n"
+            "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag,Agent,Request\n"
         ));
         assert!(csv.contains("cmd-4"));
 
@@ -1743,8 +1779,8 @@ mod tests {
 
         let csv = String::from_utf8(log.export_csv(&log.entries).unwrap()).unwrap();
         let rows: Vec<&str> = csv.lines().collect();
-        assert!(rows[1].ends_with(','), "{csv}");
-        assert!(rows[2].ends_with(",policy_denied"), "{csv}");
+        assert!(rows[1].ends_with(",,,"), "{csv}");
+        assert!(rows[2].ends_with(",policy_denied,,"), "{csv}");
 
         let stored = serde_json::to_value(&denied).unwrap();
         assert!(stored.get("flag").is_none(), "{stored}");
@@ -1777,9 +1813,9 @@ mod tests {
 
         let log = AuditLog::default();
         let csv = String::from_utf8(log.export_csv(&[e, plain]).unwrap()).unwrap();
-        let expected = "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag\n\
-            2026-01-02T03:04:05Z,exec,\"echo \"\"a,b\"\"\",\"[\"\"A\"\",\"\"B\"\"]\",pin,false,\"doe, j\",box,42,\"line1\nline2\",\n\
-            2026-01-02T03:04:05Z,exec,ls,,pin,true,u,h,7,,\n";
+        let expected = "Timestamp,Operation,Command,Secrets,AuthMethod,Success,User,Hostname,PID,Error,Flag,Agent,Request\n\
+            2026-01-02T03:04:05Z,exec,\"echo \"\"a,b\"\"\",\"[\"\"A\"\",\"\"B\"\"]\",pin,false,\"doe, j\",box,42,\"line1\nline2\",,,\n\
+            2026-01-02T03:04:05Z,exec,ls,,pin,true,u,h,7,,,,\n";
         assert_eq!(csv, expected);
     }
 
@@ -2402,6 +2438,24 @@ mod tests {
         fn parse(line: &str) -> (&str, serde_json::Value) {
             let (header, json) = line.split_once(": ").unwrap();
             (header, serde_json::from_str(json).unwrap())
+        }
+
+        #[test]
+        fn a_copy_names_the_agent_that_acted() {
+            let dir = TempDir::new().unwrap();
+            let (sock, ctx) = logger(dir.path());
+            let mut entry = entry_at("GET api.example.com:443/", Utc::now());
+            entry.agent = Some(AgentAccess {
+                principal: "spiffe://x.nokey.internal/agent/one".into(),
+                ..AgentAccess::default()
+            });
+            ctx.record_with(&MemKv::new(), &dir.path().join("audit"), &entry, &SYSLOG)
+                .unwrap();
+            let line = receive(&sock);
+            assert_eq!(
+                parse(&line).1["agent"],
+                "spiffe://x.nokey.internal/agent/one"
+            );
         }
 
         #[test]

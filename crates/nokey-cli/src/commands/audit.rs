@@ -1,10 +1,16 @@
 use std::fs::OpenOptions;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Months, TimeDelta, Utc};
 use clap::{Args, Subcommand};
-use nokey_core::audit::{AuditEntry, ChainHead, FilterOptions};
+use nokey_core::agent::check_id;
+use nokey_core::audit::{
+    AgentLog, AuditEntry, AuditLog, ChainHead, FilterOptions, MAX_AGENT_ENTRIES, agent_log_dir,
+};
+use nokey_core::config::AuditConfig;
+use nokey_core::policy;
+use nokey_provider::store::KeyringStore;
 
 use crate::app::AppContext;
 use crate::{CliError, RuntimeDeps};
@@ -22,7 +28,7 @@ pub struct AuditArgs {
 pub enum AuditCommands {
     /// List audit log entries
     #[command(
-        long_about = "List audit log entries with optional filtering.\n\nTime filters:\n  --since 1h    Last hour\n  --since 1d    Last day\n  --since 1w    Last week\n  --since 1m    Last month\n\nExamples:\n  nokey audit list\n  nokey audit list --since 1d --limit 50\n  nokey audit list --secret OPENAI_API_KEY\n  nokey audit list --command claude\n  nokey audit list --operation exec\n  nokey audit list --flagged\n  nokey audit list --json"
+        long_about = "List audit log entries with optional filtering.\n\nTime filters:\n  --since 1h    Last hour\n  --since 1d    Last day\n  --since 1w    Last week\n  --since 1m    Last month\n\nExamples:\n  nokey audit list\n  nokey audit list --since 1d --limit 50\n  nokey audit list --secret OPENAI_API_KEY\n  nokey audit list --command claude\n  nokey audit list --operation exec\n  nokey audit list --flagged\n  nokey audit list --agent sandbox-claude\n  nokey audit list --json"
     )]
     List(AuditListArgs),
 
@@ -44,6 +50,10 @@ pub struct AuditListArgs {
     /// Show entries since time (1h, 1d, 1w, 1m)
     #[arg(long)]
     pub since: Option<String>,
+
+    /// Read the log of an enrolled agent instead of the main one
+    #[arg(long, value_name = "ID")]
+    pub agent: Option<String>,
 
     /// Filter by secret name
     #[arg(long)]
@@ -85,6 +95,10 @@ pub struct AuditExportArgs {
     #[arg(long)]
     pub since: Option<String>,
 
+    /// Read the log of an enrolled agent instead of the main one
+    #[arg(long, value_name = "ID")]
+    pub agent: Option<String>,
+
     /// Filter by secret name
     #[arg(long)]
     pub secret: Option<String>,
@@ -111,13 +125,38 @@ pub fn run(app: &AppContext, args: &AuditArgs, deps: &mut RuntimeDeps) -> Result
     }
 }
 
+/// Loads the main log, or the one of an agent.
+fn load_log(
+    store: &KeyringStore,
+    config_dir: &Path,
+    agent: Option<&str>,
+    audit: &AuditConfig,
+    deps: &RuntimeDeps,
+) -> Result<AuditLog, CliError> {
+    let failed = |e| CliError::context("failed to load audit log", e);
+    let Some(id) = agent else {
+        return deps.audit_ctx.load_in(store, config_dir).map_err(failed);
+    };
+    check_id(id).map_err(CliError::Message)?;
+    let dir = agent_log_dir(config_dir, id);
+    if !dir.is_dir() {
+        return Err(CliError::Message(format!(
+            "there is no log of an agent {id}"
+        )));
+    }
+    AgentLog::open(store, &dir, audit, MAX_AGENT_ENTRIES)
+        .and_then(|log| log.load())
+        .map_err(failed)
+}
+
 fn run_list(
     app: &AppContext,
     args: &AuditListArgs,
     deps: &mut RuntimeDeps,
 ) -> Result<(), CliError> {
     let (store, _) = (deps.open_keyring)(&app.config, None)?;
-    if !app.secured_config(&store, deps)?.audit.enabled {
+    let audit = app.secured_config(&store, deps)?.audit;
+    if !audit.enabled {
         writeln!(deps.stderr, "Audit logging is not enabled")?;
         writeln!(
             deps.stderr,
@@ -134,10 +173,7 @@ fn run_list(
     let config_dir = deps
         .resolve_config_dir()
         .map_err(|e| CliError::context("failed to load audit log", e))?;
-    let log = deps
-        .audit_ctx
-        .load_in(&store, &config_dir)
-        .map_err(|e| CliError::context("failed to load audit log", e))?;
+    let log = load_log(&store, &config_dir, args.agent.as_deref(), &audit, deps)?;
 
     for warning in &log.warnings {
         writeln!(deps.stderr, "WARNING: {warning}")?;
@@ -187,8 +223,8 @@ fn run_export(
     deps: &mut RuntimeDeps,
 ) -> Result<(), CliError> {
     let (store, _) = (deps.open_keyring)(&app.config, None)?;
-    let cfg = app.secured_config(&store, deps)?;
-    if !cfg.audit.enabled {
+    let audit = app.secured_config(&store, deps)?.audit;
+    if !audit.enabled {
         return Err(CliError::Message(
             "audit logging is not enabled".to_string(),
         ));
@@ -196,10 +232,7 @@ fn run_export(
     let config_dir = deps
         .resolve_config_dir()
         .map_err(|e| CliError::context("failed to load audit log", e))?;
-    let log = deps
-        .audit_ctx
-        .load_in(&store, &config_dir)
-        .map_err(|e| CliError::context("failed to load audit log", e))?;
+    let log = load_log(&store, &config_dir, args.agent.as_deref(), &audit, deps)?;
 
     for warning in &log.warnings {
         writeln!(deps.stderr, "WARNING: {warning}")?;
@@ -318,7 +351,11 @@ fn print_audit_entry(
         writeln!(deps.stdout, "    Flag:      {}", flag.describe())?;
     }
     writeln!(deps.stdout, "    Operation: {}", entry.operation)?;
-    writeln!(deps.stdout, "    Command:   {}", entry.command)?;
+    writeln!(
+        deps.stdout,
+        "    Command:   {}",
+        policy::printable(&entry.command).replace('\n', "\\n")
+    )?;
     if !entry.secret_names.is_empty() {
         writeln!(
             deps.stdout,
@@ -327,13 +364,23 @@ fn print_audit_entry(
         )?;
     }
     writeln!(deps.stdout, "    Auth:      {}", entry.auth_method)?;
+    if let Some(agent) = &entry.agent {
+        writeln!(deps.stdout, "    Agent:     {}", agent.principal)?;
+        writeln!(deps.stdout, "    Proved by: {}", agent.attestation)?;
+        writeln!(deps.stdout, "    Sponsor:   {}", agent.delegated_by)?;
+        writeln!(deps.stdout, "    Request:   {}", agent.request_id)?;
+    }
     writeln!(
         deps.stdout,
         "    User:      {}@{} (PID: {})",
         entry.user, entry.hostname, entry.pid
     )?;
     if !entry.error_message.is_empty() {
-        writeln!(deps.stdout, "    Error:     {}", entry.error_message)?;
+        writeln!(
+            deps.stdout,
+            "    Error:     {}",
+            policy::printable(&entry.error_message)
+        )?;
     }
     Ok(())
 }

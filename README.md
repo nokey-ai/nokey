@@ -369,6 +369,9 @@ nokey audit export --format csv --output audit.csv
 # Export with filters
 nokey audit export --format json --since 7d --secret API_KEY
 
+# What one enrolled agent did (Linux)
+nokey audit list --agent builder
+
 # Clear audit log (requires PIN authentication if a PIN is configured)
 nokey audit clear
 ```
@@ -392,6 +395,7 @@ nokey flags the entries for requests it refused:
 | `policy_denied` | The policy doesn't allow the command to use those secrets |
 | `proxy_blocked` | The proxy refused the request, for example because no rule covers the host, or its method and path |
 | `approval_refused` | The request needed approval, a PIN or a session token and didn't get it |
+| `agent_denied` | The broker refused an enrolled agent. These entries are in the agent's own log |
 
 A command that ran and failed is not flagged. `--flagged` works with `audit list` and `audit export`, the flag is in the JSON and CSV output, and `nokey status` counts the flagged entries of the last 7 days.
 
@@ -1045,6 +1049,96 @@ This starts a local proxy that rejects connections to any host not covered by a 
 
 ---
 
+## Agents that work unattended
+
+On Linux, you can let an agent use secrets with nobody at the keyboard. You approve it once. After that it proves who it is on every connection, and a broker adds the secret to its HTTPS requests. The agent never receives the secret.
+
+This works for an agent that is kept apart from you, in a container or in a Linux account of its own. An agent that runs as you can't have an identity, because nothing would tell it apart from your other programs.
+
+### Set up an agent in a container
+
+You need a PIN (`nokey auth setup`) and `audit.enabled: true` in `config.yaml`.
+
+```bash
+# 1. In the container: make the agent's key, on a volume only it can read.
+#    This prints the key's thumbprint.
+nokey agent keygen /keys/agent.pem
+
+# 2. On your machine: say what the agent may do, and approve it
+nokey agent enroll builder \
+  --key "ES256:<thumbprint>" \
+  --host api.github.com \
+  --header 'Authorization: Bearer $GITHUB_TOKEN' \
+  --method GET --method POST --path /repos/acme/app/ \
+  --days 30
+
+# 3. On your machine: start the broker. It asks for your PIN and runs until
+#    you stop it, for at most 7 days.
+nokey broker
+
+# 4. Start the container with the directory that 'enroll' printed
+docker run -v ~/.config/nokey/agents/builder:/run/nokey:ro -v builder-key:/keys myimage \
+  nokey agent proxy --key /keys/agent.pem -- my-agent
+```
+
+`nokey agent proxy` sets the proxy and CA variables that curl, Git, Node, Python and Go read, and runs the command with them.
+
+The container must not be privileged, share the host's process, network or user session, or mount your home directory, the container engine's socket or the session bus. What runs in it could then act as you. nokey can't check this.
+
+### Set up an agent with its own account
+
+Use `--unix-user <account>` in place of `--key`. `enroll` prints a command that makes the agent's directory, which an administrator runs once. The agent needs no key, because the kernel tells the broker which account connected:
+
+```bash
+nokey agent proxy --dir /var/lib/nokey/agents/builder -- my-agent
+```
+
+### What `enroll` writes
+
+`enroll` adds this to `policies.yaml`. You can also write it yourself and run `nokey policy approve`.
+
+```yaml
+agents:
+  - id: builder
+    sponsor: alice              # Who answers for the agent
+    attest:
+      key: { alg: ES256, jkt: "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs" }
+    expires: 2027-02-01         # 00:00 UTC, at most 90 days after approval
+    use:
+      - host: api.github.com    # One host, no wildcards
+        headers: { Authorization: "Bearer $GITHUB_TOKEN" }
+        methods: [GET, POST]    # Leave out for any
+        paths: ["/repos/acme/app/"]   # Leave out for any; one that ends in / allows all below it
+    limits:
+      requests_per_hour: 120
+```
+
+An agent gets only what its own entry grants. `rules` and `proxy.rules` never apply to it. The broker refuses every other host, requests from a web page (`browser: true` allows them), hosts on a private network (`private_address: true` allows them), and secrets that are shorter than 16 bytes or begin or end with a space.
+
+### Stop an agent
+
+```bash
+nokey agent list                # Who is enrolled, until when, last use
+nokey agent revoke builder      # Denied within about 2 seconds
+nokey agent unrevoke builder    # Shows what it may do, then asks
+nokey audit list --agent builder
+```
+
+To end the access for certain, change the secret at the service that issued it.
+
+If you change `policies.yaml`, or a secret an agent uses, the broker stops serving the agents concerned until you restart it. A secret changed with another tool than nokey is not noticed.
+
+### What this does and doesn't protect
+
+- **Any program running as you can use what an agent was granted**, for as long as the enrolment lasts.
+- **The agent can do whatever the credential allows** at the granted host, within the methods and paths. If the service lets it create a new credential, it can. Use a credential with few rights.
+- nokey removes the secret from answers, but a service that returns it in some other encoding gets it through. See [Encoding bypass of redaction](#encoding-bypass-of-redaction).
+- Each request is in the agent's log before the secret is added to it. If it can't be logged, it is refused.
+
+The [design](docs/design/agent-identity.md) has the details, and the [plan](docs/design/agent-identity-plan.md) compares it with Microsoft Agent 365, SPIFFE and others.
+
+---
+
 ## Policy file
 
 `~/.config/nokey/policies.yaml` says which commands can use which secrets, which accesses need approval, and which headers the proxy adds.
@@ -1304,7 +1398,7 @@ always checked and reported as `{"config": {...}, "policy": {...}}`, each with
 - Secrets are in process memory while the subprocess runs, so debuggers and memory dump tools can read them.
 
 #### Encoding bypass of redaction
-- Redaction matches each secret's exact value and a fixed set of transforms: reversed, base64 (standard and URL alphabets, padded or not, and embedded in a longer base64 value for secrets of 8 bytes or more), URL and JSON escaping, and hex
+- Redaction matches each secret's exact value and a fixed set of transforms: reversed, base64 (standard and URL alphabets, padded or not, and embedded in a longer base64 value for secrets of 8 bytes or more), URL, JSON and HTML escaping, and hex
 - The MCP server redacts every secret value it has read during the session, not only the current call's, and refuses to inject values under 4 bytes, which can't be redacted reliably
 - Anything else gets through: other encodings, compression, encryption, a value split across lines or printed a character at a time
 - A command that can read a secret can reveal it, so don't rely on redaction alone. Prefer `exec_with_secrets`, which keeps secrets out of the environment, and proxy mode, which sends credentials to the configured upstream as headers
@@ -1513,6 +1607,7 @@ nokey/
 │   ├── nokey-provider/         # OS keyring backends (macOS, Linux, Windows, JWE file, memory)
 │   ├── nokey-exec/             # Subprocess execution, env injection, PTY output redaction
 │   ├── nokey-proxy/            # HTTP/HTTPS MITM proxy, local CA, egress isolation
+│   ├── nokey-agent/            # Broker for enrolled agents, and its client (Linux)
 │   ├── nokey-mcp/              # Model Context Protocol server, tools, approval gating
 │   ├── nokey-update/           # Self-update archive download, checksum verify, swap
 │   └── nokey-cli/              # CLI binary entry point and clap subcommands

@@ -9,7 +9,7 @@ use nokey_provider::store::KeyringStore;
 use zeroize::Zeroizing;
 
 use crate::app::{AppContext, AuditEvent};
-use crate::gate::confirm_human;
+use crate::gate::{change_secrets, confirm_agent_secrets, confirm_human};
 use crate::{CliError, RuntimeDeps};
 
 const DEDICATED_CONFIG_SNIPPET: &str =
@@ -485,11 +485,17 @@ fn run_restore(
         return Ok(());
     }
 
-    for k in &to_write {
-        app.runtime
-            .block_on(store.set(k, &payload.secrets[k]))
-            .map_err(|e| CliError::Message(format!("write {k}: {e}")))?;
-    }
+    let config_dir = deps.resolve_config_dir()?;
+    let names: Vec<String> = to_write.iter().map(ToString::to_string).collect();
+    confirm_agent_secrets(&app.runtime, &store, &config_dir, &names, deps)?;
+    change_secrets(&config_dir, &names, || {
+        for k in &to_write {
+            app.runtime
+                .block_on(store.set(k, &payload.secrets[k]))
+                .map_err(|e| CliError::Message(format!("write {k}: {e}")))?;
+        }
+        Ok(())
+    })?;
 
     writeln!(
         deps.stdout,

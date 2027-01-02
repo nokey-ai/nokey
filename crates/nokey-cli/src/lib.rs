@@ -80,6 +80,10 @@ pub enum CliError {
     #[error(transparent)]
     Proxy(#[from] ProxyError),
 
+    #[cfg(target_os = "linux")]
+    #[error(transparent)]
+    Agent(#[from] nokey_agent::AgentError),
+
     #[error(transparent)]
     Mcp(#[from] McpError),
 

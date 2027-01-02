@@ -181,6 +181,24 @@ impl Redactor {
         (out, last)
     }
 
+    /// Returns the parts of `data` that belong to any match, merged and in order.
+    #[must_use]
+    pub fn covered(&self, data: &[u8]) -> Vec<std::ops::Range<usize>> {
+        let Some(ac) = &self.ac else {
+            return Vec::new();
+        };
+        let mut spans: Vec<_> = ac.find_overlapping_iter(data).map(|m| m.range()).collect();
+        spans.sort_unstable_by_key(|s| s.start);
+        let mut merged: Vec<std::ops::Range<usize>> = Vec::new();
+        for span in spans {
+            match merged.last_mut() {
+                Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
+                _ => merged.push(span),
+            }
+        }
+        merged
+    }
+
     /// Length in bytes of the longest match pattern, or `0` if empty.
     #[must_use]
     pub fn max_pattern_len(&self) -> usize {
@@ -426,7 +444,8 @@ impl<R: Read> Read for RedactingReader<R> {
     }
 }
 
-/// Generates deduplicated encoding variants of `value` in exact Go `redact.go` order.
+/// Generates deduplicated encoding variants of `value`. The first twelve kinds
+/// are in the order of Go's `redact.go`.
 #[must_use]
 pub fn encoding_variants(value: &str) -> Vec<Zeroizing<Vec<u8>>> {
     let raw = value.as_bytes();
@@ -482,12 +501,53 @@ pub fn encoding_variants(value: &str) -> Vec<Zeroizing<Vec<u8>>> {
     add(hex_lower);
     add(hex_upper);
 
+    // 13-14. Percent escapes with lowercase digits, as some clients write them
+    for mut escaped in [url_query_escape(raw), url_path_escape(raw)] {
+        for at in 0..escaped.len() {
+            if escaped[at] == b'%' {
+                escaped[at + 1..at + 3].make_ascii_lowercase();
+            }
+        }
+        add(escaped);
+    }
+
+    // 15-16. JSON with an escaped slash, as PHP writes it
+    for escape_html in [true, false] {
+        add(replace_bytes(
+            &json_escape(value, escape_html),
+            &[(b'/', "\\/")],
+        ));
+    }
+
+    // 17-18. HTML, with the two common forms of a single quote
+    for quote in ["&#39;", "&#x27;"] {
+        let entities = [
+            (b'&', "&amp;"),
+            (b'<', "&lt;"),
+            (b'>', "&gt;"),
+            (b'"', "&quot;"),
+            (b'\'', quote),
+        ];
+        add(replace_bytes(raw, &entities));
+    }
+
     out
 }
 
 fn encode_base64(engine: &base64::engine::GeneralPurpose, raw: &[u8]) -> Zeroizing<Vec<u8>> {
     let encoded = Zeroizing::new(engine.encode(raw));
     Zeroizing::new(encoded.as_bytes().to_vec())
+}
+
+fn replace_bytes(text: &[u8], with: &[(u8, &str)]) -> Zeroizing<Vec<u8>> {
+    let mut out = Zeroizing::new(Vec::with_capacity(text.len() * 6));
+    for byte in text {
+        match with.iter().find(|(from, _)| from == byte) {
+            Some((_, to)) => out.extend_from_slice(to.as_bytes()),
+            None => out.push(*byte),
+        }
+    }
+    out
 }
 
 /// Computes the middle base64 characters that depend solely on `raw` when `raw`
