@@ -1,4 +1,5 @@
 use clap::{Args, Subcommand};
+use nokey_core::agent::deny;
 use nokey_core::remote::{self, Credential, RemoteAuth};
 use nokey_core::trust::validate_secret_name;
 use nokey_provider::error::ProviderError;
@@ -304,6 +305,11 @@ fn run_push(app: &AppContext, args: &PushArgs, deps: &mut RuntimeDeps) -> Result
         }
     };
 
+    // Before and after the change, as in `gate::change_secrets`.
+    let config_dir = deps.resolve_config_dir()?;
+    deny::mark_stale(&config_dir, &send).map_err(|e| {
+        CliError::context("nothing was copied, because the broker can't be told", e)
+    })?;
     let (mut copied, mut removed, mut failed) = (Vec::new(), 0usize, Vec::new());
     for name in &send {
         let pushed = rt.block_on(push_one(&local, &store, name, args));
@@ -321,6 +327,13 @@ fn run_push(app: &AppContext, args: &PushArgs, deps: &mut RuntimeDeps) -> Result
                 failed.push(name.clone());
             }
         }
+    }
+
+    if let Err(e) = deny::mark_stale(&config_dir, &send) {
+        writeln!(
+            deps.stderr,
+            "Warning: restart 'nokey broker' if it runs, because it can't be told of the change: {e}"
+        )?;
     }
 
     let err_msg = if failed.is_empty() {

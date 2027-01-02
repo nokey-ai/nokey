@@ -1,5 +1,9 @@
+#[cfg(target_os = "linux")]
+pub mod agent;
 pub mod audit;
 pub mod auth;
+#[cfg(target_os = "linux")]
+pub mod broker;
 pub mod completion;
 pub mod config;
 pub mod delete;

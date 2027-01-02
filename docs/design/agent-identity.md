@@ -1,13 +1,17 @@
 # Agent identity: unattended access without weakening the human gate
 
-Status: proposal, revision 6, not implemented. Written against `main` at
-`c5ef4af` (v0.12.1) and checked against v0.13.0 for the keychain unlock
-change in #123. Revisions 1 to 5 were each audited from an attacker's
-view in `agent-identity-audit.md`. This revision answers the fifth audit.
-**It specifies the local broker for Linux only.** A broker on macOS is on
-hold until open questions have been tested on a Mac (section 13). The
-table at the end of section 14 maps every audit finding to where it now
-stands. Revision 6 has not itself been audited.
+Status: revision 7. Phases 0, 2 and 3 of section 14 are implemented: the
+policy model, and the broker for **Linux only**. Federated mode (Profile B),
+macOS and Windows are not. Section 15 lists where the implementation differs
+from the text of revision 6, which is otherwise kept as it was audited.
+
+Revisions 1 to 5 were each audited from an attacker's view in
+`agent-identity-audit.md`. Revisions 6 and 7 have not been through such an
+audit; the code has had one security review, whose findings are fixed except
+for the one at the end of section 15. The standards and the alternatives were looked at again for revision 7,
+in [agent-identity-plan.md](agent-identity-plan.md). A broker on macOS is on
+hold until open questions have been tested on a Mac (section 13). The table at
+the end of section 14 maps every audit finding to where it stands.
 
 ## 1. Summary
 
@@ -110,7 +114,9 @@ Two consequences shape everything else:
 
 The MCP authorization specification covers HTTP transports and does not
 apply to `nokey mcp serve` over stdio. The IETF WIMSE and agent-delegation
-drafts are not final and should be re-read before this ships.
+drafts are not final. What they and newer guidance from Microsoft, the CNCF
+and NIST ask for is compared with nokey in
+[agent-identity-plan.md](agent-identity-plan.md).
 
 ## 4. Two deployment profiles
 
@@ -612,8 +618,9 @@ Open technical items:
    findings withheld from the fifth audit. The outcome decides whether
    there is a broker on macOS. Containers there have a further problem: a
    host Unix socket cannot be connected to from the Linux VM they run in.
-2. **Client behaviour.** The browser test in section 7 rests on what Node
-   and Go clients are understood to send. Test with the current versions.
+2. **Client behaviour.** Tested: `fetch` in Node 22, Go's `net/http`
+   following a redirect, Python's `urllib` and curl are all served. Other
+   clients were not tried.
 3. **A broker for CI**, if containment there is wanted.
 
 ## 14. Delivery in phases
@@ -674,3 +681,24 @@ Where each audit finding stands:
 | L1 | Dangling grants refused. Section 6, item 9. |
 | L2 | Limits do not bound damage; clock is trusted. Stated, not fixed. |
 | L3 | Agent state separate from the MCP token store. Section 8. |
+
+## 15. What the implementation does differently
+
+| Subject | Revision 6 | As built |
+|---|---|---|
+| Name in the audit log | `principal`, form not given | `spiffe://<install ID>.nokey.internal/agent/<agent ID>`. It is a name only; nokey issues no SVID. The install ID is random and is kept in `agent-state/install.id`. |
+| Who answers for an agent | `delegated_by`, the approving user | A required `sponsor`, recorded with the digest of the approved policy. `purpose` is optional. |
+| Correlating with the service | Not covered | Every answer carries `X-Nokey-Request-Id`, which is in the audit entry. |
+| Key algorithm names | Ed25519 or P-256 | `Ed25519` and `ES256`. `EdDSA` is refused, because RFC 9864 deprecates it. |
+| `expires` | A date | 00:00 UTC at the start of that day, at most 90 days after the approval. |
+| Directory of an agent with its own account | ACL set with `setfacl` | `/var/lib/nokey/agents/<id>`, made once by an administrator with mode 0750 and the account's group. `--unix-dir` names another parent. |
+| The shim's password | In a private file | Never written to a file. It is in the environment of the command the shim runs, or printed. |
+| A full log | "Until a human archives it" | `nokey agent archive-log`, which asks. |
+| A damaged log | Not covered | Stops that agent only. |
+| Policy changed while the broker runs | Denied until restart | The same, and it stays denied if the old text is put back. |
+| Enrolling with no policy file | Not covered | The new file also gets a rule that matches every command and always asks, so `nokey exec` works as before. |
+| Commands that mark a secret as changed | `set`, `delete`, `rename`, `import`, `keychain` | Also `remote push` and the MCP tool that renames. Of `keychain`, only `restore`; the others move or relabel the same values and matter only on macOS. || Secrets that can't be granted | Shorter than 16 bytes | Also those that begin or end with a space or line break. A host drops the space, so what it repeats would not be recognised. |
+
+Known and not fixed: another local account that shares the shim's loopback
+can hold all of its connections for up to 10 seconds at a time without knowing
+the password. That delays the agent. It gives no access.

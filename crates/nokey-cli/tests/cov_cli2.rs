@@ -1267,7 +1267,10 @@ fn keyring_secret_store_adapts_and_maps_errors() {
 
     let h = Harness::new();
     h.set_secret("OLD_KEY", "v");
-    let adapter = KeyringSecretStore(Arc::new(h.store()));
+    let adapter = KeyringSecretStore {
+        store: Arc::new(h.store()),
+        config_dir: h.dir.path().to_path_buf(),
+    };
     h.rt.block_on(async {
         adapter.rename("OLD_KEY", "NEW_KEY").await.unwrap();
         assert_eq!(adapter.list().await.unwrap(), vec!["NEW_KEY".to_string()]);

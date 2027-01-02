@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use clap::{Args, Subcommand};
+use nokey_core::agent::deny;
 use nokey_core::audit::{AuditContext, AuditEntry};
 use nokey_core::config::Config;
 use nokey_core::policy::PolicyStore;
@@ -47,29 +48,38 @@ pub type AsyncPresenceConfirmFn =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<(), PresenceError>> + Send + Sync>;
 
 /// Adapts [`KeyringStore`] to [`nokey_mcp::SecretStore`].
-pub struct KeyringSecretStore(pub Arc<KeyringStore>);
+pub struct KeyringSecretStore {
+    pub store: Arc<KeyringStore>,
+    pub config_dir: PathBuf,
+}
 
 #[async_trait]
 impl SecretStore for KeyringSecretStore {
     async fn get(&self, name: &str) -> Result<Zeroizing<String>, McpError> {
-        self.0
+        self.store
             .get(name)
             .await
             .map_err(|e| McpError::Store(e.to_string()))
     }
 
     async fn list(&self) -> Result<Vec<String>, McpError> {
-        self.0
+        self.store
             .list()
             .await
             .map_err(|e| McpError::Store(e.to_string()))
     }
 
     async fn rename(&self, old_name: &str, new_name: &str) -> Result<(), McpError> {
-        self.0
-            .rename(old_name, new_name)
-            .await
-            .map_err(|e| McpError::Store(e.to_string()))
+        // Before and after the change, as in `gate::change_secrets`.
+        let names = [old_name.to_string(), new_name.to_string()];
+        let tell_broker = || {
+            deny::mark_stale(&self.config_dir, &names).map_err(|e| McpError::Store(e.to_string()))
+        };
+        tell_broker()?;
+        let renamed = self.store.rename(old_name, new_name).await;
+        let told = tell_broker();
+        renamed.map_err(|e| McpError::Store(e.to_string()))?;
+        told
     }
 }
 
@@ -189,14 +199,19 @@ pub fn build_handler(
     let get_policy: PolicyProvider = Arc::new(move || pol_store_ref.current());
 
     let store_opener = Arc::clone(&opener);
+    let store_dir = config_dir.clone();
     let get_store: StoreFactory = Arc::new(move || {
         let open_fn = Arc::clone(&store_opener);
+        let config_dir = store_dir.clone();
         Box::pin(async move {
             let store = tokio::task::spawn_blocking(move || open_fn())
                 .await
                 .map_err(|e| McpError::Store(format!("keyring task failed: {e}")))?
                 .map_err(|e| McpError::Store(e.to_string()))?;
-            Ok(Arc::new(KeyringSecretStore(Arc::new(store))) as Arc<dyn SecretStore>)
+            Ok(Arc::new(KeyringSecretStore {
+                store: Arc::new(store),
+                config_dir,
+            }) as Arc<dyn SecretStore>)
         })
     });
 

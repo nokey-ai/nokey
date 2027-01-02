@@ -670,3 +670,17 @@ fn large_periodic_secrets_build_and_stream_without_quadratic_stall() {
         );
     }
 }
+
+#[test]
+fn common_escapes_of_special_characters_are_redacted() {
+    let value = r#"ab/cd+ef&gh"ij'kl=mn"#;
+    let redactor = Redactor::new(&BTreeMap::from([("K".to_string(), value.to_string())]));
+    for escaped in [
+        r#"ab\/cd+ef&gh\"ij'kl=mn"#,
+        "ab%2fcd%2bef%26gh%22ij%27kl%3dmn",
+        "ab/cd+ef&amp;gh&quot;ij&#39;kl=mn",
+    ] {
+        let out = redactor.redact_slice(escaped.as_bytes());
+        assert_eq!(String::from_utf8_lossy(&out), "[REDACTED:K]", "{escaped}");
+    }
+}

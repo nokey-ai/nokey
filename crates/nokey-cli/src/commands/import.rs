@@ -8,7 +8,7 @@ use nokey_core::trust::validate_secret_name;
 use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::app::{AppContext, AuditEvent};
-use crate::gate::{confirm_secret_change, stored_among};
+use crate::gate::{change_secrets, confirm_agent_secrets, confirm_secret_change, stored_among};
 use crate::{CliError, RuntimeDeps};
 
 #[derive(Debug, Args)]
@@ -143,7 +143,10 @@ pub fn run(app: &AppContext, args: &ImportArgs, deps: &mut RuntimeDeps) -> Resul
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| file_str.clone());
     let action = format!("replace {} secret(s) from {base_name}:", existing.len());
-    if let Err(err) = confirm_secret_change(&store, &action, &existing, deps) {
+    let config_dir = deps.resolve_config_dir()?;
+    let confirmed = confirm_secret_change(&store, &action, &existing, deps)
+        .and_then(|()| confirm_agent_secrets(&app.runtime, &store, &config_dir, &keys, deps));
+    if let Err(err) = confirmed {
         app.record_audit(
             &store,
             AuditEvent {
@@ -164,7 +167,10 @@ pub fn run(app: &AppContext, args: &ImportArgs, deps: &mut RuntimeDeps) -> Resul
     let mut failed_keys = Vec::new();
 
     for (key, value) in &secrets {
-        if let Err(err) = app.runtime.block_on(store.set(key, value)) {
+        let stored = change_secrets(&config_dir, std::slice::from_ref(key), || {
+            Ok(app.runtime.block_on(store.set(key, value))?)
+        });
+        if let Err(err) = stored {
             writeln!(deps.stderr, "Warning: failed to import {key}: {err}")?;
             failed_keys.push(key.clone());
             continue;

@@ -54,6 +54,9 @@ struct Copy<'a> {
     auth_method: &'a str,
     user: &'a str,
     secret_names: &'a [String],
+    /// SPIFFE ID of the agent that acted, if one did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<&'a str>,
 }
 
 /// A copy ready to send.
@@ -93,6 +96,7 @@ pub(super) fn message(entry: &AuditEntry, head: &ChainHead) -> Result<Message, s
         auth_method: &entry.auth_method,
         user: &entry.user,
         secret_names: &entry.secret_names,
+        agent: entry.agent.as_ref().map(|a| a.principal.as_str()),
     };
     let mut json = serde_json::to_string(&copy)?;
     let count;

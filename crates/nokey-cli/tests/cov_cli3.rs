@@ -911,7 +911,7 @@ fn exec_failures_and_denials_are_audited() {
     let (code, out, _) = h.run(&["audit", "export", "--flagged", "--format", "csv"]);
     assert_eq!(code, 0);
     assert_eq!(out.trim().lines().count(), 2, "{out}");
-    assert!(out.trim().ends_with(",policy_denied"), "{out}");
+    assert!(out.trim().ends_with(",policy_denied,,"), "{out}");
 
     let (code, out, _) = h.run(&["status"]);
     assert_eq!(code, 0);

@@ -1,7 +1,7 @@
 use clap::Args;
 
 use crate::app::{AppContext, AuditEvent};
-use crate::gate::{confirm_secret_change, go_quote, stored_among};
+use crate::gate::{change_secrets, confirm_secret_change, go_quote, stored_among};
 use crate::{CliError, RuntimeDeps};
 
 #[derive(Debug, Args)]
@@ -18,6 +18,7 @@ pub fn run(app: &AppContext, args: &DeleteArgs, deps: &mut RuntimeDeps) -> Resul
     let (store, _) = (deps.open_keyring)(&app.config, None)
         .map_err(|e| CliError::context("failed to open keyring", e))?;
 
+    let config_dir = deps.resolve_config_dir()?;
     let keys = [args.key.clone()];
     let mut op = "delete";
     let mut op_res = stored_among(&app.runtime, &store, &keys).and_then(|existing| {
@@ -25,10 +26,9 @@ pub fn run(app: &AppContext, args: &DeleteArgs, deps: &mut RuntimeDeps) -> Resul
             .inspect_err(|_| op = "delete:approval_denied")
     });
     if op_res.is_ok() {
-        op_res = app
-            .runtime
-            .block_on(store.delete(&args.key))
-            .map_err(CliError::from);
+        op_res = change_secrets(&config_dir, &keys, || {
+            Ok(app.runtime.block_on(store.delete(&args.key))?)
+        });
     }
 
     let err_msg = match &op_res {

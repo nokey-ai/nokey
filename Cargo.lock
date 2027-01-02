@@ -1709,6 +1709,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "nokey-agent"
+version = "0.15.1"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "hex",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "nokey-core",
+ "nokey-exec",
+ "nokey-proxy",
+ "proptest",
+ "rand 0.10.5",
+ "rcgen",
+ "ring",
+ "rustix",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "serde_yaml_ng",
+ "sha2 0.11.3",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.30",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
 name = "nokey-cli"
 version = "0.15.1"
 dependencies = [
@@ -1719,6 +1755,7 @@ dependencies = [
  "clap_complete",
  "flate2",
  "hex",
+ "nokey-agent",
  "nokey-core",
  "nokey-exec",
  "nokey-mcp",

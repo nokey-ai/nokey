@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- On Linux, agents can use secrets unattended, each under its own identity.
+  `nokey agent enroll` adds an agent to `policies.yaml` with the hosts,
+  methods, paths and secrets it may use, a sponsor and an end date, and you
+  approve it once. `nokey broker` then serves it: the agent proves who it is
+  on every connection, with a key or its own Linux account, and the broker
+  adds the secret to its requests without showing it. `nokey agent revoke`
+  stops an agent within about 2 seconds. See "Agents that work unattended" in
+  the README for what this does and doesn't protect.
+- Each agent has an audit log of its own. `--agent` with `nokey audit list`
+  and `nokey audit export` reads it.
+
+### Changed
+- CSV audit exports have two more columns at the end, `Agent` and `Request`.
+  They are empty for entries that no agent caused.
+- Redaction also recognises a secret with percent escapes in lowercase
+  (`%2f`), with `\/` as PHP writes JSON, and with HTML entities.
+- `nokey audit list` shows hidden and control characters in a command or an
+  error as escapes, so that an entry can't change how the terminal shows it.
+- `set`, `import`, `rename` and `keychain restore` ask first when they create
+  a secret that an enrolled agent may use.
+
 ## [0.15.1] - 2027-01-01
 
 ### Changed
