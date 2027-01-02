@@ -729,6 +729,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn undecodable_passphrase_does_not_create_a_keychain() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new.keychain-db");
+        let provider = MacOsProvider::new(MacOsConfig {
+            service_name: "nokey-test".into(),
+            dedicated: true,
+            keychain_name: "new".into(),
+            keychain_path: Some(path.clone()),
+            use_biometrics: false,
+            biometrics_only_when_locked: false,
+            password_prompt: Some(Arc::new(crate::file::StaticPasswordPrompt::new(
+                "caf\u{FFFD}",
+            ))),
+        })
+        .unwrap();
+        let err = provider.create_or_open_dedicated().unwrap_err();
+        assert!(err.to_string().contains("UTF-8"), "{err}");
+        assert!(!path.exists());
+    }
+
+    #[test]
     fn touch_id_active_requires_dedicated_nonempty_name_and_use_biometrics() {
         let login_bio = MacOsProvider::new(MacOsConfig {
             service_name: "nokey".into(),

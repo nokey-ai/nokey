@@ -653,6 +653,26 @@ mod tests {
     }
 
     #[test]
+    fn undecodable_new_pin_is_refused_but_an_old_one_still_works() {
+        let mut sink = Vec::new();
+
+        // Two different PINs typed in a Latin-1 terminal arrive as this.
+        let garbled = "\u{FFFD}\u{FFFD}";
+        let mut p = MockPrompter::tty(&[garbled, garbled]);
+        let err = setup_pin_with(&mut p, &mut sink).unwrap_err();
+        assert!(err.to_string().contains("UTF-8"), "{err}");
+        assert_eq!(p.pins.len(), 1, "asked to confirm a PIN it can't accept");
+
+        // A PIN stored that way before must not lock its owner out.
+        let old = cheap_hash(garbled);
+        let mut p = MockPrompter::tty(&[garbled]);
+        authenticate_with(&old, &mut p, None, Utc::now(), &mut sink).unwrap();
+        let mut p = MockPrompter::tty(&[garbled, "readable1", "readable1"]);
+        let new = change_pin_with(&old, &mut p, None, Utc::now(), &mut sink).unwrap();
+        assert!(verify_pin("readable1", &new).unwrap());
+    }
+
+    #[test]
     fn backoff_enforces_exponential_delay_and_clears_on_success() {
         let store = MemKv::new();
         let t0 = DateTime::parse_from_rfc3339("2026-05-24T01:23:45Z")
