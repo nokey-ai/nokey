@@ -812,9 +812,9 @@ mod tests {
     fn the_summary_says_what_is_enforced() {
         let now = "2027-01-02T00:00:00Z".parse().unwrap();
         let wide = parse(&yaml("", "")).unwrap()[0].summary(true, now);
-        assert!(wide.contains("full API access"), "{wide}");
-        assert!(wide.contains("REVOKED"), "{wide}");
-        assert!(wide.contains(JKT), "{wide}");
+        for want in ["full API access", "REVOKED", JKT] {
+            assert!(wide.contains(want), "{want}");
+        }
         let narrow = parse(&yaml(
             "",
             "      methods: [GET]\n      browser: true\n      private_address: true\n      forward_headers: [X-Api-Version]\n",
@@ -828,7 +828,7 @@ mod tests {
             "X-Api-Version",
             "Every program running as you",
         ] {
-            assert!(narrow.contains(want), "{want}: {narrow}");
+            assert!(narrow.contains(want), "{want}");
         }
     }
 }
