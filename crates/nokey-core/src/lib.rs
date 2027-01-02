@@ -14,3 +14,4 @@ pub mod sensitive;
 pub mod session;
 pub mod token;
 pub mod trust;
+pub mod typed;

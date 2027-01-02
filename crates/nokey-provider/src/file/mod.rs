@@ -192,6 +192,12 @@ impl FileProvider {
         Ok(pw)
     }
 
+    fn forget_password(&self) {
+        if let Ok(mut guard) = self.cached_password.lock() {
+            *guard = None;
+        }
+    }
+
     fn entry_path(&self, key: &str) -> Result<PathBuf, ProviderError> {
         if key.is_empty() {
             return Err(ProviderError::InvalidKey("key cannot be empty".to_string()));
@@ -242,6 +248,14 @@ impl FileProvider {
         };
         let json = item.to_json_bytes()?;
         let password = self.unlock_password()?;
+        // The first entry decides the passphrase. Later ones must keep to it,
+        // even if it was mistyped this way before nokey refused it.
+        if let Err(e) = nokey_core::typed::check_new(&password)
+            && self.list_sync()?.is_empty()
+        {
+            self.forget_password();
+            return Err(ProviderError::Backend(e.to_string()));
+        }
         let compact = jwe::encrypt_jwe(&json, &password)?;
 
         let mut tmp = Builder::new()

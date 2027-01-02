@@ -425,6 +425,7 @@ pub fn setup_pin_with(
     writeln!(out)?;
 
     let pin1 = prompter.read_pin("Enter new PIN: ", out)?;
+    crate::typed::check_new(&pin1).map_err(|e| AuthError::ReadPin(e.to_string()))?;
     if pin1.len() < MIN_PIN_LEN {
         return Err(AuthError::PinTooShort);
     }

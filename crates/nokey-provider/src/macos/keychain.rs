@@ -361,6 +361,10 @@ impl MacOsProvider {
                     Some(prompt) => Some(prompt.prompt("Enter passphrase for keychain")?),
                     None => None,
                 };
+                if let Some(pw) = &pw {
+                    nokey_core::typed::check_new(pw)
+                        .map_err(|e| ProviderError::Backend(e.to_string()))?;
+                }
                 keychain_create(kc_str, pw.as_ref().map(|p| p.as_bytes()))
                     .map_err(|e| ProviderError::Backend(format!("create keychain: {e}")))?;
                 if self.touch_id_active()
