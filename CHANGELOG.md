@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2027-01-01
+
+### Changed
+- Updated the Rust packages nokey is built from to their newest compatible
+  versions, and `rpassword`, which reads hidden input at the terminal, to
+  8.0.0. Nothing changes in how nokey works.
+
 ## [0.15.0] - 2027-01-01
 
 ### Added
