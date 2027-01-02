@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.2] - 2027-01-02
+
 ### Fixed
 - Input typed at a hidden prompt in a terminal that doesn't use UTF-8 is
   refused when it would be stored: secret values, remote credentials, a new
